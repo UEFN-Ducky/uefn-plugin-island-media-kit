@@ -1,0 +1,53 @@
+{
+  "date": "2026-10-12",
+  "project": "b541812c40124277",
+  "input_bytes": 2491352886,
+  "actual_7gb": false,
+  "boundary_sizes": [
+    499999999,
+    500000000,
+    7516192769,
+    34359738369
+  ],
+  "original_copied": false,
+  "sample_times": [
+    0,
+    3.75,
+    7.5,
+    11.25,
+    15,
+    18.75,
+    22.5,
+    26.25
+  ],
+  "timestamp_origin": "requested_seek",
+  "shot_detection_verified": false,
+  "proxy": {
+    "bytes": 7937129,
+    "local_seek_seconds": 15,
+    "local_frames": 451,
+    "local_ended": true,
+    "http_full_sha_verified": true,
+    "http_tail_range_verified": true,
+    "qt_http_seek": false,
+    "qt_http_error": "Stream ends prematurely at4210713; demux I/O failure; reproduced twice"
+  },
+  "export": {
+    "job": "1232f1e603cf4052924368bcacf42f82",
+    "asset": "fd99aaee6c8b4da89ee21e770e073248",
+    "sha256": "cbff591e6cde659cb626784ddba6a1cfa686efb3923ff216f571c77a6f346265",
+    "bytes": 1859856,
+    "frames": 60,
+    "width": 1280,
+    "height": 720,
+    "browser_duration": 2.008,
+    "browser_ended": true
+  },
+  "smoke": {
+    "passed": 215,
+    "skipped": 15,
+    "failed": 0
+  },
+  "mounted_picker_verified": false,
+  "mounted_claim_verified": false
+}

@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "plugin_id": "island-media-kit",
+  "source_path": "~/Documents/GitHub/UEFN-Ducky-Release/.ducky/references/Island Media Kit.html",
+  "authority": "29ad8c49-5390-4d05-94e9-78e7c7dd990b",
+  "integration": "Each backend package exports build(api, core) -> dict[str, callable]. Root registers each callable by its imk_* key as @api.tool(listener=False) and same panel RPC; automation builds nodes/templates from this registry. Module imports relative, no registration side effects. Return dict, safe empty-input errors, no provider/network spend on defaults. Root serializes validate/test/errors; workers do not install/test/publish.",
+  "core": {
+    "api": "api",
+    "data": "api.data",
+    "get_project": "core.get_project(project_id) -> hydrated source-shaped project or None",
+    "save_project": "core.save_project(project_id, fields, expected_revision, command, origin_id='') -> {ok,item,revision} or {ok:false,error,code}",
+    "mutate": "core.mutate(project_id,expected_revision,command,fn,origin_id='') copies hydrated doc, calls fn(doc) -> doc or error, saves changeset with inverse; project RLock on this PC; no cross-PC CAS claim.",
+    "event": "core.emit(type,payload) via documented push_agent_event",
+    "safe_id": "core.safe_id(value) -> validated nonempty lowercase identifier or raises ValueError; entrypoints catch"
+  },
+  "documents": {
+    "project.<id>": {
+      "schema_version": 1,
+      "id": "",
+      "name": "",
+      "created": 0,
+      "updated": 0,
+      "revision": 1,
+      "preview": null,
+      "thumbs": "exact TK + outputs file refs/variant data/adj, no blob/data URI",
+      "video": "exact VK + seq_refs; no inline media blobs",
+      "policy": {},
+      "variants": [],
+      "vCur": "A"
+    },
+    "sequence.<project>.<id>": "exact SK + id/name/mode; project hydration expands video.seqs",
+    "media.<project>.<id>": "original fields id/name/kind/hue/scenes/w/h/duration, plus asset_ref, mime, fps/timebase/audio metadata. url/blob transient only.",
+    "asset.<id>": "per-asset manifest {id,project_id,mime,size,sha256,chunks:[{path,size,sha256}],width,height,duration}; chunks8MiB stored api.data.put_file, bounded RPC transport; bytes never project-doc. Exact limits and caller quota checks.",
+    "job.<id>": "{id,kind,project_id,sequence_id,source_revision,status,progress,created,updated,request,outputs,error,cancel_requested,executor,lease_until}; actual artifact inspection required before succeeded."
+  },
+  "action_envelope": {
+    "project_id": "",
+    "sequence_id": "",
+    "action": "registered imk_* function name",
+    "payload": {},
+    "expected_revision": 0,
+    "origin_id": ""
+  },
+  "events": [
+    "imk_project_changed",
+    "imk_job_changed",
+    "imk_action"
+  ],
+  "policy": "Manual attestations never automatically set. Exact source algorithms preserved; repair source defects to fulfill actual functionality. No fake AI scoring/export/file readiness. For unavailable capabilities return explicit actionable unavailable, never pretend done.",
+  "ui": "Exact source layout and all controls. Locally vendored React18.3.1, react-dom18.3.1. No original eval/newFunction/CDN runtime. DOM-based safe template interpreter or static renderer, explicit symbol evaluator only. UI colors from real Appearance vars; canvas reads host values. Content colors user values/source data, validator allowance NOT assumed. Parser/source-logic owned entirely UI lane.",
+  "runtime": "Source WebM real renderer can be preserved. @ffmpeg/core0.12.10 vendor fails wasm>10MB: don't evade library cap. Native/gateway real MOV capability under investigation. Gateway site connection still failing after one reconnect; adapter cannot invent provider catalog capabilities.",
+  "lanes": "All existing lanes remain; plugin tools only. Write only package-owned files. Shared manifest/backend/__init__.py/contracts/spec/reference are root only. UI must coordinate source adapters via backend fn registry. Every completed file report path, functions, readback, exact-source coverage and remaining blockers."
+}

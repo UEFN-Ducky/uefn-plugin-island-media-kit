@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "required_count": 15,
+  "source": "Existing ui/acceptance.js record calls, expanding the five navigation loop visits; the return-to-thumbnails visit is separately counted.",
+  "scope": "15 runner cases, not full feature parity or all 91 unique source binding pairs.",
+  "native_fixture": "TEST - MOV export fixture",
+  "native_last": true,
+  "cases": [
+    {
+      "id": "live-01",
+      "runner_case": "rendered-screen-home",
+      "occurrence": 1,
+      "title": "Home",
+      "required_evidence": "Rendered controls, resolved bindings, no unresolved bindings",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-02",
+      "runner_case": "create-fixture",
+      "occurrence": 1,
+      "title": "Project creation",
+      "required_evidence": "Created fixture id and nonempty mounted screen",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-03",
+      "runner_case": "rendered-screen-thumbs",
+      "occurrence": 1,
+      "title": "Thumbnails navigation",
+      "required_evidence": "First thumbnails visit: mounted controls and resolved bindings",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-04",
+      "runner_case": "rendered-screen-video",
+      "occurrence": 1,
+      "title": "Video navigation",
+      "required_evidence": "Mounted video controls and resolved bindings",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-05",
+      "runner_case": "rendered-screen-rules",
+      "occurrence": 1,
+      "title": "Rules navigation",
+      "required_evidence": "Mounted rules controls and resolved bindings",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-06",
+      "runner_case": "rendered-screen-submit",
+      "occurrence": 1,
+      "title": "Submission navigation",
+      "required_evidence": "Mounted submission controls and resolved bindings",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-07",
+      "runner_case": "rendered-screen-thumbs",
+      "occurrence": 2,
+      "title": "Return to thumbnails",
+      "required_evidence": "Second thumbnails visit remains mounted",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-08",
+      "runner_case": "save-open",
+      "occurrence": 1,
+      "title": "Project persistence",
+      "required_evidence": "Saved name is read back and reopened via DOM",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-09",
+      "runner_case": "A-B-persistence",
+      "occurrence": 1,
+      "title": "Variant switching",
+      "required_evidence": "Variant B persisted; DOM returns to A",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-10",
+      "runner_case": "artwork-canvas",
+      "occurrence": 1,
+      "title": "Six artwork canvases",
+      "required_evidence": "All six decoded dimensions and nonempty pixel digests",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-11",
+      "runner_case": "verified-artwork-save",
+      "occurrence": 1,
+      "title": "Variant A artifacts",
+      "required_evidence": "Six verified artifact keys",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-12",
+      "runner_case": "variant-B-artwork-save",
+      "occurrence": 1,
+      "title": "Variant B artifacts",
+      "required_evidence": "Six verified B artifacts and restoration to A",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-13",
+      "runner_case": "media-import-preview",
+      "occurrence": 1,
+      "title": "Image import and preview",
+      "required_evidence": "Real image metadata, decoded frame, clip placement and viewer",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-14",
+      "runner_case": "artwork-download-initiation",
+      "occurrence": 1,
+      "title": "Artwork downloads",
+      "required_evidence": "Six verified blob anchors; physical downloads remain unverified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-15",
+      "runner_case": "native-MOV",
+      "occurrence": 1,
+      "title": "Native MOV and refusal",
+      "required_evidence": "Exact TEST fixture; five explicit policy confirmations; verified scene analysis; unconfirmed project refused without job/output; decoded MOV artifact",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "missing_evidence": [
+    {
+      "case": "live-15",
+      "owner": "panel",
+      "items": [
+        "Exact fixture name enforced before any attestation",
+        "Five rule confirmations and real scene analysis restricted to that fixture",
+        "Unconfirmed project MOV refusal with unchanged state and no job/output",
+        "Inspected ProRes 422 HQ, source frame rate and stereo PCM evidence"
+      ]
+    },
+    {
+      "owner": "gateway/contracts",
+      "items": [
+        "Dispatch non-native acceptance separately from native to permit the first 14 checks now",
+        "Pass adequate linked original path to native request",
+        "Return request-correlated terminal report without starting another run"
+      ]
+    }
+  ],
+  "broader_parity_gaps": [
+    "Timeline gestures/history/ripple/locking live checks",
+    "Inspector property bounds and visual/audio effects",
+    "Sequence isolation",
+    "Real video/audio import frames/waveforms",
+    "Readiness duration/aspect/capture boundaries live",
+    "Appearance, access, hidden/floating restoration",
+    "Cancellation/stale job/recovery",
+    "Actual physical downloaded files"
+  ],
+  "backend_observation": {
+    "tool": "imk_selftest",
+    "backend_cases": 8,
+    "registered_tools": 109,
+    "registered_rpc": 109,
+    "registered_nodes": 109,
+    "templates": 109,
+    "audio_cases": 6,
+    "variant_cases": 6,
+    "artifact_ready": false,
+    "claim": "Isolated checks only; no live case promoted."
+  }
+}

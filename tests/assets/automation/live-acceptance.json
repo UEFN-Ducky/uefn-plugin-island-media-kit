@@ -1,0 +1,748 @@
+{
+  "registry": 101,
+  "guardEvidence": [
+    {
+      "name": "imk_action_catalog",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "53af4741edbe"
+    },
+    {
+      "name": "imk_artwork_adjust",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "7c11965a1de6"
+    },
+    {
+      "name": "imk_artwork_box",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "f0f58d8a323f"
+    },
+    {
+      "name": "imk_artwork_clear",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "b568f2c90156"
+    },
+    {
+      "name": "imk_artwork_complete",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "1c53b002b0bf"
+    },
+    {
+      "name": "imk_artwork_execute",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "88328f9713dc"
+    },
+    {
+      "name": "imk_artwork_exports",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "a198189ad4e6"
+    },
+    {
+      "name": "imk_artwork_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "243cbecbd5d4"
+    },
+    {
+      "name": "imk_artwork_job_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "ad19e12a96ca"
+    },
+    {
+      "name": "imk_artwork_job_restore",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "09182195366c"
+    },
+    {
+      "name": "imk_artwork_layout",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "6d49e0e59463"
+    },
+    {
+      "name": "imk_artwork_overlay",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "66b09a8ac843"
+    },
+    {
+      "name": "imk_artwork_override",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "6c84a8103ae8"
+    },
+    {
+      "name": "imk_artwork_render",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "4ccb3f7919c2"
+    },
+    {
+      "name": "imk_artwork_runtime",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "92d7714e0b23"
+    },
+    {
+      "name": "imk_artwork_source",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "acded4335965"
+    },
+    {
+      "name": "imk_artwork_specs",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "76ed922f1977"
+    },
+    {
+      "name": "imk_artwork_variant",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "9e0465c359f1"
+    },
+    {
+      "name": "imk_asset_begin",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "f9ead1654d94"
+    },
+    {
+      "name": "imk_asset_commit",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "f40f7ac5c179"
+    },
+    {
+      "name": "imk_asset_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "e347803e90e4"
+    },
+    {
+      "name": "imk_asset_list",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "7c59966925c0"
+    },
+    {
+      "name": "imk_asset_putchunk",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "3480c2da7eec"
+    },
+    {
+      "name": "imk_asset_remove",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "df6e90b45ff8"
+    },
+    {
+      "name": "imk_asset_undo",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "38487294af23"
+    },
+    {
+      "name": "imk_edit_presets",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "0e4b7718cac6"
+    },
+    {
+      "name": "imk_gateway_capabilities",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "6c93f2bbc367"
+    },
+    {
+      "name": "imk_gateway_generate",
+      "code": "tool call error: tool call failed for `uefn/run_workflow_node`\n\nCaused by:\n    Mcp error: -32000: Error executing tool run_workflow_node: Object of type coroutine is not JSON serializable",
+      "guard": false
+    },
+    {
+      "name": "imk_gateway_operation",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "2aaa64781193"
+    },
+    {
+      "name": "imk_media_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "40c38e3304f1"
+    },
+    {
+      "name": "imk_media_list",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "6b6e9bce56c4"
+    },
+    {
+      "name": "imk_media_probe",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "3a5688f0098e"
+    },
+    {
+      "name": "imk_media_put",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "86d749d802ed"
+    },
+    {
+      "name": "imk_media_remove",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "e748c4feeefe"
+    },
+    {
+      "name": "imk_policy_attest",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "59cac52083b2"
+    },
+    {
+      "name": "imk_project_create",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "0a62a794e1d4"
+    },
+    {
+      "name": "imk_project_delete",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "64439b0ea953"
+    },
+    {
+      "name": "imk_project_duplicate",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "11462adf30fd"
+    },
+    {
+      "name": "imk_project_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "434590cc86ec"
+    },
+    {
+      "name": "imk_project_list",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "c09dafb69ed5"
+    },
+    {
+      "name": "imk_project_rename",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "3140841bfe44"
+    },
+    {
+      "name": "imk_project_restore",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "3c7cdb2d51b5"
+    },
+    {
+      "name": "imk_project_save",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "602101025bca"
+    },
+    {
+      "name": "imk_render_cancel",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "a538e33b6cef"
+    },
+    {
+      "name": "imk_render_claim",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "d1fb697aef00"
+    },
+    {
+      "name": "imk_render_complete",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "d05e59f82c8d"
+    },
+    {
+      "name": "imk_render_config",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "e0bde0b39b25"
+    },
+    {
+      "name": "imk_render_create",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "b5d434723081"
+    },
+    {
+      "name": "imk_render_fail",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "3caf0b2b16b8"
+    },
+    {
+      "name": "imk_render_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "771041b2ebdc"
+    },
+    {
+      "name": "imk_render_list",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "1dabb6feb136"
+    },
+    {
+      "name": "imk_render_native_execute",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "855023c14e0e"
+    },
+    {
+      "name": "imk_render_progress",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "634fb234018b"
+    },
+    {
+      "name": "imk_render_recover",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "8378bfb4a337"
+    },
+    {
+      "name": "imk_render_restore",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "6bb639999add"
+    },
+    {
+      "name": "imk_render_runtime_install",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "e4d4fde57474"
+    },
+    {
+      "name": "imk_render_runtime_status",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "52b38e4eacdb"
+    },
+    {
+      "name": "imk_rules_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "4831e688e64c"
+    },
+    {
+      "name": "imk_selftest",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "3769bc708d6d"
+    },
+    {
+      "name": "imk_sequence_apply",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "dc9b3348d95b"
+    },
+    {
+      "name": "imk_sequence_delete",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "2c19fe441809"
+    },
+    {
+      "name": "imk_sequence_new",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "27312c11b013"
+    },
+    {
+      "name": "imk_sequence_rename",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "2184f6d66fa4"
+    },
+    {
+      "name": "imk_sequence_switch",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "80941748d733"
+    },
+    {
+      "name": "imk_sequence_tag",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "87155b813d9e"
+    },
+    {
+      "name": "imk_submission_readiness",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "419b7614c74b"
+    },
+    {
+      "name": "imk_timeline_apply",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "e30682e80dc2"
+    },
+    {
+      "name": "imk_timeline_aspect",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "fcd25846591b"
+    },
+    {
+      "name": "imk_timeline_attest",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "6e7e4377272e"
+    },
+    {
+      "name": "imk_timeline_clip_patch",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "945e617d9fba"
+    },
+    {
+      "name": "imk_timeline_close_gap",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "901e73724f78"
+    },
+    {
+      "name": "imk_timeline_delete",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "f39f5dd9317a"
+    },
+    {
+      "name": "imk_timeline_duplicate",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "ef238f9715ad"
+    },
+    {
+      "name": "imk_timeline_effect",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "93d822a97e5c"
+    },
+    {
+      "name": "imk_timeline_filter",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "c2100a981ab4"
+    },
+    {
+      "name": "imk_timeline_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "5d822b475f40"
+    },
+    {
+      "name": "imk_timeline_history_clear",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "166a8852af52"
+    },
+    {
+      "name": "imk_timeline_marker_add",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "cc5649a3541c"
+    },
+    {
+      "name": "imk_timeline_marker_remove",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "ef9263418af2"
+    },
+    {
+      "name": "imk_timeline_mode",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "228e8174be4c"
+    },
+    {
+      "name": "imk_timeline_move",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "278d3f846f49"
+    },
+    {
+      "name": "imk_timeline_navigation",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "09e1eaec5cc5"
+    },
+    {
+      "name": "imk_timeline_place_media",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "663a8c2e1117"
+    },
+    {
+      "name": "imk_timeline_place_text",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "175633c38327"
+    },
+    {
+      "name": "imk_timeline_preview",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "e47c6f41cb1e"
+    },
+    {
+      "name": "imk_timeline_range_clear",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "0a13620dde43"
+    },
+    {
+      "name": "imk_timeline_range_in",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "92539672b833"
+    },
+    {
+      "name": "imk_timeline_range_out",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "64bf5bb39a03"
+    },
+    {
+      "name": "imk_timeline_redo",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "ec03733a889d"
+    },
+    {
+      "name": "imk_timeline_remove_media",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "88c075379e38"
+    },
+    {
+      "name": "imk_timeline_selection",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "7d89f810c469"
+    },
+    {
+      "name": "imk_timeline_split",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "695e2928582a"
+    },
+    {
+      "name": "imk_timeline_target",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "32e3af824a90"
+    },
+    {
+      "name": "imk_timeline_track_toggle",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "c5c4ad73c237"
+    },
+    {
+      "name": "imk_timeline_transition",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "970e00ec1ab7"
+    },
+    {
+      "name": "imk_timeline_trim_left",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "da00fa29f9af"
+    },
+    {
+      "name": "imk_timeline_trim_right",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "f4999cff45f6"
+    },
+    {
+      "name": "imk_timeline_undo",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "d498637d1219"
+    },
+    {
+      "name": "imk_variant_get",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "e2b45fa6cb59"
+    },
+    {
+      "name": "imk_variant_remove_b",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "f7d7786026dd"
+    },
+    {
+      "name": "imk_variant_switch",
+      "code": "missing_arguments",
+      "guard": true,
+      "run": "a052ba8d34a4"
+    }
+  ],
+  "positiveEvidence": [
+    {
+      "name": "imk_action_catalog",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "daa2d4e6eb3d"
+    },
+    {
+      "name": "imk_edit_presets",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "4530f9cf50f4"
+    },
+    {
+      "name": "imk_artwork_specs",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "437d269db53f"
+    },
+    {
+      "name": "imk_rules_get",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "bfacaff4aa33"
+    },
+    {
+      "name": "imk_project_list",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "02fff09317f7"
+    },
+    {
+      "name": "imk_asset_list",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "2135e3a24acf"
+    },
+    {
+      "name": "imk_render_list",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "1e6cafeaee59"
+    },
+    {
+      "name": "imk_gateway_capabilities",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "696e121fcf79"
+    }
+  ],
+  "edgeWorkflow": "21896aa8-8dc1-465f-868d-d0cd9befaa83",
+  "workflow": "b70edcae-3a22-467a-a0ec-eaa8a67b0fb3",
+  "asyncFix": "Live MCP and workflow return resolved dictionaries; no coroutine serialization.",
+  "finalPositiveEvidence": [
+    {
+      "name": "imk_action_catalog",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "12cc38650263"
+    },
+    {
+      "name": "imk_edit_presets",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "6ff7504080e5"
+    },
+    {
+      "name": "imk_artwork_specs",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "12dd57f3fa8b"
+    },
+    {
+      "name": "imk_rules_get",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "bd932fb48771"
+    },
+    {
+      "name": "imk_project_list",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "02d00423c6be"
+    },
+    {
+      "name": "imk_asset_list",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "79fae4c68c55"
+    },
+    {
+      "name": "imk_render_list",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "3d78f65df36c"
+    },
+    {
+      "name": "imk_gateway_capabilities",
+      "ok": true,
+      "result_ok": true,
+      "error": "",
+      "run": "0c5b8d94d079"
+    },
+    {
+      "name": "imk_gateway_generate",
+      "ok": false,
+      "result_ok": false,
+      "code": "spend_confirmation_required",
+      "error": "island-media-kit.imk_gateway_generate: Explicit spend confirmation required; no provider call made.",
+      "run": "8f70cc81e1a9"
+    }
+  ],
+  "gatewayWorkflow": {
+    "verified": true,
+    "code": "spend_confirmation_required",
+    "run": "a2ef6f19413a",
+    "provider_calls": 0
+  },
+  "gatewayMCP": {
+    "verified": true,
+    "code": "spend_confirmation_required",
+    "provider_calls": 0
+  }
+}

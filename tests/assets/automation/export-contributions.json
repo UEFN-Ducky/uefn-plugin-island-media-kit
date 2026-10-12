@@ -1,0 +1,752 @@
+{
+  "nodes": [
+    {
+      "id": "island-media-kit.imk_asset_get",
+      "label": "Asset get",
+      "group": "Island Media Kit",
+      "description": "Get a manifest, or one integrity-checked chunk; never return an arbitrary filesystem path.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "asset_id",
+          "label": "Asset id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "index",
+          "label": "Index",
+          "type": "json",
+          "required": false,
+          "description": "Optional action argument."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_render_cancel",
+      "label": "Render cancel",
+      "group": "Island Media Kit",
+      "description": "Persist cancellation and invalidate the attempt; executors must stop and discard partial output.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "job_id",
+          "label": "Job id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_render_config",
+      "label": "Render config",
+      "group": "Island Media Kit",
+      "description": "Get the exact immutable source-canvas configuration and current encoder capabilities.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "project_id",
+          "label": "Project id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "sequence_id",
+          "label": "Sequence id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "kind",
+          "label": "Kind",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "render_context",
+          "label": "Render context",
+          "type": "json",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_render_create",
+      "label": "Render create",
+      "group": "Island Media Kit",
+      "description": "Queue an immutable sequence revision. Unavailable ProRes becomes an explicit failed job.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "project_id",
+          "label": "Project id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "sequence_id",
+          "label": "Sequence id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "kind",
+          "label": "Kind",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "expected_revision",
+          "label": "Expected revision",
+          "type": "json",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "origin_id",
+          "label": "Origin id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "render_context",
+          "label": "Render context",
+          "type": "json",
+          "required": false,
+          "description": "Frozen version 1 Appearance colors, bundled font identities and output-base canvas text metrics. Render validates and canonicalizes before job persistence."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_render_get",
+      "label": "Render get",
+      "group": "Island Media Kit",
+      "description": "Read a job, immutable render request and artifact provenance.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "job_id",
+          "label": "Job id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_render_background_start",
+      "label": "Render background start",
+      "group": "Island Media Kit",
+      "description": "Start a queued immutable ProRes job in the backend using original files; continues when the panel is hidden.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "job_id",
+          "label": "Job id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    }
+  ],
+  "templates": [
+    {
+      "id": "island-media-kit-imk_asset_get",
+      "label": "Asset get",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_asset_get parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_asset_get",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_render_cancel",
+      "label": "Render cancel",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_render_cancel parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_render_cancel",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_render_config",
+      "label": "Render config",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_render_config parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_render_config",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_render_create",
+      "label": "Render create",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_render_create parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_render_create",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_render_get",
+      "label": "Render get",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_render_get parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_render_get",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_render_background_start",
+      "label": "Render background start",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_render_background_start parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_render_background_start",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    }
+  ]
+}

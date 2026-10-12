@@ -1,0 +1,65 @@
+{
+  "workflow_id": "fc4388f3-1c1b-4f0b-9e1e-6cceed9701ae",
+  "node_id": "action",
+  "run_id": "449e5c796fa0",
+  "new_workflow_created": false,
+  "project_id": "3e498c234b2c48f7",
+  "sequence_id": "35276532212e45da",
+  "source_revision": 3,
+  "job_id": "0430e643d6454de3a2cc42165f0afb40",
+  "request_sha256": "3adc1243c828e0e959852f73784274978d78382e0be0214b8cdd50e1715c129c",
+  "node_initial_status": "running",
+  "node_initial_files": [],
+  "completed_status": "succeeded",
+  "files": [
+    {
+      "name": "render-0430e643d6454de3a2cc42165f0afb40.webm",
+      "asset_ref": "22198ea8eca84bc1aa979a1fa22e72bf",
+      "mime": "video/webm",
+      "size": 272198,
+      "sha256": "3b24fb9a121110b612c6198aaebdd75a9087218bcbfc41552ad0eb6ce455ae7b",
+      "download_tool": "imk_asset_get"
+    }
+  ],
+  "outputs": [
+    {
+      "asset_ref": "22198ea8eca84bc1aa979a1fa22e72bf",
+      "decoded": true,
+      "header_hex": "1a45dfa39f4286810142f7810142f2810442f381084282847765626d4287810442858102185380670100000000042716114d9b74bb4dbb8b53ab841549a96653",
+      "media": {
+        "audio_codec": "opus",
+        "channels": 2,
+        "codec_tag": "[0][0][0][0]",
+        "container": "webm",
+        "decoded_audio_samples": 192000,
+        "decoded_frames": 120,
+        "decoder": "managed-ffprobe-and-ffmpeg",
+        "decoder_version": "ffmpeg version n9.0.1-11-ge47273f4d9-20260831 Copyright (c) 2000-2026 the FFmpeg developers",
+        "duration": 4.001,
+        "fps": "30",
+        "height": 720,
+        "pixel_format": "yuv420p",
+        "video_codec": "vp8",
+        "width": 1280
+      },
+      "provenance": {
+        "attempt": 1,
+        "attempt_token": "63e25fdad1c24b47a5a95922fbc583ab",
+        "executor": "background-0f5d8b24a48f434193db41b636d65dc8",
+        "job_id": "0430e643d6454de3a2cc42165f0afb40",
+        "request_sha256": "3adc1243c828e0e959852f73784274978d78382e0be0214b8cdd50e1715c129c",
+        "source_revision": 3,
+        "verified_at": 1791781157972
+      },
+      "sha256": "3b24fb9a121110b612c6198aaebdd75a9087218bcbfc41552ad0eb6ce455ae7b",
+      "size": 272198
+    }
+  ],
+  "tests": {
+    "count": 21,
+    "exit_code": 0
+  },
+  "validator_ok": true,
+  "plugin_test_invoked": false,
+  "scope": "Host node created and started the background job; MCP resumed that same job to verified files. Completed-node propagation and safe bundled template tested independently."
+}

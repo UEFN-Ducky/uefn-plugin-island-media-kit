@@ -1,0 +1,11 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const source=fs.readFileSync(__dirname+'/../../ui/logic.js','utf8');
+const method=source.slice(source.indexOf('async importFiles('),source.indexOf('  onPickMedia='));
+let picks=0,placements=[],probes=0;const row={id:'linked',kind:'video',duration:2,source_kind:'linked'};
+const ctx={IMK:{media:{pick:async()=>{picks++;return row}}}};
+vm.runInNewContext('globalThis.run=({'+method+'}).importFiles',ctx);
+const app={state:{media:[],importing:0},toast(){},setState(fn){Object.assign(this.state,fn(this.state))},probe(f){assert(!f.type.startsWith('video'));probes++;return {kind:'image',duration:5}},placeMedia(...args){placements.push(args)}};
+(async()=>{for(const size of [499999999,500000000,7*1024**3+1,32*1024**3+1]){const file={name:'source.mp4',type:'video/mp4',size,arrayBuffer(){throw Error('must not read video bytes')}};await ctx.run.call(app,[file],{track:'V1',t:2});}assert.equal(picks,4);assert.equal(app.state.media.length,4);assert.equal(placements.length,4);assert.equal(placements[3][2],2);
+await ctx.run.call(app,[{name:'a.mp4',type:''},{name:'still.png',type:'image/png'},{name:'b.webm',type:'video/webm'}],{track:'V1',t:0});
+assert.equal(picks,6);assert.equal(probes,1);assert.deepEqual(placements.slice(4).map(p=>p[2]),[0,2,7]);assert.equal(app.state.media.length,7);assert.equal(app.state.importing,0);
+ctx.IMK.media.pick=async()=>null;await ctx.run.call(app,[{type:'video/mp4',size:8*1024**3}]);assert.equal(app.state.media.length,7);assert.equal(app.state.importing,0);console.log('PASS native video boundaries through 32 GiB+, empty MIME, mixed/multiple drops, placement and cancellation without reading video bytes');})().catch(e=>{console.error(e);process.exitCode=1});

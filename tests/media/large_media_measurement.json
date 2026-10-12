@@ -1,0 +1,102 @@
+{
+  "version": 1,
+  "preparation_only": true,
+  "acceptance_run": false,
+  "fixture": {
+    "path": "~/AppData/Local/UEFN-Ducky/plugin-test-fixtures/audio-variants/large-media-owned-1280x720-30s.avi",
+    "bytes": 2491352886,
+    "sha256": "affa6c0f0bcb702b972238479679422ab26a74a3760dd1cf8de39876b12b912c",
+    "duration_seconds": 30,
+    "width": 1280,
+    "height": 720,
+    "fps": 30,
+    "preview": "seekable generated proxy; AVI original cannot play directly in Chromium"
+  },
+  "identity_checks": [
+    "Capture exact file stat and SHA before and after run",
+    "Use a dedicated owned TEST project; record project, media, original asset, ingest job, proxy asset, export job, output asset and frozen request SHA",
+    "Linked ingest original_copied must be false; source kind linked; no full-size Blob or base64 upload",
+    "Export request must retain original source asset identity, never proxy as original"
+  ],
+  "phases": [
+    {
+      "name": "native-picker-import",
+      "start": "Immediately before real IMK.media.pick(app) after deterministic native picker queue is armed",
+      "stop": "Real picker/import handler returns",
+      "record": [
+        "picker_elapsed_ms",
+        "ingest_completion_ms",
+        "source_size",
+        "source_kind",
+        "blob_absent",
+        "ingest_status",
+        "proxy_size",
+        "panel_heartbeat"
+      ]
+    },
+    {
+      "name": "scrub",
+      "timestamps": [
+        0.1,
+        15,
+        29.9
+      ],
+      "start": "Before assigning currentTime on actual timeline preview pool element",
+      "stop": "seeked plus actual draw completes",
+      "record": [
+        "target_seconds",
+        "current_seconds",
+        "seek_ms",
+        "ready_state",
+        "media_error",
+        "panel_heartbeat"
+      ],
+      "tolerance_seconds": 0.05
+    },
+    {
+      "name": "export-near-end-segment",
+      "source_in": 28,
+      "source_out": 30,
+      "speed": 1,
+      "sequence_duration_seconds": 2,
+      "kind": "webm",
+      "start": "Actual Export button invocation",
+      "stop": "Same persisted job succeeds",
+      "record": [
+        "submission_ms",
+        "export_elapsed_ms",
+        "job_id",
+        "request_sha256",
+        "output_asset",
+        "output_bytes",
+        "output_sha256",
+        "decoded_frames",
+        "decoded_audio_samples",
+        "panel_heartbeat"
+      ]
+    },
+    {
+      "name": "play-export",
+      "record": [
+        "ended",
+        "time_advanced",
+        "duration_seconds",
+        "media_error"
+      ]
+    }
+  ],
+  "heartbeat": {
+    "interval_ms": 50,
+    "record": [
+      "ticks",
+      "max_gap_ms",
+      "p95_gap_ms",
+      "gaps_over_250ms",
+      "visible"
+    ],
+    "method": "Start monotonic timer before each mounted-panel phase, retain actual gaps, stop in finally. Assert panel visible throughout measured phase; hidden phases are invalid. Record an actual harmless mounted UI action and its completion latency during ingest/export, not just background tool responsiveness.",
+    "passing": "No stalls >=1000ms, at least two ticks in a phase >=100ms; report every gap >250ms instead of silently discarding."
+  },
+  "release_gate": "Do not run live picker/import/scrub/export acceptance until leader releases final shared large-media step.",
+  "current_harness_note": "ui/golden.js pickerAcceptance is fixed to project395882637d364e20 and requires playable original. Do not use that tiny-MP4 predicate for this AVI fixture. The final test must observe the actual generated proxy and actual mounted timeline scrub; helper below provides bounded heartbeat only."
+}

@@ -1,0 +1,383 @@
+{
+  "nodes": [
+    {
+      "id": "island-media-kit.imk_variant_get",
+      "label": "Variant get",
+      "group": "Island Media Kit",
+      "description": "Read current artwork variant and saved A/B snapshots.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "project_id",
+          "label": "Project id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_variant_switch",
+      "label": "Variant switch",
+      "group": "Island Media Kit",
+      "description": "Switch artwork variant A/B while preserving independent snapshots.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "project_id",
+          "label": "Project id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "variant",
+          "label": "Variant",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "expected_revision",
+          "label": "Expected revision",
+          "type": "json",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "origin_id",
+          "label": "Origin id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_variant_remove_b",
+      "label": "Variant remove b",
+      "group": "Island Media Kit",
+      "description": "Remove variant B and restore A when B is active; retain artwork bytes for undo.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json",
+          "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+        },
+        {
+          "id": "project_id",
+          "label": "Project id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "expected_revision",
+          "label": "Expected revision",
+          "type": "json",
+          "required": false,
+          "description": "Optional action argument."
+        },
+        {
+          "id": "origin_id",
+          "label": "Origin id",
+          "type": "text",
+          "required": false,
+          "description": "Optional action argument."
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    }
+  ],
+  "templates": [
+    {
+      "id": "island-media-kit-imk_variant_get",
+      "label": "Variant get",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_variant_get parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_variant_get",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_variant_switch",
+      "label": "Variant switch",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_variant_switch parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_variant_switch",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_variant_remove_b",
+      "label": "Variant remove b",
+      "category": "Island Media Kit",
+      "description": "Set Arguments to the exact imk_variant_remove_b parameters before running. Empty inputs perform no work.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_variant_remove_b",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    }
+  ]
+}

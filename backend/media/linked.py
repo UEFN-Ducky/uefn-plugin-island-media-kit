@@ -1,0 +1,607 @@
+"""Local originals linked in place; all expensive work runs off the panel call."""
+from __future__ import annotations
+import copy
+import hashlib
+import mimetypes
+import os
+from pathlib import Path
+import stat
+import subprocess
+import threading
+import time
+import uuid
+from ..render.runtime import _helper, _NO_WINDOW, _probe, _names, runtime_status
+from .probe import inspect_source
+from ..contracts import lossless_source_stat
+
+CHUNK = 8 * 1024 * 1024
+_SLOTS = threading.BoundedSemaphore(2)
+HEARTBEAT_S = 5
+ORPHAN_MS = 45 * 1000
+
+def proxy_encoders(encoders):
+    """Fastest available 720p preview encoders first; each is tried until one succeeds."""
+    rows=[]
+    if "h264_nvenc" in encoders:
+        rows.append(("h264_nvenc","mp4",["-c:v","h264_nvenc","-preset","p1","-tune","ll","-rc","vbr","-cq","30","-b:v","0","-pix_fmt","yuv420p"]))
+    if "h264_qsv" in encoders:
+        rows.append(("h264_qsv","mp4",["-c:v","h264_qsv","-preset","veryfast","-global_quality","28","-pix_fmt","nv12"]))
+    if "h264_amf" in encoders:
+        rows.append(("h264_amf","mp4",["-c:v","h264_amf","-quality","speed","-rc","vbr_latency","-b:v","3M","-pix_fmt","yuv420p"]))
+    if "h264_mf" in encoders:
+        rows.append(("h264_mf","mp4",["-c:v","h264_mf","-hw_encoding","1","-b:v","3M","-pix_fmt","nv12"]))
+        rows.append(("h264_mf_software","mp4",["-c:v","h264_mf","-hw_encoding","0","-b:v","3M","-pix_fmt","nv12"]))
+    if "libx264" in encoders:
+        rows.append(("libx264","mp4",["-c:v","libx264","-preset","ultrafast","-crf","28","-pix_fmt","yuv420p"]))
+    if "libopenh264" in encoders:
+        rows.append(("libopenh264","mp4",["-c:v","libopenh264","-b:v","3M","-pix_fmt","yuv420p"]))
+    if "libvpx-vp9" in encoders:
+        rows.append(("libvpx-vp9","webm",["-c:v","libvpx-vp9","-deadline","realtime","-cpu-used","8",
+            "-crf","36","-b:v","0","-g","60","-pix_fmt","yuv420p"]))
+    return rows
+_EXT = {".mp4":"video/mp4", ".mov":"video/quicktime", ".webm":"video/webm",
+        ".avi":"video/x-msvideo", ".wav":"audio/wav", ".mp3":"audio/mpeg",
+        ".flac":"audio/flac", ".ogg":"audio/ogg", ".m4a":"audio/mp4",
+        ".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":"image/webp"}
+
+def thumbnail_command(executable, path, duration, index, image=False):
+    # Seeking even to zero can discard a JPEG's only frame.
+    seek = [] if image else ["-ss", str(duration*index/8)]
+    return [str(executable), "-nostdin", "-hide_banner", "-v", "error", "-xerror",
+            *seek, "-protocol_whitelist", "file,pipe", "-i", str(path),
+            "-map", "0:v:0", "-frames:v", "1", "-vf",
+            "scale=320:180:force_original_aspect_ratio=decrease",
+            "-an", "-c:v", "png", "-f", "image2pipe", "pipe:1"]
+
+def _identity(path):
+    st = path.stat()
+    if not stat.S_ISREG(st.st_mode) or st.st_size <= 0:
+        raise ValueError("Choose a nonempty regular media file.")
+    return dict(size=st.st_size, mtime_ns=st.st_mtime_ns, device=st.st_dev, inode=st.st_ino)
+
+def resolve_linked_source(data, asset):
+    """Resolve only the private original behind a frozen linked asset; stat-check it."""
+    if asset.get("storage") != "linked":
+        raise ValueError("Expected an original linked asset.")
+    record = data.get("link."+asset["linked_source_id"], sensitive=True)
+    if not record or lossless_source_stat(record.get("source_stat")) != lossless_source_stat(asset.get("source_stat")):
+        raise ValueError("Original link identity is unavailable.")
+    path = Path(record["path"])
+    if lossless_source_stat(_identity(path)) != lossless_source_stat(asset["source_stat"]):
+        raise ValueError("Original linked file changed or moved.")
+    return path
+
+
+def verified_relink_row(data, row, asset):
+    """Repair only frozen stat from an independently verified private original."""
+    if (row.get("source_kind") != "linked" or asset.get("storage") != "linked"
+            or row.get("asset_ref") != asset.get("id")
+            or row.get("linked_source_id") != asset.get("linked_source_id")
+            or asset.get("linked_source_id") != asset.get("id")
+            or asset.get("status") != "ready" or asset.get("decode_verified") is not True
+            or asset.get("verification") != "bytes_sha256_linked_stat"
+            or row.get("sha256") != asset.get("sha256")
+            or row.get("metadata_sha256") != asset.get("sha256")
+            or row.get("metadata_verified") is not True):
+        raise ValueError("Verified original asset/link/hash identity is required for relink.")
+    path = resolve_linked_source(data, asset)
+    private = data.get("link."+asset["linked_source_id"], sensitive=True)
+    if not private.get("chunks") or private.get("sha256") != asset.get("sha256"):
+        raise ValueError("Verified private original manifest is required for relink.")
+    whole = hashlib.sha256()
+    total = 0
+    with path.open("rb") as original:
+        for index, chunk in enumerate(private["chunks"]):
+            raw = original.read(CHUNK)
+            if (chunk.get("index") != index or chunk.get("size") != len(raw)
+                    or chunk.get("sha256") != hashlib.sha256(raw).hexdigest()):
+                raise ValueError("Original chunk changed; relink refused.")
+            total += len(raw)
+            whole.update(raw)
+        if original.read(1):
+            raise ValueError("Original grew; relink refused.")
+    resolve_linked_source(data, asset)
+    if total != asset.get("size") or whole.hexdigest() != asset.get("sha256"):
+        raise ValueError("Original hash changed; relink refused.")
+    repaired = copy.deepcopy(row)
+    repaired["source_stat"] = lossless_source_stat(asset["source_stat"])
+    return repaired
+
+def original_media_url(api, asset):
+    """Fresh host URL for the stat-checked original; never return its private path."""
+    factory = getattr(api, "media_url", None)
+    if not callable(factory):
+        return dict(ok=False, code="media_url_unavailable", url="")
+    if api.data.scope().get("kind") not in ("personal", "local"):
+        return dict(ok=False, code="local_scope_required", url="")
+    path = resolve_linked_source(api.data, asset)
+    try:
+        url = factory(str(path)) or ""
+    except Exception:
+        return dict(ok=False, code="media_url_failed", url="")
+    return dict(ok=True, url=url, source="original", asset_ref=asset["id"],
+                playable=bool(url))
+
+class _LinkedInput:
+    def __init__(self, data, path, identity):
+        self.data, self.path, self.identity = data, path, identity
+    def scope(self):
+        return self.data.scope()
+    def get_file(self, key):
+        if lossless_source_stat(_identity(self.path)) != lossless_source_stat(self.identity):
+            raise ValueError("Original linked file changed.")
+        _, index = key.rsplit("/",1)
+        with self.path.open("rb") as source:
+            source.seek(int(index)*CHUNK)
+            return source.read(CHUNK)
+
+def linked_input(data, asset):
+    """Integrity-pipe adapter for an original; never substitutes its preview proxy."""
+    path = resolve_linked_source(data, asset)
+    record = data.get("link."+asset["linked_source_id"], sensitive=True)
+    if not record.get("chunks") or record.get("sha256") != asset.get("sha256"):
+        raise ValueError("Original background hash is not ready.")
+    manifest = dict(asset, chunks=copy.deepcopy(record["chunks"]))
+    return _LinkedInput(data,path,asset["source_stat"]), manifest
+
+def _throttled(check, interval=.25):
+    """Scope/cancel checks hydrate project documents; run them at most every interval."""
+    last=[0.]
+    def run():
+        now=time.monotonic()
+        if now-last[0]>=interval:
+            last[0]=now
+            check()
+    return run
+
+def _process(argv, check, on_bytes=None, on_line=None, progress=None, timeout=86400):
+    """Bounded pipe drain, cancellation, and native FFmpeg progress; no shell/temp files."""
+    check()
+    check=_throttled(check)
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE, shell=False, creationflags=_NO_WINDOW, bufsize=0)
+    faults = []
+    def drain_output():
+        try:
+            if on_line:
+                count=0
+                while True:
+                    line=proc.stdout.readline(16385)
+                    if not line: break
+                    count+=len(line)
+                    if len(line)>16384 or count>64*1024*1024: raise ValueError("Probe output exceeded limits.")
+                    check();on_line(line.decode("utf-8","replace").strip())
+            else:
+                while True:
+                    block=proc.stdout.read(65536)
+                    if not block: break
+                    check()
+                    if on_bytes: on_bytes(block)
+        except Exception as exc:
+            faults.append(exc)
+            proc.kill()
+    def drain_error():
+        try:
+            while True:
+                line=proc.stderr.readline(4097)
+                if not line: break
+                if len(line)>4096: raise ValueError("Native diagnostic line exceeded limits.")
+                check()
+                if progress and line.startswith(b"out_time_us="):
+                    try: progress(int(line.split(b"=",1)[1])/1000000)
+                    except ValueError: pass
+        except Exception as exc:
+            faults.append(exc)
+            proc.kill()
+    workers=[threading.Thread(target=drain_output,daemon=True),threading.Thread(target=drain_error,daemon=True)]
+    for worker in workers: worker.start()
+    deadline=time.monotonic()+timeout
+    try:
+        while proc.poll() is None:
+            check()
+            if faults: raise faults[0]
+            if time.monotonic()>deadline: raise TimeoutError("Background media deadline exceeded.")
+            threading.Event().wait(.1)
+        for worker in workers: worker.join(3)
+        if faults: raise faults[0]
+        if proc.returncode or any(w.is_alive() for w in workers): raise ValueError("Managed media process failed.")
+        check()
+    finally:
+        if proc.poll() is None: proc.kill()
+        proc.wait(3)
+        for worker in workers: worker.join(3)
+        for stream in (proc.stdout, proc.stderr): stream.close()
+
+def build(api, core):
+    data=api.data
+    active=set()
+    lock=threading.RLock()
+    def token():
+        s=data.scope()
+        return s.get("kind"),s.get("teamId")
+    def record_asset(item, command):
+        before=data.get("asset."+item["id"])
+        data.put("asset."+item["id"],item)
+        undo=uuid.uuid4().hex
+        data.put("assetundo."+undo,dict(asset_id=item["id"],before=before))
+        api.changeset.record(command=command,kind="asset",ident=item["id"],facet="manifest",before=before,
+            inverse=[dict(command="imk_asset_undo",params=dict(undo_id=undo))],
+            slot=api.plugin_id+"://asset/"+item["id"]+"/manifest")
+    def run(jid,aid,pid,mid,scope):
+        job={}
+        source={}
+        beat=[0.]
+        def check():
+            if token()!=scope or not api.is_enabled() or data.scope().get("readOnly"):
+                raise ValueError("Media scope is unavailable.")
+            current=data.get("ingest."+jid)
+            if not current or current.get("status")=="cancelled": raise ValueError("Background ingest cancelled.")
+            if current.get("worker") and job.get("worker") and current.get("worker")!=job.get("worker"):
+                raise ValueError("Another worker resumed this ingest.")
+            if not source or not job: raise ValueError("Background source is unavailable.")
+            if not core.get_project(pid): raise ValueError("Project was removed.")
+            resolve_linked_source(data,source)
+            # Heartbeat: a worker that stops updating for a while is treated as gone.
+            now=time.monotonic()
+            if now-beat[0]>=HEARTBEAT_S:
+                beat[0]=now
+                job["updated"]=int(time.time()*1000)
+                data.put("ingest."+jid,dict(job))
+        def update(stage,value,status="running"):
+            check()
+            beat[0]=time.monotonic()
+            job.update(stage=stage,progress=max(0,min(1,value)),status=status,updated=int(time.time()*1000))
+            data.put("ingest."+jid,dict(job))
+        def attach(fields):
+            for _ in range(3):
+                check()
+                doc=core.get_project(pid)
+                def change(d):
+                    row=next((m for m in d.get("video",{}).get("media",[]) if m.get("id")==mid and m.get("asset_ref")==aid),None)
+                    if row is None: return dict(ok=False,code="source_removed")
+                    row.update(fields)
+                    return d
+                result=core.mutate(pid,doc["revision"],"imk_media_ingest",change)
+                if result.get("ok"): return
+                if result.get("code")!="revision_conflict": break
+            raise ValueError("Project changed while attaching background results.")
+        def derivative(argv,name,mime,duration,stage,local_path=None):
+            ident=uuid.uuid4().hex; rows=[]; pending=bytearray(); total=0; whole=hashlib.sha256()
+            def flush(raw):
+                index=len(rows); digest=hashlib.sha256(raw).hexdigest()
+                path="media/"+ident+"/"+str(index)+"-"+digest+".bin"
+                check()
+                with lock:
+                    data.put_file(path,raw)
+                    rows.append(dict(index=index,path=path,size=len(raw),sha256=digest))
+                    record_asset(dict(id=ident,project_id=pid,name=name,mime=mime,size=sum(x["size"] for x in rows),
+                        sha256=None,chunk_bytes=CHUNK,chunk_count=len(rows),chunks=list(rows),status="processing",
+                        purpose="media",created=int(time.time()*1000)),"imk_media_ingest")
+            def output(block):
+                nonlocal total
+                total+=len(block)
+                if local_output is not None: local_output.write(block)
+                whole.update(block);pending.extend(block)
+                if len(pending)>=CHUNK:
+                    flush(bytes(pending[:CHUNK]));del pending[:CHUNK]
+            last=[0]
+            def progress(seconds):
+                now=time.monotonic()
+                if now-last[0]>1:
+                    update(stage,seconds/max(duration,.001));last[0]=now
+            local_output=None
+            try:
+                if local_path is not None:
+                    # Seekable local muxing writes indexes/cues, then persists bounded chunks.
+                    file_argv=list(argv)
+                    file_argv[-1]=str(local_path)
+                    file_argv[1:1]=["-n"]
+                    _process(file_argv,check,progress=progress)
+                    with local_path.open("rb") as encoded:
+                        while True:
+                            check();block=encoded.read(65536)
+                            if not block: break
+                            output(block)
+                else:
+                    _process(argv,check,on_bytes=output,progress=progress)
+            finally:
+                if local_output is not None: local_output.close()
+            if pending: flush(bytes(pending))
+            if not total: raise ValueError("Native derivative is empty.")
+            item=dict(id=ident,project_id=pid,name=name,mime=mime,size=total,sha256=whole.hexdigest(),
+                chunk_bytes=CHUNK,chunk_count=len(rows),chunks=rows,status="ready",purpose="media",
+                created=int(time.time()*1000),verification="managed_ffmpeg_sha256",decode_verified=True)
+            check();record_asset(item,"imk_media_ingest")
+            if local_path is not None:
+                identity=_identity(local_path)
+                if identity["size"] != total: raise ValueError("Local proxy byte count changed.")
+                data.put("proxy."+mid,dict(path=str(local_path),source_stat=identity,
+                    sha256=item["sha256"],asset_ref=ident,media_id=mid),sensitive=True)
+            return ident
+        acquired=False
+        try:
+            if token()!=scope: raise ValueError("Media scope changed before ingest started.")
+            job=data.get("ingest."+jid) or {}
+            source=data.get("asset."+aid) or {}
+            check()
+            while not _SLOTS.acquire(timeout=.2): check()
+            acquired=True
+            update("runtime",0)
+            if not runtime_status().get("available"): raise ValueError("Managed runtime is unavailable.")
+            path=resolve_linked_source(data,source);binaries,_=_helper();pair=binaries()
+            update("hash",0);whole=hashlib.sha256();chunks=[];total=0;last=0
+            with path.open("rb") as original:
+                while True:
+                    check();raw=original.read(CHUNK)
+                    if not raw: break
+                    index=len(chunks);total+=len(raw);whole.update(raw)
+                    chunks.append(dict(index=index,path="linked/"+str(index),size=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
+                    if time.monotonic()-last>1:
+                        update("hash",total/source["size"]);last=time.monotonic()
+            check()
+            if total!=source["size"]: raise ValueError("Original byte count changed.")
+            private=data.get("link."+aid,sensitive=True)
+            private.update(chunks=chunks,sha256=whole.hexdigest())
+            data.put("link."+aid,private,sensitive=True)
+            source.update(sha256=whole.hexdigest())
+            record_asset(source,"imk_media_ingest")
+            if not runtime_status().get("available"): raise ValueError("Managed runtime became unavailable.")
+            update("metadata",0)
+            def runner(argv,_data,_asset,consume,cancel,timeout=60):
+                try:
+                    argv=list(argv);argv[-1]=str(path)
+                    argv[1:1]=["-protocol_whitelist","file,pipe"]
+                    _process(argv,check,on_line=consume)
+                    return dict(ok=True)
+                except Exception: return dict(ok=False,code="linked_probe_failed")
+            # Headers plus a short packet sample establish timing; decoding every frame
+            # of a multi-hour original kept this stage at 0% for hours.
+            metadata=inspect_source(data,source,cancel=lambda:token()!=scope,runner=runner,bounded=True)
+            if not metadata.get("ok"): raise ValueError("Original metadata could not be verified.")
+            metadata.pop("ok");duration=metadata["duration"]
+            ff=[str(pair[0]),"-nostdin","-hide_banner","-v","error","-xerror","-progress","pipe:2",
+                "-protocol_whitelist","file,pipe","-i",str(path)]
+            refs=[]
+            if metadata.get("w"):
+                for i in range(1 if source["mime"].startswith("image/") else 8):
+                    update("thumbnails",i/8)
+                    argv=thumbnail_command(pair[0],path,duration,i,
+                        image=source["mime"].startswith("image/"))
+                    refs.append(derivative(argv,"frame.png","image/png",duration,"thumbnails"))
+            wave=None
+            if metadata.get("has_audio"):
+                update("waveform",0)
+                wave=derivative(ff+["-filter_complex","[0:a:0]aformat=channel_layouts=mono,aresample=1000,showwavespic=s=720x64:colors=white,format=rgba[preview]",
+                    "-map","[preview]","-frames:v","1","-c:v","png","-f","image2pipe","pipe:1"],
+                    "wave.png","image/png",duration,"waveform")
+            # Preserve independently observed metadata and previews if proxy encoding fails.
+            frame_samples=[dict(asset_ref=ref, source_seconds=duration*i/8,
+                timestamp_origin="requested_seek", width_max=320, height_max=180)
+                for i,ref in enumerate(refs)]
+            observed_fields=dict(metadata, frame_refs=refs, frame_samples=frame_samples, wave_ref=wave,
+                ingest_status="processing", preview_origin="managed_ffmpeg",
+                preview_sha256=source["sha256"], sha256=source["sha256"])
+            attach(observed_fields)
+            job["observations"]=copy.deepcopy(observed_fields)
+            data.put("ingest."+jid,dict(job))
+            proxy=None
+            if source["mime"].startswith("video/"):
+                update("proxy",0)
+                proxy_path=None
+                local_dir=getattr(api,"local_dir",None)
+                if callable(local_dir) and callable(getattr(api,"media_url",None)):
+                    directory=Path(local_dir("proxies")).resolve(strict=True)
+                    proxy_path=directory/(mid+"_720p.mp4")
+                encoder_probe=_probe([str(pair[0]),"-hide_banner","-encoders"])
+                if not encoder_probe.get("ok"):
+                    raise ValueError("Proxy encoder probe failed.")
+                encoders=_names(encoder_probe["text"])
+                candidates=proxy_encoders(encoders)
+                if not candidates:
+                    raise ValueError("No managed H264/VP9 proxy encoder is available.")
+                attempts=[]
+                failure=None
+                for label,extension,video_args in candidates:
+                    audio_args=["-c:a","libopus" if extension=="webm" else "aac","-b:a","128k"]
+                    mux_args=[] if extension=="webm" else ["-movflags","+faststart" if proxy_path is not None else "frag_keyframe+delay_moov"]
+                    target=proxy_path.with_suffix("."+extension) if proxy_path is not None else None
+                    if target is not None and target.exists():
+                        target.unlink()
+                    try:
+                        proxy=derivative(ff+["-map","0:v:0","-map","0:a:0?","-vf","scale=-2:min(720\\,ih)"]+video_args+
+                            audio_args+mux_args+["-f",extension,"pipe:1"],
+                            "proxy-720p."+extension,"video/"+extension,duration,"proxy",local_path=target)
+                        attempts.append(dict(encoder=label,ok=True))
+                        break
+                    except ValueError as exc:
+                        # A listed hardware encoder can still be absent on this PC; try the next one.
+                        check()
+                        failure=exc
+                        attempts.append(dict(encoder=label,ok=False,failure_type=type(exc).__name__))
+                        if target is not None and target.exists():
+                            try: target.unlink()
+                            except OSError: pass
+                        continue
+                job["proxy_attempts"]=attempts
+                if proxy is None:
+                    raise ValueError("Every managed proxy encoder failed.") from failure
+            check()
+            source.update(status="ready",verification="bytes_sha256_linked_stat",decode_verified=True)
+            record_asset(source,"imk_media_ingest")
+            metadata.update(frame_refs=refs,frame_samples=frame_samples,wave_ref=wave,proxy_asset_ref=proxy,ingest_status="ready",
+                source_kind="linked",preview_origin="managed_ffmpeg",preview_sha256=source["sha256"],sha256=source["sha256"])
+            attach(metadata)
+            job["result"]=dict(asset_ref=aid,sha256=source["sha256"],source_stat=source["source_stat"],
+                metadata=dict(metadata),frame_refs=refs,wave_ref=wave,proxy_asset_ref=proxy)
+            update("ready",1,"completed")
+        except Exception as exc:
+            if job and token()==scope and api.is_enabled() and not data.scope().get("readOnly"):
+                failed_stage=job.get("stage","unknown")
+                job.update(status="failed",stage="failed",failed_stage=failed_stage,
+                    failure_type=type(exc).__name__,error="Background linked-media ingest failed; original bytes were not copied or changed.",updated=int(time.time()*1000))
+                data.put("ingest."+jid,dict(job))
+                try:
+                    attach({"ingest_status":"failed"})
+                except Exception:
+                    pass
+        finally:
+            if acquired: _SLOTS.release()
+            with lock: active.discard(jid)
+    def start_worker(job):
+        """Persist a queued job and start its daemon worker; shared by link, resume and retry."""
+        worker=uuid.uuid4().hex
+        job.update(status="queued",stage="queued",progress=0,worker=worker,updated=int(time.time()*1000))
+        for key in ("error","failed_stage","failure_type"):
+            job.pop(key,None)
+        data.put("ingest."+job["id"],dict(job))
+        active.add(job["id"])
+        try:
+            threading.Thread(target=run,args=(job["id"],job["asset_id"],job["project_id"],job["media_id"],token()),daemon=True).start()
+        except Exception:
+            active.discard(job["id"])
+            job.update(status="failed",stage="failed",error="Background worker could not start; original bytes were not copied or changed.")
+            data.put("ingest."+job["id"],dict(job))
+            return False
+        return True
+    def set_ingest_status(pid,mid,aid,status):
+        current=core.get_project(pid)
+        if not current: return None
+        def change(d):
+            target=next((m for m in d.get("video",{}).get("media",[]) if m.get("id")==mid and m.get("asset_ref")==aid),None)
+            if target is None: return dict(ok=False,code="source_removed")
+            target["ingest_status"]=status
+            return d
+        return core.mutate(pid,current["revision"],"imk_media_ingest",change)
+    def orphaned(job):
+        """A queued/running job with no live worker here and a stale heartbeat (app restart)."""
+        if job.get("status") not in ("queued","running"): return False
+        with lock:
+            if job["id"] in active: return False
+        age=int(time.time()*1000)-int(job.get("updated") or job.get("created") or 0)
+        return age>ORPHAN_MS
+    def resume(job):
+        """Requeue an orphaned ingest; the panel keeps polling and sees it continue."""
+        with lock:
+            if job["id"] in active: return job
+            source=data.get("asset."+job["asset_id"])
+            if not source or source.get("storage")!="linked" or source.get("status")=="deleted": return job
+            project=core.get_project(job["project_id"])
+            if not project or not any(m.get("id")==job["media_id"] and m.get("asset_ref")==job["asset_id"]
+                    for m in project.get("video",{}).get("media",[])): return job
+            try: resolve_linked_source(data,source)
+            except ValueError: return job
+            if len(active)>=16: return job
+            job=dict(job,resumed=int(job.get("resumed",0))+1)
+            start_worker(job)
+            return job
+    def imk_media_link(project_id="",path=""):
+        """Link a local original immediately; queue metadata, thumbnails, waveform and720p proxy."""
+        try:
+            if data.scope().get("kind") not in ("personal", "local") or data.scope().get("readOnly"):
+                raise ValueError("Original file links require writable Local scope.")
+            pid=core.safe_id(project_id);doc=core.get_project(pid)
+            if not doc: raise ValueError("Project is unavailable.")
+            if not isinstance(path,str) or not Path(path).is_absolute(): raise ValueError("Supply an absolute local media path.")
+            original=Path(path).resolve(strict=True)
+            mime=_EXT.get(original.suffix.lower())
+            if not mime: raise ValueError("Unsupported linked media extension.")
+            identity=_identity(original)
+            with lock:
+                if len(active)>=16: raise ValueError("Background media queue is full.")
+                aid=uuid.uuid4().hex;mid=uuid.uuid4().hex;jid=uuid.uuid4().hex
+                source=dict(id=aid,project_id=pid,name=original.name,mime=mime,size=identity["size"],sha256=None,
+                    chunks=[],chunk_count=0,chunk_bytes=CHUNK,status="processing",storage="linked",
+                    linked_source_id=aid,source_stat=identity,purpose="media",created=int(time.time()*1000),decode_verified=False)
+                data.put("link."+aid,dict(path=str(original),source_stat=identity),sensitive=True)
+                record_asset(source,"imk_media_link")
+                media=dict(id=mid,name=original.name,kind=mime.split("/")[0],asset_ref=aid,mime=mime,size=identity["size"],
+                    source_kind="linked",linked_source_id=aid,source_stat=identity,ingest_job_id=jid,ingest_status="queued",
+                    frame_refs=[],wave_ref=None,proxy_asset_ref=None,fps=None,nativeFPS=None,timebase=None,
+                    metadata_verified=False,decode_verified=False,w=0,h=0,duration=None,hue=48)
+                def change(d):
+                    d.setdefault("video",{}).setdefault("media",[]).append(media)
+                    return d
+                result=core.mutate(pid,doc["revision"],"imk_media_link",change)
+                if not result.get("ok"): return result
+                job=dict(id=jid,project_id=pid,media_id=mid,asset_id=aid,status="queued",stage="queued",progress=0,
+                    created=int(time.time()*1000),original_copied=False)
+                if not start_worker(job):
+                    # Keep the original reference and persisted job recoverable.
+                    media["ingest_status"]="failed"
+                    repaired=set_ingest_status(pid,mid,aid,"failed")
+                    if repaired and repaired.get("ok"): result=repaired
+                media["source_stat"]=lossless_source_stat(media["source_stat"])
+                return dict(ok=True,item=media,job=job,revision=result.get("item",{}).get("revision"),original_copied=False)
+        except Exception as exc:
+            return dict(ok=False,code="link_unavailable",error=str(exc) if isinstance(exc,ValueError) else "Local original could not be linked.")
+    def proxy_transport(job):
+        aid=(job.get("result") or {}).get("proxy_asset_ref")
+        base=dict(ok=False,url="",asset_ref=aid,source="proxy")
+        factory=getattr(api,"media_url",None)
+        if not callable(getattr(api,"local_dir",None)) or not callable(factory):
+            return dict(base,code="next_build_required")
+        record=data.get("proxy."+job["media_id"],sensitive=True)
+        if not record:
+            return dict(base,code="proxy_pending")
+        path=Path(record["path"])
+        if _identity(path)!=record["source_stat"]:
+            return dict(base,code="proxy_rebuild_required")
+        asset=data.get("asset."+record["asset_ref"])
+        if not asset or asset.get("status")!="ready" or asset.get("sha256")!=record["sha256"]:
+            return dict(base,code="proxy_rebuild_required")
+        try:
+            url=factory(str(path)) or ""
+        except Exception:
+            return dict(base,code="media_url_failed")
+        return dict(ok=True,url=url,asset_ref=record["asset_ref"],source="proxy",
+            playable=bool(url),sha256=record["sha256"],size=record["source_stat"]["size"])
+    def imk_media_ingest_get(job_id=""):
+        """Read background ingest stage and progress without waiting; a job orphaned by an app restart is resumed."""
+        try:
+            job=data.get("ingest."+core.safe_id(job_id))
+            if not job: return dict(ok=False,code="not_found")
+            if orphaned(job) and data.scope().get("kind") in ("personal","local") and not data.scope().get("readOnly"):
+                job=resume(job)
+            source=data.get("asset."+job["asset_id"])
+            transport=original_media_url(api,source) if source else dict(ok=False,code="source_unavailable",url="")
+            job=copy.deepcopy(job)
+            if (job.get("result") or {}).get("source_stat") is not None:
+                job["result"]["source_stat"]=lossless_source_stat(job["result"]["source_stat"])
+            return dict(ok=True,item=job,original_transport=transport,
+                proxy_transport=proxy_transport(job))
+        except Exception: return dict(ok=False,code="ingest_unavailable")
+    def imk_media_ingest_retry(project_id="",media_id=""):
+        """Requeue a failed or stalled linked-media ingest for one media row; the original is read again in place."""
+        try:
+            if data.scope().get("kind") not in ("personal","local") or data.scope().get("readOnly"):
+                raise ValueError("Original file ingest requires writable Local scope.")
+            pid=core.safe_id(project_id);mid=core.safe_id(media_id)
+            project=core.get_project(pid)
+            row=next((m for m in (project or {}).get("video",{}).get("media",[]) if m.get("id")==mid),None)
+            if row is None or row.get("source_kind")!="linked": raise ValueError("Choose a linked media row.")
+            aid=row.get("asset_ref","")
+            source=data.get("asset."+aid)
+            if not source or source.get("storage")!="linked": raise ValueError("Linked original is unavailable.")
+            resolve_linked_source(data,source)
+            with lock:
+                job=data.get("ingest."+str(row.get("ingest_job_id") or ""))
+                if job and job["id"] in active and job.get("status") in ("queued","running"):
+                    return dict(ok=True,item=job,changed=False)
+                if len(active)>=16: raise ValueError("Background media queue is full.")
+                if not job:
+                    job=dict(id=uuid.uuid4().hex,project_id=pid,media_id=mid,asset_id=aid,
+                        created=int(time.time()*1000),original_copied=False)
+                job=dict(job,resumed=int(job.get("resumed",0))+1)
+                if not start_worker(job): return dict(ok=False,code="worker_unavailable",item=job)
+            def change(d):
+                target=next((m for m in d.get("video",{}).get("media",[]) if m.get("id")==mid and m.get("asset_ref")==aid),None)
+                if target is None: return dict(ok=False,code="source_removed")
+                target.update(ingest_job_id=job["id"],ingest_status="queued")
+                return d
+            current=core.get_project(pid)
+            result=core.mutate(pid,current["revision"],"imk_media_ingest",change) if current else dict(ok=False,code="not_found")
+            if not result.get("ok"): return result
+            return dict(ok=True,item=job,revision=result.get("item",{}).get("revision"),changed=True)
+        except Exception as exc:
+            return dict(ok=False,code="retry_unavailable",error=str(exc) if isinstance(exc,ValueError) else "Ingest could not be retried.")
+    return {fn.__name__:fn for fn in (imk_media_link,imk_media_ingest_get,imk_media_ingest_retry)}

@@ -1,0 +1,71 @@
+"""Saved-sequence export orchestration shared by MCP, RPC and workflow nodes."""
+import time
+from ..gateway.exports import wrap_export_actions
+
+
+def build(api, core, actions):
+    lifecycle = wrap_export_actions(actions)
+
+    def imk_export_sequence(project_id="", sequence_id="", kind="webm",
+                            expected_revision=None, render_context=None,
+                            job_id="", wait_seconds=0):
+        """Create/start a background export or resume a job; return verified artifact files when complete."""
+        if isinstance(wait_seconds, str) and wait_seconds.isascii() and wait_seconds.isdecimal():
+            wait_seconds = int(wait_seconds)
+        if type(wait_seconds) is not int or not 0 <= wait_seconds <= 3600:
+            return dict(ok=False, code="invalid_arguments", error="Wait seconds must be an integer in 0..3600.")
+        if not isinstance(job_id, str):
+            return dict(ok=False, code="invalid_arguments")
+        if not job_id:
+            # Require a saved revision; never export an implicit mutable current target.
+            if expected_revision is None:
+                return dict(ok=False, code="missing_arguments", error="Supply the saved project, sequence and revision.")
+            created = lifecycle["imk_render_create"](project_id=project_id, sequence_id=sequence_id,
+                kind=kind, expected_revision=expected_revision, render_context=render_context)
+            if created.get("ok") is not True:
+                return created
+            job_id = created["item"]["id"]
+        observed = lifecycle["imk_render_get"](job_id=job_id)
+        if observed.get("ok") is not True:
+            return observed
+        job = observed["item"]
+        if project_id and job["project_id"] != project_id:
+            return dict(ok=False, code="job_target_mismatch", job_id=job_id)
+        if sequence_id and job["sequence_id"] != sequence_id:
+            return dict(ok=False, code="job_target_mismatch", job_id=job_id)
+        if job["status"] in ("queued", "interrupted"):
+            started = lifecycle["imk_render_background_start"](job_id=job_id)
+            if started.get("ok") is not True:
+                return dict(started, job_id=job_id, status_tool="imk_render_get", cancel_tool="imk_render_cancel")
+        deadline = time.monotonic() + wait_seconds
+        while True:
+            observed = lifecycle["imk_render_get"](job_id=job_id)
+            if observed.get("ok") is not True:
+                return observed
+            job = observed["item"]
+            if job["status"] in ("succeeded", "failed", "cancelled") or time.monotonic() >= deadline:
+                break
+            time.sleep(min(.25, max(0, deadline-time.monotonic())))
+        result = dict(ok=job["status"] not in ("failed", "cancelled"), job_id=job_id,
+            status=job["status"], item=job, files=[], status_tool="imk_render_get",
+            cancel_tool="imk_render_cancel", resume_tool="imk_export_sequence")
+        if job["status"] == "succeeded":
+            for output in job.get("outputs", []):
+                aid = output.get("asset_ref")
+                fetched = actions["imk_asset_get"](asset_id=aid)
+                if fetched.get("ok") is not True:
+                    return dict(ok=False, code="artifact_unavailable", job_id=job_id, files=[])
+                manifest = fetched.get("item") or fetched.get("manifest")
+                if not isinstance(manifest, dict) or manifest.get("sha256") != output.get("sha256"):
+                    return dict(ok=False, code="artifact_mismatch", job_id=job_id, files=[])
+                result["files"].append(dict(name=manifest.get("name"), asset_ref=aid,
+                    mime=manifest.get("mime"), size=manifest.get("size"), sha256=manifest.get("sha256"),
+                    manifest=manifest, download_tool="imk_asset_get"))
+            if not result["files"]:
+                return dict(ok=False, code="artifact_unavailable", job_id=job_id, files=[])
+        elif job["status"] in ("failed", "cancelled"):
+            result["code"] = job["status"]
+        result["text"] = "Export " + job["status"] + "; " + str(len(result["files"])) + " verified file references."
+        return result
+
+    return {"imk_export_sequence": imk_export_sequence}

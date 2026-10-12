@@ -1,0 +1,622 @@
+"""Scoped chunked media storage with managed byte-pipe source probing."""
+from __future__ import annotations
+
+import base64
+import copy
+import functools
+import hashlib
+import math
+import re
+import threading
+import time
+import uuid
+from ..contracts import lossless_source_stat
+
+CHUNK_BYTES = 8 * 1024 * 1024
+MAX_ASSET_BYTES = None
+MAX_SCOPE_BYTES = None
+MAX_UPLOADS = 16
+UPLOAD_IDLE_MS = 10 * 60 * 1000
+HUES = [48, 200, 330, 140, 20, 270]
+INTERMEDIATE_MIMES = {"application/x-imk-rgba", "application/x-imk-pcm-s16le"}
+MIMES = {
+    "video/mp4", "video/quicktime", "video/webm", "video/x-msvideo", "video/ogg",
+    "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/wav",
+    "audio/x-wav", "audio/webm", "audio/ogg", "audio/flac", "audio/x-flac",
+    "audio/aac", "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif",
+}
+HASH = re.compile(r"^[0-9a-f]{64}$")
+
+
+def build(api, core):
+    """Return callables for root registration; all actions use the current scope."""
+    data = api.data
+    lock = threading.RLock()
+
+    def scope_token():
+        scope = data.scope()
+        return (scope.get("kind"), scope.get("teamId"), scope.get("label"))
+
+    def sid(value):
+        return core.safe_id(value)
+
+    def digest(value):
+        value = str(value or "").lower()
+        if not HASH.fullmatch(value):
+            raise ValueError("Supply a 64-character SHA-256 digest.")
+        return value
+
+    def integer(value, label, low=0, high=MAX_ASSET_BYTES):
+        if isinstance(value, bool) or not isinstance(value, int) or value < low or (high is not None and value > high):
+            raise ValueError(label + " is outside its supported range.")
+        return value
+
+    def number(value, label, low=0, high=1e9):
+        if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value) or not low <= value <= high:
+            raise ValueError(label + " must be a finite number in range.")
+        return value
+
+    def text(value, label, limit=512):
+        if not isinstance(value, str) or not value.strip() or len(value) > limit or any(ord(c) < 32 for c in value):
+            raise ValueError("Invalid " + label + ".")
+        return value
+
+    def key(aid):
+        return "asset." + sid(aid)
+
+    def asset(aid, states=("ready",)):
+        item = data.get(key(aid))
+        if not isinstance(item, dict) or item.get("status") not in states:
+            raise ValueError("Asset is unavailable in the selected scope.")
+        return copy.deepcopy(item)
+
+    def project(pid):
+        item = core.get_project(sid(pid))
+        if not item:
+            raise ValueError("Project is unavailable in the selected scope.")
+        return item
+
+    def guard(fn):
+        @functools.wraps(fn)
+        def wrapped(*args, **kwargs):
+            try:
+                with lock:
+                    token = scope_token()
+                    if fn.__name__ not in ("imk_asset_get", "imk_asset_list", "imk_media_get", "imk_media_list") and data.scope().get("readOnly"):
+                        raise PermissionError("The selected data scope is read-only.")
+                    result = fn(*args, **kwargs)
+                    if scope_token() != token:
+                        return {"ok": False, "code": "scope_changed", "error": "Data scope changed; reload before retrying."}
+                    return result
+            except (ValueError, PermissionError) as exc:
+                return {"ok": False, "code": "invalid_or_unavailable", "error": str(exc)}
+            except Exception:
+                return {"ok": False, "code": "storage_error", "error": "Media storage could not complete the action. Reload and retry."}
+        return wrapped
+
+    def persist(command, aid, before, after):
+        # Store a host-scoped inverse snapshot; keep immutable chunk bytes for undo.
+        undo_id = uuid.uuid4().hex
+        data.put("assetundo." + undo_id, {"asset_id": aid, "before": before})
+        data.put(key(aid), after)
+        api.changeset.record(command=command, kind="asset", ident=aid, facet="manifest",
+                             before=before, inverse=[{"command": "imk_asset_undo", "params": {"undo_id": undo_id}}],
+                             slot=api.plugin_id + "://asset/" + aid + "/manifest")
+
+    def validate_signature(mime, raw):
+        if mime == "image/png":
+            return raw.startswith(b"\x89PNG\r\n\x1a\n")
+        if mime == "image/jpeg":
+            return raw.startswith(b"\xff\xd8\xff")
+        if mime == "image/gif":
+            return raw.startswith((b"GIF87a", b"GIF89a"))
+        if mime == "image/webp":
+            return raw[:4] == b"RIFF" and raw[8:12] == b"WEBP"
+        if mime in ("audio/wav", "audio/x-wav"):
+            return raw[:4] in (b"RIFF", b"RF64") and raw[8:12] == b"WAVE"
+        if mime == "video/x-msvideo":
+            return raw[:4] == b"RIFF" and raw[8:12] == b"AVI "
+        if mime.endswith("/webm"):
+            return raw.startswith(b"\x1a\x45\xdf\xa3")
+        if mime.endswith("/ogg"):
+            return raw.startswith(b"OggS")
+        if mime in ("audio/flac", "audio/x-flac"):
+            return raw.startswith(b"fLaC")
+        if mime in ("audio/mpeg", "audio/mp3"):
+            return raw.startswith(b"ID3") or (len(raw) > 1 and raw[0] == 255 and raw[1] & 224 == 224)
+        if mime == "audio/aac":
+            return len(raw) > 1 and raw[0] == 255 and raw[1] & 246 == 240
+        if mime in ("video/mp4", "video/quicktime", "audio/mp4", "audio/x-m4a", "image/avif"):
+            if raw[4:8] != b"ftyp":
+                return mime == "video/quicktime" and raw[4:8] in (b"moov", b"mdat", b"wide")
+            if mime == "image/avif":
+                return b"avif" in raw[8:128] or b"avis" in raw[8:128]
+            return True
+        return False
+
+    def chunk_read(row):
+        raw = data.get_file(row["path"])
+        if raw is None or len(raw) != row["size"] or hashlib.sha256(raw).hexdigest() != row["sha256"]:
+            raise ValueError("Stored chunk failed integrity verification.")
+        return raw
+
+    def asset_refs(value):
+        found = set()
+        if isinstance(value, dict):
+            for k, v in value.items():
+                if k in ("asset_ref", "asset_id", "proxy_asset_ref") and isinstance(v, str):
+                    found.add(v)
+                elif k in ("frame_refs", "derived_asset_refs") and isinstance(v, list):
+                    found.update(x for x in v if isinstance(x, str))
+                elif k == "wave_ref" and isinstance(v, str):
+                    found.add(v)
+                found.update(asset_refs(v))
+        elif isinstance(value, list):
+            for v in value:
+                found.update(asset_refs(v))
+        return found
+
+    def live_reference(aid):
+        # Follow live project references; old orphan child docs are not live entities.
+        # Hydration includes every sequence and media row, including project duplicates.
+        for doc in data.items("project.").values():
+            if isinstance(doc, dict):
+                hydrated = core.get_project(doc.get("id"))
+                if hydrated is None:
+                    raise ValueError("Reference census changed; retry asset removal.")
+                if aid in asset_refs(hydrated):
+                    return True
+        for doc in data.items("job.").values():
+            if aid in asset_refs(doc):
+                return True
+        return False
+
+    def expire_idle_uploads():
+        """Retire only unfinished reservations idle for ten minutes; retain undo bytes."""
+        now = int(time.time() * 1000)
+        for before in list(data.items("asset.").values()):
+            if not isinstance(before, dict) or before.get("status") != "uploading":
+                continue
+            last_chunk = before.get("last_chunk_at", before.get("created", now))
+            if not isinstance(last_chunk, (int, float)) or now - last_chunk < UPLOAD_IDLE_MS:
+                continue
+            if live_reference(before["id"]):
+                continue
+            item = {**before, "status": "deleted", "deleted": now,
+                    "expiry_reason": "upload_idle_10_minutes"}
+            persist("imk_asset_expire", before["id"], before, item)
+
+    @guard
+    def imk_asset_begin(project_id="", name="", mime="", size=0, sha256=""):
+        """Reserve a scoped asset; bytes stream in bounded, verified chunks."""
+        pid = sid(project_id)
+        project(pid)
+        name = text(name, "filename")
+        mime = str(mime or "").strip().lower()
+        if mime not in MIMES and mime not in INTERMEDIATE_MIMES:
+            raise ValueError("Unsupported media MIME type.")
+        size = integer(size, "Asset byte size", 1)
+        sha256 = digest(sha256)
+        expire_idle_uploads()
+        rows = list(data.items("asset.").values())
+        if sum(r.get("status") == "uploading" for r in rows if isinstance(r, dict)) >= MAX_UPLOADS:
+            raise ValueError("Too many active media uploads (16).")
+        aid = uuid.uuid4().hex
+        count = (size + CHUNK_BYTES - 1) // CHUNK_BYTES
+        item = {"id": aid, "project_id": pid, "name": name, "mime": mime, "size": size,
+                "sha256": sha256, "chunk_bytes": CHUNK_BYTES, "chunk_count": count,
+                "chunks": [], "status": "uploading", "created": int(time.time() * 1000),
+                "last_chunk_at": int(time.time() * 1000),
+                "width": 0, "height": 0, "duration": None,
+                "purpose": "render_intermediate" if mime in INTERMEDIATE_MIMES else "media"}
+        persist("imk_asset_begin", aid, None, item)
+        return {"ok": True, "item": item, "limits": {"chunk_bytes": CHUNK_BYTES,
+                "asset_bytes": MAX_ASSET_BYTES, "scope_bytes": MAX_SCOPE_BYTES, "active_uploads": MAX_UPLOADS}}
+
+    @guard
+    def imk_asset_putchunk(asset_id="", index=0, b64="", sha256=""):
+        """Write one exact 8 MiB (or final remainder) chunk with an independently checked hash."""
+        before = asset(asset_id, ("uploading",))
+        index = integer(index, "Chunk index", 0, before["chunk_count"] - 1)
+        expected = min(CHUNK_BYTES, before["size"] - index * CHUNK_BYTES)
+        if not isinstance(b64, str) or len(b64) != 4 * ((expected + 2) // 3):
+            raise ValueError("Chunk base64 length does not match its declared byte range.")
+        try:
+            raw = base64.b64decode(b64, validate=True)
+        except Exception:
+            raise ValueError("Invalid chunk base64.") from None
+        if len(raw) != expected or base64.b64encode(raw).decode("ascii") != b64:
+            raise ValueError("Chunk byte size or canonical base64 mismatch.")
+        actual = hashlib.sha256(raw).hexdigest()
+        if actual != digest(sha256):
+            raise ValueError("Chunk SHA-256 mismatch.")
+        old = next((r for r in before["chunks"] if r["index"] == index), None)
+        if old:
+            if old["sha256"] != actual:
+                raise ValueError("Chunk index already holds different bytes.")
+            chunk_read(old)
+            item = {**before, "last_chunk_at": int(time.time() * 1000)}
+            persist("imk_asset_putchunk", item["id"], before, item)
+            return {"ok": True, "item": old, "changed": False}
+        path = "media/" + before["id"] + "/" + str(index) + "-" + actual + ".bin"
+        data.put_file(path, raw)
+        row = {"index": index, "path": path, "size": len(raw), "sha256": actual}
+        item = copy.deepcopy(before)
+        item["chunks"] = sorted(item["chunks"] + [row], key=lambda r: r["index"])
+        item["last_chunk_at"] = int(time.time() * 1000)
+        persist("imk_asset_putchunk", item["id"], before, item)
+        return {"ok": True, "item": row, "received": len(item["chunks"]), "total": item["chunk_count"]}
+
+    @guard
+    def imk_asset_commit(asset_id=""):
+        """Verify all chunk hashes, total size, full SHA-256 and container signature before readiness."""
+        before = asset(asset_id, ("uploading", "ready"))
+        if len(before["chunks"]) != before["chunk_count"]:
+            raise ValueError("Upload is incomplete.")
+        total, hasher, head = 0, hashlib.sha256(), b""
+        for index, row in enumerate(before["chunks"]):
+            if row["index"] != index:
+                raise ValueError("Chunk ordering is incomplete.")
+            raw = chunk_read(row)
+            if len(raw) != min(CHUNK_BYTES, before["size"] - index * CHUNK_BYTES):
+                raise ValueError("Chunk byte range mismatch.")
+            if index == 0:
+                head = raw[:256]
+            total += len(raw)
+            hasher.update(raw)
+        if total != before["size"] or hasher.hexdigest() != before["sha256"]:
+            raise ValueError("Whole asset size or SHA-256 mismatch.")
+        intermediate = before["mime"] in INTERMEDIATE_MIMES
+        if intermediate and (before.get("purpose") != "render_intermediate" or total % 4):
+            raise ValueError("Raw render intermediate must contain complete four-byte RGBA pixels or stereo s16le samples.")
+        if not intermediate and not validate_signature(before["mime"], head):
+            raise ValueError("Media container signature does not match the declared MIME type.")
+        if before["status"] == "ready":
+            return {"ok": True, "item": before, "changed": False}
+        item = {**before, "status": "ready", "committed": int(time.time() * 1000),
+                "verification": "bytes_sha256_size_raw_intermediate" if intermediate else "bytes_sha256_size_container_header",
+                "decode_verified": False}
+        persist("imk_asset_commit", item["id"], before, item)
+        return {"ok": True, "item": item}
+
+    @guard
+    def imk_asset_get(asset_id="", index=None):
+        """Get a manifest, or one integrity-checked chunk; never return an arbitrary filesystem path."""
+        item = asset(asset_id)
+        if index is None:
+            if "source_stat" in item:
+                item["source_stat"] = lossless_source_stat(item["source_stat"])
+            return {"ok": True, "item": item}
+        index = integer(index, "Chunk index", 0, item["chunk_count"] - 1)
+        row = item["chunks"][index]
+        return {"ok": True, "asset_id": item["id"], "index": index, "mime": item["mime"],
+                "size": row["size"], "sha256": row["sha256"],
+                "b64": base64.b64encode(chunk_read(row)).decode("ascii")}
+
+    @guard
+    def imk_asset_list(project_id=""):
+        """List active manifests in the selected scope, optionally for one project."""
+        pid = sid(project_id) if project_id else ""
+        rows = [r for r in data.items("asset.").values() if isinstance(r, dict)
+                and r.get("status") != "deleted" and (not pid or r.get("project_id") == pid)]
+        rows = copy.deepcopy(rows)
+        for row in rows:
+            if "source_stat" in row:
+                row["source_stat"] = lossless_source_stat(row["source_stat"])
+        return {"ok": True, "items": rows, "count": len(rows)}
+
+    @guard
+    def imk_asset_remove(asset_id=""):
+        """Remove an unreferenced asset logically; immutable bytes remain for Changes undo."""
+        before = asset(asset_id, ("uploading", "ready", "deleted"))
+        if before["status"] == "deleted":
+            return {"ok": True, "changed": False, "retained_for_undo": True}
+        if live_reference(before["id"]):
+            raise ValueError("Asset still has a project, sequence, media or job reference.")
+        item = {**before, "status": "deleted", "deleted": int(time.time() * 1000)}
+        persist("imk_asset_remove", item["id"], before, item)
+        return {"ok": True, "asset_id": item["id"], "retained_for_undo": True}
+
+    @guard
+    def imk_asset_undo(undo_id=""):
+        """Restore a host-scoped inverse snapshot recorded by a media mutation."""
+        undo_id = sid(undo_id)
+        undo = data.get("assetundo." + undo_id)
+        if not isinstance(undo, dict):
+            raise ValueError("Asset inverse snapshot is unavailable.")
+        aid = sid(undo["asset_id"])
+        target = undo["before"]
+        if live_reference(aid):
+            # Never make an asset referenced by a project unavailable during undo.
+            if target is None or target.get("status") != "ready":
+                raise ValueError("Detach asset references before undoing its upload.")
+        if target is None:
+            current = data.get(key(aid))
+            if current:
+                persist("imk_asset_undo", aid, current, {**current, "status": "deleted"})
+        else:
+            for row in target.get("chunks", []):
+                chunk_read(row)
+            persist("imk_asset_undo", aid, data.get(key(aid)), copy.deepcopy(target))
+        return {"ok": True, "asset_id": aid}
+
+    def scenes_checked(rows, duration):
+        if rows is None:
+            return None
+        if not isinstance(rows, list) or len(rows) > 10000:
+            raise ValueError("Scenes must be a bounded list.")
+        result = []
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("Invalid scene record.")
+            start = number(row.get("start"), "Scene start", 0, duration)
+            end = number(row.get("end"), "Scene end", start, duration)
+            if end <= start:
+                raise ValueError("Scene end must follow its start.")
+            ident = integer(row.get("id"), "Scene id", 0, 1000000)
+            tag = text(row.get("tag"), "scene tag", 128)
+            score = number(row.get("score"), "Scene score", 0, 100)
+            flag = row.get("flag")
+            if flag is not None:
+                flag = text(flag, "scene flag", 256)
+            result.append({"id": ident, "start": start, "end": end, "tag": tag, "score": score, "flag": flag})
+        return result
+
+    def metadata_checked(pid, mid, fields):
+        if not isinstance(fields, dict):
+            raise ValueError("Supply media fields.")
+        forbidden = ("blob", "url", "frames", "wave")
+        if any(fields.get(k) is not None for k in forbidden):
+            raise ValueError("Transport media bytes as assets, not inline blobs, URLs or data URIs.")
+        aid = sid(fields.get("asset_ref", ""))
+        source = asset(aid, states=("ready", "processing"))
+        if source.get("storage") == "linked":
+            # Autosave edits an existing linked row; background ingest owns timing,
+            # identity and derived refs, including while duration/SHA are unknown.
+            doc = project(pid)
+            previous = next((m for m in doc.get("video", {}).get("media", [])
+                if m.get("id") == mid and m.get("asset_ref") == aid), None)
+            if not previous or previous.get("linked_source_id") != source.get("linked_source_id") or lossless_source_stat(previous.get("source_stat")) != lossless_source_stat(source.get("source_stat")):
+                raise ValueError("Linked media identity is unavailable.")
+            row = copy.deepcopy(previous)
+            row["name"] = text(fields.get("name", previous.get("name", source["name"])), "media name")
+            row["hue"] = integer(fields.get("hue", previous.get("hue", HUES[0])), "Media hue", 0, 359)
+            duration = previous.get("duration")
+            if fields.get("scenes") is not None and isinstance(duration, (int, float)) and math.isfinite(duration) and duration > 0:
+                row["scenes"] = scenes_checked(fields["scenes"], duration)
+                row["scene_origin"] = "source_or_manual_unverified"
+            return row
+        if source.get("status") != "ready":
+            raise ValueError("Asset is not ready.")
+        if fields.get("fps") is not None or fields.get("timebase") is not None:
+            raise ValueError("Browser probe cannot establish FPS/timebase; leave them unknown.")
+        aid = sid(fields.get("asset_ref", ""))
+        source = asset(aid)
+        if source["mime"] in INTERMEDIATE_MIMES:
+            raise ValueError("Raw render intermediates cannot be attached to the source media bin.")
+        kind = source["mime"].split("/")[0]
+        if fields.get("kind", kind) != kind:
+            raise ValueError("Media kind must match its asset MIME.")
+        width = integer(fields.get("w", 0), "Media width", 0, 65536)
+        height = integer(fields.get("h", 0), "Media height", 0, 65536)
+        duration = number(fields.get("duration", 5), "Media duration", .001, 31536000)
+        refs = fields.get("frame_refs", [])
+        if not isinstance(refs, list) or len(refs) > (1 if kind == "image" else 8):
+            raise ValueError("Source preview frame count exceeded.")
+        refs = [sid(r) for r in refs]
+        wave = fields.get("wave_ref")
+        wave = sid(wave) if wave else None
+        for ref in refs + ([wave] if wave else []):
+            derived = asset(ref)
+            if not derived["mime"].startswith("image/"):
+                raise ValueError("Preview and waveform assets must be images.")
+        hue = integer(fields.get("hue", HUES[0]), "Media hue", 0, 359)
+        return {"id": mid, "name": text(fields.get("name", source["name"]), "media name"),
+                "kind": kind, "hue": hue, "scenes": scenes_checked(fields.get("scenes"), duration),
+                "w": width, "h": height, "duration": duration, "asset_ref": aid,
+                "mime": source["mime"], "size": source["size"], "sha256": source["sha256"],
+                "frame_refs": refs, "wave_ref": wave, "fps": None, "timebase": None,
+                "metadata_origin": "browser_probe_unverified", "decode_verified": False,
+                "scene_origin": "source_or_manual_unverified" if fields.get("scenes") is not None else None}
+
+    @guard
+    def imk_media_put(project_id="", media_id="", fields=None, expected_revision=0, origin_id=""):
+        """Persist validated browser-probe fields and source scene rows through the project revision lock."""
+        pid, mid = sid(project_id), sid(media_id)
+        row = metadata_checked(pid, mid, fields)
+        def change(doc):
+            video = doc.setdefault("video", {})
+            rows = video.get("media", [])
+            previous = next((m for m in rows if m.get("id") == mid), None)
+            if previous and previous.get("asset_ref") == row.get("asset_ref"):
+                linked_keys = ("source_kind", "linked_source_id", "source_stat", "ingest_job_id", "ingest_status", "proxy_asset_ref")
+                row.update({k: previous[k] for k in linked_keys if k in previous})
+            if previous and previous.get("asset_ref") == row.get("asset_ref") and previous.get("metadata_verified") is True and previous.get("metadata_sha256") == row.get("sha256"):
+                native_keys = ("metadata_verified", "metadata_origin", "decode_verified", "metadata_sha256",
+                    "fps", "nativeFPS", "timebase", "duration", "w", "h", "has_audio", "audio_channels",
+                    "audio_sample_rate", "video_codec", "audio_codec", "codec", "container", "probe_version", "probed_at", "frame_refs", "wave_ref", "preview_origin", "preview_sha256")
+                row.update({k: previous[k] for k in native_keys if k in previous})
+            video["media"] = [row if m.get("id") == mid else m for m in rows]
+            if not any(m.get("id") == mid for m in rows):
+                video["media"].append(row)
+            return doc
+        return core.mutate(pid, expected_revision, "imk_media_put", change, origin_id=origin_id)
+
+    @guard
+    def imk_media_probe(project_id="", media_id="", expected_revision=0, origin_id="", relink_original=False):
+        """Persist actual managed ffprobe observations under the project revision guard."""
+        from .probe import inspect_source
+        if type(relink_original) is not bool:
+            raise ValueError("relink_original must be a boolean.")
+        pid, mid = sid(project_id), sid(media_id)
+        before = project(pid)
+        if before.get("revision") != expected_revision:
+            return {"ok": False, "code": "revision_conflict", "error": "Reload the project before probing.", "revision": before.get("revision")}
+        row = next((m for m in before.get("video", {}).get("media", []) if m.get("id") == mid), None)
+        if row is None:
+            raise ValueError("Media record is unavailable.")
+        source = asset(row.get("asset_ref", ""), states=("ready", "processing"))
+        if source.get("storage") == "linked":
+            # Linked sources are probed asynchronously with a seekable original path.
+            from .linked import resolve_linked_source, verified_relink_row
+            resolve_linked_source(data, source)
+            if relink_original:
+                repaired = verified_relink_row(data, row, source)
+                def relink(doc):
+                    target = next((m for m in doc.get("video", {}).get("media", []) if m.get("id") == mid), None)
+                    if target != row:
+                        return dict(ok=False, code="source_changed")
+                    # Recheck private stat immediately before the revision-locked write.
+                    resolve_linked_source(data, source)
+                    target["source_stat"] = repaired["source_stat"]
+                    doc["video"]["exports"] = {}
+                    return doc
+                return core.mutate(pid, expected_revision, "imk_media_probe", relink, origin_id=origin_id)
+            job = data.get("ingest."+row.get("ingest_job_id", ""))
+            if not job or job.get("status") != "completed":
+                return dict(ok=False, code="ingest_pending", job=job)
+            if row.get("metadata_sha256") != source.get("sha256"):
+                return dict(ok=False, code="source_changed")
+            return dict(ok=True, item=before, metadata=copy.deepcopy(job["result"]["metadata"]))
+        if relink_original:
+            raise ValueError("Relink requires a verified linked original; proxies are refused.")
+        if source.get("status") != "ready":
+            raise ValueError("Source asset is not ready.")
+        if source["mime"].split("/")[0] not in ("video", "audio", "image"):
+            return {"ok": False, "code": "source_kind_unsupported", "error": "Native probe supports video, audio and image sources."}
+        token = scope_token()
+        def cancelled():
+            if scope_token() != token:
+                return True
+            current = core.get_project(pid)
+            return not current or current.get("revision") != expected_revision
+        observed = inspect_source(data, source, cancel=cancelled)
+        if not observed.get("ok"):
+            return observed
+        metadata = {k: v for k, v in observed.items() if k != "ok"}
+        from .previews import decode
+        kind = source["mime"].split("/")[0]
+        # Decode complete input to EOF, so chunk integrity and process exit are checked.
+        # A bounded waveform prevents an unbounded audio filter allocation.
+        if metadata["duration"] > 3600 and metadata.get("has_audio"):
+            return dict(ok=False, code="preview_duration_limit", error="Native waveform sources are limited to one hour.")
+        decoded = []
+        if kind in ("video", "image"):
+            interval = max(metadata["duration"]/8, .001)
+            filt = ("select='isnan(prev_selected_t)+gte(t-prev_selected_t,"+str(interval)+")',"
+                    "scale=320:180:force_original_aspect_ratio=decrease") if kind == "video" else "select='eq(n,0)',scale=320:180:force_original_aspect_ratio=decrease"
+            frames = decode(data, source, filt, cancel=cancelled)
+            if not frames.get("ok"):
+                return frames
+            decoded.extend(("frame", raw) for raw in frames["images"])
+        if metadata.get("has_audio"):
+            wave = decode(data, source, "[0:a:0]aformat=channel_layouts=mono,aresample=1000,showwavespic=s=720x64:colors=white,format=rgba[preview]", audio=True, cancel=cancelled)
+            if not wave.get("ok"):
+                return wave
+            if len(wave["images"]) != 1:
+                return dict(ok=False, code="waveform_invalid", error="Native waveform did not yield exactly one image.")
+            decoded.append(("wave", wave["images"][0]))
+        if cancelled():
+            return dict(ok=False, code="cancelled", error="Project or scope changed during preview decoding.")
+        frame_refs, wave_ref = [], None
+        for purpose, raw in decoded:
+            sha = hashlib.sha256(raw).hexdigest()
+            begun = imk_asset_begin(pid, purpose+".png", "image/png", len(raw), sha)
+            if not begun.get("ok"):
+                return begun
+            aid = begun["item"]["id"]
+            chunk = imk_asset_putchunk(aid, 0, base64.b64encode(raw).decode("ascii"), sha)
+            if not chunk.get("ok"):
+                return chunk
+            committed = imk_asset_commit(aid)
+            if not committed.get("ok"):
+                return committed
+            if purpose == "frame":
+                frame_refs.append(aid)
+            else:
+                wave_ref = aid
+        metadata.update(frame_refs=frame_refs, wave_ref=wave_ref, preview_origin="managed_ffmpeg",
+                        preview_sha256=source["sha256"])
+
+        def change(doc):
+            target = next((m for m in doc.get("video", {}).get("media", []) if m.get("id") == mid), None)
+            current_asset = asset(source["id"])
+            if target is None or target.get("asset_ref") != source["id"] or current_asset["sha256"] != source["sha256"]:
+                return {"ok": False, "code": "source_changed", "error": "Source changed during probing."}
+            target.update(metadata)
+            return doc
+        result = core.mutate(pid, expected_revision, "imk_media_probe", change, origin_id=origin_id)
+        return {**result, "metadata": metadata} if result.get("ok") else result
+
+    @guard
+    def imk_media_get(project_id="", media_id=""):
+        """Read one source-shaped media record from the hydrated project."""
+        doc, mid = project(project_id), sid(media_id)
+        row = next((m for m in doc.get("video", {}).get("media", []) if m.get("id") == mid), None)
+        if row is None:
+            raise ValueError("Media record is unavailable.")
+        return {"ok": True, "item": row, "revision": doc.get("revision")}
+
+    @guard
+    def imk_media_list(project_id=""):
+        """List the hydrated project's media bin."""
+        doc = project(project_id)
+        rows = doc.get("video", {}).get("media", [])
+        return {"ok": True, "items": rows, "count": len(rows), "revision": doc.get("revision")}
+
+    @guard
+    def imk_media_remove(project_id="", media_id="", expected_revision=0, origin_id=""):
+        """Remove media and every sequence's dependent clips before logically retiring unused assets."""
+        pid, mid = sid(project_id), sid(media_id)
+        before = project(pid)
+        row = next((m for m in before.get("video", {}).get("media", []) if m.get("id") == mid), None)
+        if row is None:
+            raise ValueError("Media record is unavailable.")
+        refs = asset_refs(row)
+        removed = {"clips": 0}
+        def strip(sequence):
+            clips = sequence.get("clips", [])
+            keep = [c for c in clips if c.get("mediaId") != mid]
+            removed["clips"] += len(clips) - len(keep)
+            sequence["clips"] = keep
+            if "sel" in sequence:
+                ids = {c.get("id") for c in keep}
+                sequence["sel"] = [i for i in sequence["sel"] if i in ids]
+            used = {c.get("track") for c in keep}
+            if "lanes" in sequence:
+                sequence["lanes"] = [l for l in sequence["lanes"] if l.get("main") or l.get("id") in used]
+        def change(doc):
+            video = doc.setdefault("video", {})
+            video["media"] = [m for m in video.get("media", []) if m.get("id") != mid]
+            strip(video)
+            for sequence in video.get("seqs", []):
+                strip(sequence)
+            # Derived export readiness is invalid after changing source clips.
+            video["exports"] = {}
+            return doc
+        result = core.mutate(pid, expected_revision, "imk_media_remove", change, origin_id=origin_id)
+        if not result.get("ok"):
+            return result
+        retired, retained, cleanup_pending = [], [], []
+        for aid in refs:
+            try:
+                if live_reference(aid):
+                    retained.append(aid)
+                else:
+                    outcome = imk_asset_remove(aid)
+                    (retired if outcome.get("ok") else cleanup_pending).append(aid)
+            except Exception:
+                cleanup_pending.append(aid)
+        return {**result, "removed_clip_rows": removed["clips"], "retired_assets": retired,
+                "shared_assets_retained": retained, "cleanup_pending": cleanup_pending,
+                "bytes_retained_for_undo": True}
+
+    actions = {fn.__name__: fn for fn in (
+        imk_asset_begin, imk_asset_putchunk, imk_asset_commit, imk_asset_get,
+        imk_asset_list, imk_asset_remove, imk_asset_undo, imk_media_put,
+        imk_media_get, imk_media_list, imk_media_remove, imk_media_probe)}
+    from .linked import build as build_linked
+    actions.update(build_linked(api, core))
+    from .shots import build as build_shots
+    actions.update(build_shots(api, core))
+    return actions

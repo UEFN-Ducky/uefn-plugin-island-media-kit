@@ -1,0 +1,13 @@
+# Independent QA v1
+
+Owned lanes: tests/** and assets/qa/**. Root runs all checks serially. No worker install/test/provider calls.
+
+`test_acceptance_v1.py` contains unittest assertions against the actual supplied reference and independent backend scenarios. Source assertions recompute 123 occurrences/91 unique event binding pairs, check each recorded source offset, and derive output canvas dimensions from source. BackendAcceptance(adapter).run() is deliberately not auto-invoked: root must wire its QA adapter to actual contract-v1 modules after those exist. Missing adapters fail explicitly; no semantic success is inferred from static inventory or a host smoke test.
+
+Adapter requirements are documented on BackendAcceptance. All fixtures must use isolated fake api.data/changeset/event services and no network/provider/native executable. Registry comparisons must use side-effect-free safe samples or separately reset fixture state per channel. Nodes may normalize envelopes through the adapter; normalization must not alter returned domain state or effects. Defaults returning ok:false do not prove successful functionality. Host test's destructive skips do not prove action coverage.
+
+Backend cases assert numeric split/speed arithmetic and strict split edges; every selected locked-clip mutation; actual ordered 8MiB chunks and whole/chunk SHA256 with corruption rejection; length/capture/aspect boundaries and manual attestations; tool/RPC/node/template parity; export invalidation, denied-access immutability, provenance and no-spend defaults. Integration adapter is pending; these have not executed.
+
+`assets/qa/parity-matrix-v1.json` tracks every unique source binding pair, source methods, six exact artwork outputs, feature/action groups, boundaries and reference demo holes. Every mapping/evidence is pending until root supplies actual registry, module readbacks, execution reports and artifact inspection. Internal methods are marked unclassified so they are not falsely promoted to public APIs. Root must classify them, map all public actions, and attach evidence. Do not shrink 91 bindings to fit an incomplete UI.
+
+Remaining acceptance evidence: real artwork alpha/MIME/dimensions/byte limits/visual placements; all catalog property bounds; full operation history/ripple/locking; metadata/frames/waves; per-project/variant/sequence persistence and recovery; source rule text/readiness labels; all six outputs and A/B filenames; real WebM/MOV codec/frame-rate/audio/timeline parity; cancellation/stale jobs and access scope; live Appearance rendering, focus/empty/error states, hidden/floating panels; authoritative manifest/node/template/skill parity. No screenshot, artifact, or backend PASS exists in this batch.

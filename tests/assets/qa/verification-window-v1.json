@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "window": {
+    "owner": "QA",
+    "state": "blocked",
+    "reason": "Final staged dispatcher readiness and shared fixture scope pending",
+    "hold": [
+      "plugin_test",
+      "plugin_install",
+      "reload",
+      "golden",
+      "WebM playback"
+    ],
+    "queue": [
+      "Timing",
+      "Effects",
+      "Audio",
+      "native MOV"
+    ],
+    "native_last": true
+  },
+  "tests": {
+    "tool": "ducky_terminal_run",
+    "request_id": "5007ab5ee7c9",
+    "exit_code": 0,
+    "passed": 4,
+    "output": "Ran 4 tests in 0.000s; OK",
+    "file": "tests/test_live_acceptance_v1.py",
+    "claim": "Report evidence guards only; not 15 live acceptance cases."
+  },
+  "host_smoke": {
+    "tool": "ducky_plugin_test",
+    "errors_since": 1791772912.0802598,
+    "ok": true,
+    "passed": 209,
+    "skipped": 15,
+    "failures": [],
+    "errors": [],
+    "claim": "Host action/node smoke only; final staged dispatcher revision still awaits owner readiness."
+  },
+  "dependencies": {
+    "video_decode": "Panel proxy blob fallback installed; saved video capture success remains unverified",
+    "dispatcher": "Tools staging qa_request/qa_get; wait for final ready notice then one serialized smoke",
+    "native_scene_analysis": "Actual analysis required; no fabricated rows"
+  },
+  "effects_fixture": {
+    "project_id": "3e498c234b2c48f7",
+    "sequence_id": "35276532212e45da",
+    "revision": 2,
+    "times": [
+      1,
+      2,
+      3
+    ],
+    "duration": 4,
+    "status": "peer-reported pending verification",
+    "blocked_source_asset": "f2ce88a7f4664a3fa966925b4b06329a",
+    "source_owner_project": "0f0de42556ad401a",
+    "context_request_id": "2459f61027a04368ba5476780c08d321",
+    "metrics": null,
+    "artifact": null
+  },
+  "live_case_status": "pending",
+  "plan_status": "in_progress"
+}

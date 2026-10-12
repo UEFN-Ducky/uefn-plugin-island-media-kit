@@ -1,0 +1,375 @@
+/* Source-state adapters. Transport is scoped RPC; binary payloads are bounded chunks. */
+(()=>{
+'use strict';
+const channel='uefn-plugin-ui',pending=new Map(),origin=IMKBoot.uuid(),revisions=new Map(),assets=new Map(),urls=new Set(),uploads=new Map(),blobUploads=new WeakMap(),uriUploads=new Map();
+let app=null,chain=Promise.resolve(),scopeGeneration=0,mutating=false;
+function host(method,params={}){const id=IMKBoot.uuid();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(Error('Ducky bridge did not respond.'))},120000);pending.set(id,{resolve,reject,timer});parent.postMessage({channel,id,method,params},'*')})}
+async function rawRpc(method,params={}){try{const r=await host('plugin.call',{method,params});if(r?.ok===false){const e=Error(r.error||r.message||('Could not complete '+method+(r.code?' ('+r.code+')':'')+'.'));e.code=r.code;e.result=r;throw e}return r}catch(e){e.operation=method;throw e}}
+async function rpc(method,params={}){return rawRpc(method,params)}
+function errorSummary(e){return {code:String(e.code||e.name||'save_error').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,64),operation:String(e.operation||'panel-save').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,80),message:String(e.message||'Save request failed.').replace(/(?:https?:\/\/|file:\/\/)[^\s]+/gi,'[location]').replace(/[a-z]:[\\/][^\s]+/gi,'[location]').replace(/[\r\n\x00-\x1f]/g,' ').slice(0,200)}}
+const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+const base64=bytes=>{let s='';for(let p=0;p<bytes.length;p+=32768)s+=String.fromCharCode(...bytes.subarray(p,p+32768));return btoa(s)};
+const unbase64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const blobData=blob=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob)});
+function dataBlob(value){const comma=value.indexOf(','),meta=value.slice(5,comma),type=meta.split(';')[0];return new Blob([meta.endsWith(';base64')?unbase64(value.slice(comma+1)):new TextEncoder().encode(decodeURIComponent(value.slice(comma+1)))],{type})}
+window.addEventListener('pagehide',cancelUploads);
+async function upload(pid,blob,name='artwork'){const previous=blobUploads.get(blob);if(previous?.generation===scopeGeneration)return previous.promise;const promise=uploadNow(pid,blob,name);blobUploads.set(blob,{generation:scopeGeneration,promise});try{return await promise}catch(e){blobUploads.delete(blob);throw e}}
+const activeUploads=new Map();let uploadEpoch=0;
+function cancelUploads(){stopLinkedWatches();uploadEpoch++;for(const entry of activeUploads.values())entry.cancelled=true;}
+async function uploadNow(pid,blob,name='artwork'){
+// Local videos enter through pickMedia; this transport remains for generated artifacts.
+const gen=scopeGeneration,epoch=uploadEpoch,hash=await IMKHash.blob(blob),mime=blob.type.split(';')[0],purpose='media',key=[pid,mime,blob.size,hash,purpose].join(':');
+const check=()=>{if(gen!==scopeGeneration||epoch!==uploadEpoch)throw Error('Panel upload was cancelled.');};check();
+if(uploads.has(key))return uploads.get(key);
+const task=(async()=>{let entry=null;try{
+const listed=await rpc('imk_asset_list',{project_id:pid});check();
+const matches=(listed.items||[]).filter(a=>a.project_id===pid&&a.mime===mime&&a.size===blob.size&&a.sha256===hash&&a.purpose===purpose);
+const ready=matches.find(a=>a.status==='ready');if(ready)return ready.id;
+let a=matches.find(a=>a.status==='uploading'),created=false;
+if(!a){a=(await rpc('imk_asset_begin',{project_id:pid,name,mime,size:blob.size,sha256:hash})).item;created=true}
+entry={id:a.id,cancelled:false,committed:false,created};activeUploads.set(a.id,entry);check();
+for(let i=0;i<a.chunk_count;i++){check();const bytes=new Uint8Array(await blob.slice(i*a.chunk_bytes,Math.min(blob.size,(i+1)*a.chunk_bytes)).arrayBuffer());check();const chunkHash=await sha(bytes),existing=(a.chunks||[]).find(chunk=>chunk.index===i);if(existing){if(existing.size!==bytes.byteLength||existing.sha256!==chunkHash)throw Error('Stored upload chunk does not match the selected media.')}else await rpc('imk_asset_putchunk',{asset_id:a.id,index:i,b64:base64(bytes),sha256:chunkHash});check()}
+const result=await rpc('imk_asset_commit',{asset_id:a.id});entry.committed=true;check();return result.item.id;
+}catch(e){if(entry&&entry.created&&!entry.committed&&(entry.cancelled||gen!==scopeGeneration||epoch!==uploadEpoch))await rpc('imk_asset_remove',{asset_id:entry.id}).catch(()=>{});throw e}
+finally{if(entry)activeUploads.delete(entry.id)}})();
+uploads.set(key,task);try{return await task}catch(e){uploads.delete(key);throw e}}
+async function download(id,cache=true){if(cache&&assets.has(id))return assets.get(id);const task=(async()=>{const a=(await rpc('imk_asset_get',{asset_id:id})).item,parts=[];for(let i=0;i<a.chunk_count;i++){const r=await rpc('imk_asset_get',{asset_id:id,index:i}),b=unbase64(r.b64);if(b.byteLength!==r.size||await sha(b)!==r.sha256)throw Error('Stored media integrity check failed.');parts.push(b)}return new Blob(parts,{type:a.mime})})();if(cache)assets.set(id,task);try{return await task}catch(e){assets.delete(id);throw e}}
+function url(blob){const u=URL.createObjectURL(blob);urls.add(u);return u}
+async function encode(value,pid,key=''){if(value instanceof Blob)return{asset_ref:await upload(pid,value,key||'media')};if(typeof value==='string'&&value.startsWith('data:')){const cacheKey=pid+':'+value;if(!uriUploads.has(cacheKey))uriUploads.set(cacheKey,upload(pid,dataBlob(value),key||'image'));try{return{asset_ref:await uriUploads.get(cacheKey)}}catch(e){uriUploads.delete(cacheKey);throw e}}if(typeof value==='string'&&value.startsWith('blob:'))throw Error('A temporary media URL cannot be saved without its source Blob.');if(Array.isArray(value))return Promise.all(value.map((v,i)=>encode(v,pid,key+'-'+i)));if(value&&typeof value==='object'){const o={};for(const [k,v]of Object.entries(value)){if(k==='url')continue;if(k==='blob'&&v instanceof Blob){o.asset_ref=value.asset_ref||await upload(pid,v,value.name||'media');o.mime=v.type.split(';')[0];continue}if(k==='frames'&&Array.isArray(v)){o.frame_refs=await Promise.all(v.map((f,i)=>typeof f==='string'?upload(pid,dataBlob(f),'frame-'+i):f.asset_ref));continue}if(k==='wave'&&typeof v==='string'&&v.startsWith('data:')){o.wave_ref=await upload(pid,dataBlob(v),'waveform');continue}o[k]=await encode(v,pid,k)}return o}return value}
+async function imageData(id,pid){const uri=await blobData(await download(id));if(pid)uriUploads.set(pid+':'+uri,Promise.resolve(id));return uri}
+
+const pickedPreviews=new Map();
+const linkedWatches=new Map();
+function stopLinkedWatches(){for(const watch of linkedWatches.values()){watch.stopped=true;clearTimeout(watch.timer)}linkedWatches.clear()}
+function watchLinked(row,pid){
+if(!pid||!row.ingest_job_id||row.ingest_status==='ready'||row.ingest_status==='failed')return;
+const key=pid+':'+row.id;if(linkedWatches.has(key))return;
+const component=app,generation=scopeGeneration,watch={stopped:false,timer:null};linkedWatches.set(key,watch);
+const valid=()=>!watch.stopped&&app===component&&generation===scopeGeneration&&component?.state.pid===pid&&component.state.media.some(m=>m.id===row.id&&m.asset_ref===row.asset_ref);
+async function tick(){
+if(!valid()){linkedWatches.delete(key);return}
+if(IMK.hidden){watch.timer=setTimeout(tick,1000);return}
+try{
+const ingest=await rpc('imk_media_ingest_get',{job_id:row.ingest_job_id});if(!valid())return;
+if(ingest.item?.status==='failed'){
+component.setState(s=>({media:s.media.map(m=>m.id===row.id?{...m,ingest_status:'failed',ingest_error:ingest.item.error||'Media ingest failed.'}:m)}));
+component.toast(errorSummary(Error(ingest.item.error||'Media ingest failed.')).message);linkedWatches.delete(key);return;
+}
+if(ingest.item?.status==='completed'){
+await chain;if(!valid())return;
+const response=await rpc('imk_media_get',{project_id:pid,media_id:row.id});if(!valid())return;
+if(response.item.asset_ref!==row.asset_ref||response.item.source_kind!=='linked')throw Error('Linked media identity changed during ingest.');
+const ready=await hydrate(response.item,pid);if(!valid())return;
+revisions.set(pid,Math.max(revisions.get(pid)||0,response.revision));
+component.setState(s=>({media:s.media.map(m=>m.id===row.id?{...ready,name:m.name,hue:m.hue,scenes:m.scenes??ready.scenes}:m)}));
+linkedWatches.delete(key);return;
+}
+component.setState(s=>({media:s.media.map(m=>m.id===row.id?{...m,ingest_stage:ingest.item?.stage||'queued',ingest_progress:ingest.item?.progress||0}:m)}));
+}catch(error){if(valid()){const message=errorSummary(error).message;component.setState(s=>({media:s.media.map(m=>m.id===row.id?{...m,ingest_status:'failed',ingest_error:message}:m)}));component.toast(message)}linkedWatches.delete(key);return}
+if(valid())watch.timer=setTimeout(tick,1000);
+}
+watch.timer=setTimeout(tick,1000);
+}
+
+async function pickMedia(c){
+const pid=c.state.pid,generation=scopeGeneration;
+const picked=await host('files.pick',{accept:'video',multiple:false});
+if(!Array.isArray(picked?.files))throw Error('File picker returned an invalid response.');
+if(!picked.files.length)return null;
+const file=picked.files[0];
+if(file.kind!=='video'||typeof file.path!=='string'||!file.path)throw Error('File picker did not return a video path.');
+if(c!==app||c.state.pid!==pid||generation!==scopeGeneration)throw Error('Media scope changed while the picker was open.');
+if(!pid)throw Error('Open a project before importing media.');
+if(await c.save()!==true)throw Error('Save the project before importing media.');
+if(c.state.pid!==pid||generation!==scopeGeneration)throw Error('Media scope changed.');
+const result=await rpc('imk_media_link',{project_id:pid,path:file.path});
+if(c.state.pid!==pid||generation!==scopeGeneration)throw Error('Media scope changed.');
+revisions.set(pid,result.revision);
+if(typeof file.url==='string'&&file.url)pickedPreviews.set(result.item.asset_ref,file.url);
+return hydrate(result.item,pid);
+}
+
+async function hydrate(value,pid=''){if(Array.isArray(value))return Promise.all(value.map(v=>hydrate(v,pid)));if(value&&typeof value==='object'){if(value.asset_ref&&!value.kind&&(Object.keys(value).length===1||value.mime?.startsWith('image/')))return imageData(value.asset_ref,pid);const o={};for(const[k,v]of Object.entries(value))o[k]=await hydrate(v,pid);if(value.asset_ref&&value.kind){if(value.source_kind==='linked'){const ingest=await rpc('imk_media_ingest_get',{job_id:value.ingest_job_id});if(ingest.item?.status==='completed'&&value.ingest_status!=='ready'){const fresh=await rpc('imk_media_get',{project_id:pid,media_id:value.id});if(fresh.item.asset_ref!==value.asset_ref)throw Error('Linked media identity changed during ingest.');if(fresh.item.ingest_status!=='ready')throw Error('Completed ingest metadata is unavailable.');return hydrate(fresh.item,pid)}const proxy=ingest.proxy_transport,original=ingest.original_transport;o.url=proxy?.ok===true&&proxy.playable===true&&typeof proxy.url==='string'&&proxy.url?proxy.url:(pickedPreviews.get(value.asset_ref)||(original?.ok&&original.url?original.url:null));o.blob=null;o.ingest_status=ingest.item?.status==='failed'?'failed':value.ingest_status;o.ingest_stage=ingest.item?.stage||'queued';o.ingest_progress=ingest.item?.progress||0;o.ingest_error=ingest.item?.status==='failed'?(ingest.item.error||'Media ingest failed.'):null;}else{o.blob=await download(value.asset_ref);o.url=url(o.blob);}if(value.frame_refs)o.frames=await Promise.all(value.frame_refs.map(async id=>blobData(await download(id))));if(value.wave_ref)o.wave=await blobData(await download(value.wave_ref));if(value.source_kind==='linked')watchLinked(o,pid)}return o}return value}
+async function get(pid){const p=(await rpc('imk_project_get',{project_id:pid})).item;revisions.set(pid,p.revision);return hydrate(p,pid)}
+async function all(){const rows=(await rpc('imk_project_list')).items;return Promise.all(rows.map(async p=>({...p,preview:await hydrate(p.preview,p.id),_summary:true})))}
+const artworkKeys=['src','srcName','srcW','srcH','box','keyBg','threshold','ownLogo','ownArt','logoPos','logoScaleL','logoScaleP','focalL','focalP','focalLB','lobbyLogo','adj'];
+const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
+// File identity is opaque transport data. Never recover an unsafe JSON number by
+// stringifying it: precision was already lost before this adapter received it.
+function sourceIdentity(row){
+ if(row?.source_kind!=='linked')return null;
+ const stat=row.source_stat;
+ if(!stat||typeof stat!=='object')throw Error('Linked source identity is unavailable; verified relink is required.');
+ const result={};
+ for(const key of ['size','mtime_ns','device','inode']){
+  const value=stat[key];
+  if(typeof value==='string'&&/^(0|[1-9][0-9]*)$/.test(value))result[key]=value;
+  else if(Number.isSafeInteger(value)&&value>=0)result[key]=String(value);
+  else throw Error('Linked source identity is not lossless; verified relink is required.');
+ }
+ return {asset_ref:row.asset_ref,source_kind:row.source_kind,sha256:row.sha256,source_stat:result};
+}
+function sourceIdentities(media){return (media||[]).filter(row=>row.source_kind==='linked').map(row=>({id:row.id,...sourceIdentity(row)}));}
+
+const subset=(o,keys)=>Object.fromEntries(keys.filter(k=>o?.[k]!==undefined).map(k=>[k,o[k]]));
+async function putNow(p){
+ const generation=scopeGeneration;
+ let revision=revisions.get(p.id);
+ if(revision===undefined){const created=await rpc('imk_project_create',{name:p.name,fields:{id:p.id}});revision=created.revision;revisions.set(p.id,revision)}
+ let current=(await rpc('imk_project_get',{project_id:p.id})).item;
+ if(current.revision!==revision)throw Error('Project changed externally. Reopen it before saving.');
+ async function change(method,params){
+  if(generation!==scopeGeneration)throw Error('Data scope changed during save.');
+  const result=await rpc(method,{project_id:p.id,...params,expected_revision:revision,origin_id:origin});
+  revision=result.revision??result.item?.revision??revision;revisions.set(p.id,revision);
+  if(result.item?.id===p.id)current=result.item;
+  return result;
+ }
+ const raw=p.thumbs||{},target=await encode(subset(raw,artworkKeys),p.id);
+ if(p.name!==current.name)await change('imk_project_rename',{name:p.name});
+ const variant=raw.vCur||p.vCur||'A';
+ if(variant!==(current.thumbs?.vCur||current.vCur||'A'))await change('imk_variant_switch',{variant});
+ // The outgoing variant has already been saved by the preceding queued snapshot.
+ const sourceId=target.src?.asset_ref,oldId=current.thumbs?.src?.asset_ref;
+ if(sourceId!==oldId){
+  if(sourceId)await change('imk_artwork_source',{asset_id:sourceId,name:target.srcName||'Source artwork'});
+  else if(oldId)await change('imk_artwork_clear',{});
+ }
+ for(const [key,kind]of [['ownArt','art'],['ownLogo','logo']])
+  if(target[key]?.asset_ref!==current.thumbs?.[key]?.asset_ref)await change('imk_artwork_override',{kind,asset_id:target[key]?.asset_ref||''});
+ if(target.box&&!same(target.box,current.thumbs?.box))await change('imk_artwork_box',{box:target.box});
+ if(target.adj&&!same(target.adj,current.thumbs?.adj))await change('imk_artwork_adjust',{adjustments:target.adj});
+ const layout=subset(target,['keyBg','threshold','logoPos','logoScaleL','logoScaleP','focalL','focalP','focalLB','lobbyLogo']);
+ const changedLayout=Object.fromEntries(Object.entries(layout).filter(([k,v])=>!same(v,current.thumbs?.[k])));
+ if(Object.keys(changedLayout).length)await change('imk_artwork_layout',{fields:changedLayout});
+ for(let index=0;index<5;index++){
+  const confirmed=raw.policy?.[index]===true,previous=current.policy?.[index]===true;
+  if(confirmed!==previous)await change('imk_policy_attest',{index,confirmed});
+ }
+ const sourceVideo=p.video||{},saveMedia=(sourceVideo.media||[]).map(row=>{if(row.source_kind!=='linked')return row;const clean={...row};delete clean.frames;delete clean.wave;delete clean.blob;delete clean.url;return clean;});
+ const video=await encode({...sourceVideo,media:saveMedia},p.id),wanted=video.media||[];
+ for(const row of wanted){
+  if(row.demo)continue;
+  const prior=current.video?.media?.find(m=>m.id===row.id);
+  const keys=row.source_kind==='linked'?['name','asset_ref','hue','scenes']:['name','kind','asset_ref','w','h','duration','hue','scenes','frame_refs','wave_ref'];
+  const fields=subset(row,keys);
+  if(!prior||!same(fields,subset(prior,keys)))await change('imk_media_put',{media_id:row.id,fields});
+ }
+ for(const row of [...(current.video?.media||[])])if(!wanted.some(m=>m.id===row.id))await change('imk_media_remove',{media_id:row.id});
+ // Domain-validated inputs and verified outputs stay authoritative; source video editing state
+ // still uses the frozen source-shaped project contract, retaining native probe metadata.
+ video.media=wanted.map(row=>row.demo?row:current.video?.media?.find(m=>m.id===row.id)||row);
+ const identities=sourceIdentities(video.media);
+ video.media=video.media.map(row=>row.source_kind==='linked'?{...row,source_stat:sourceIdentity(row).source_stat}:row);
+ const thumbs={...current.thumbs,policy:{...(current.policy||{})},vCur:variant,variants:current.thumbs?.variants||current.variants||{}};
+ await change('imk_project_save',{fields:{video,thumbs}});
+ const saved=(await rpc('imk_project_get',{project_id:p.id})).item;
+ if(saved.revision!==revision||!same(identities,sourceIdentities(saved.video?.media)))throw Error('Saved linked source identity changed; reopen and verify the original before exporting.');
+ p.revision=revision;
+ // Only a current artwork job may mark these bytes ready. Local canvas previews are
+ // deliberately not persisted as validated exports by the generic project-save action.
+ if(target.src&&Object.keys(raw.out||{}).length){
+  const exports=await rpc('imk_artwork_exports',{project_id:p.id,variant});
+  if(exports.count!==6){
+   const request=await rpc('imk_artwork_render',{project_id:p.id,expected_revision:revision,origin_id:origin});
+   // Run the exact source canvas on the immutable request, never a later component state.
+   await artwork(request.executor_event);
+   const latest=(await rpc('imk_project_get',{project_id:p.id})).item;
+   revision=latest.revision;revisions.set(p.id,revision);p.revision=revision;
+  }
+ }
+ if(generation!==scopeGeneration)throw Error('Data scope changed during save.');
+ return p;
+}
+async function exportArtwork(c,variant,key){
+ if(await c.save()!==true)throw Error('Save the project before downloading.');
+ const result=await rpc('imk_artwork_exports',{project_id:c.state.pid,variant:variant||c.state.vCur||'A'});
+ if(result.count!==6)throw Error('Current artwork exports are unavailable; generate and verify all six assets first.');
+ const rows=key?result.items.filter(row=>row.key===key):result.items;if(!rows.length)throw Error('Verified artwork asset is unavailable.');
+ for(const row of rows){const blob=await download(row.asset_ref),link=document.createElement('a');link.href=url(blob);link.download=row.filename;document.body.appendChild(link);link.click();link.remove();await new Promise(resolve=>setTimeout(resolve,250))}
+}
+async function variantAction(c,variant,remove=false){
+ if(await c.save()!==true)return false;
+ await chain;mutating=true;
+ try{
+  const pid=c.state.pid,result=await rpc(remove?'imk_variant_remove_b':'imk_variant_switch',{project_id:pid,variant,expected_revision:revisions.get(pid),origin_id:origin});
+  revisions.set(pid,result.revision);const project=await hydrate(result.item,pid);
+  if(c.state.pid!==pid)return false;
+  c.loading=true;c.setState({...project.thumbs,vCur:project.vCur||'A',variants:project.variants||{},policy:project.policy||{},submission:null},()=>{c.loading=false;c.queue()});
+  return true;
+ }finally{mutating=false}
+}
+async function readiness(c){
+ const pid=c.state.pid;if(!pid)return null;
+ const result=await rpc('imk_submission_readiness',{project_id:pid});
+ if(c.state.pid===pid)c.setState({submission:result});
+ return result;
+}
+
+function put(p){const next=chain.then(async()=>{mutating=true;try{return await putNow(p)}finally{mutating=false}});chain=next.catch(()=>{});return next}
+async function del(id){await chain;const revision=revisions.get(id)??(await rpc('imk_project_get',{project_id:id})).item.revision;await rpc('imk_project_delete',{project_id:id,expected_revision:revision});revisions.delete(id)}
+const colorProbe=document.createElement('span');colorProbe.style.display='none';document.body.append(colorProbe);
+function color(value){if(typeof value!=='string'||(!value.includes('var(')&&!value.includes('color-mix(')))return value;colorProbe.style.color='';colorProbe.style.color=value;return getComputedStyle(colorProbe).color}
+for(const property of ['fillStyle','strokeStyle','shadowColor']){const d=Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype,property);if(d?.set)Object.defineProperty(CanvasRenderingContext2D.prototype,property,{...d,set(v){d.set.call(this,color(v))}})}
+const stop=CanvasGradient.prototype.addColorStop;CanvasGradient.prototype.addColorStop=function(offset,c){return stop.call(this,offset,color(c))};
+const tokens=['amber','blue','purple','green','red','yellow'];
+function alpha(token,a){return color('color-mix(in srgb, var(--'+token+') '+Math.max(0,Math.min(100,a*100))+'%, transparent)')}
+function hue(h,dark=false){const v='var(--'+tokens[Math.round((Number(h)||0)/60)%tokens.length]+')';return dark?color('color-mix(in srgb, '+v+' 24%, var(--bg))'):color(v)}
+const renderTasks=new WeakMap();
+function render(c,kind='prores'){if(c.state.rendering||renderTasks.has(c))return {started:false};const task=renderWork(c,kind);renderTasks.set(c,task);task.finally(()=>renderTasks.delete(c)).catch(()=>{});return {started:true,completion:task};}
+const backgroundActive=job=>['queued','running'].includes(job?.status);
+let renderPoll=null,renderPollBusy=false,restoredRenderKey=null,renderPollFailure=null;
+function stopRenderPoll(){clearTimeout(renderPoll);renderPoll=null;restoredRenderKey=null}
+window.addEventListener('pagehide',stopRenderPoll);
+const RENDER_KINDS=['prores','webm','mp4'];
+function applyRenderJob(c,job){if(app!==c||job?.project_id!==c.state.pid||job.sequence_id!==c.state.seqCur||!RENDER_KINDS.includes(job.kind))return;c.setState({renderJob:job,rendering:backgroundActive(job),rProg:job.progress||0,renderError:job.error?.message||'',renderFailure:job.error||null})}
+async function pollRender(){
+renderPoll=null;if(!app||IMK.hidden)return;
+if(renderPollBusy){renderPoll=setTimeout(pollRender,1000);return}
+renderPollBusy=true;const c=app,generation=scopeGeneration,pid=c.state.pid,sequence=c.state.seqCur,key=pid+':'+sequence;
+try{
+if(!pid||!sequence||c.loading||renderTasks.has(c))return;
+let job=c.state.renderJob;
+if(restoredRenderKey!==key){
+const rows=await rpc('imk_render_list',{project_id:pid,limit:200});
+const found=(rows.items||[]).find(row=>RENDER_KINDS.includes(row.kind)&&row.sequence_id===sequence);
+job=found?(await rpc('imk_render_get',{job_id:found.id})).item:null;
+if(app!==c||generation!==scopeGeneration||c.state.pid!==pid||c.state.seqCur!==sequence)return;
+restoredRenderKey=key;if(!job)c.setState({renderJob:null,rendering:false,rProg:0,renderError:'',renderFailure:null});
+}else if(backgroundActive(job))job=(await rpc('imk_render_get',{job_id:job.id})).item;
+if(app===c&&generation===scopeGeneration&&!IMK.hidden)applyRenderJob(c,job);
+renderPollFailure=null;
+}catch(e){if(app===c&&generation===scopeGeneration&&c.state.pid===pid&&c.state.seqCur===sequence&&!IMK.hidden){const failure=errorSummary(e),signature=key+':'+failure.code+':'+failure.message;if(renderPollFailure!==signature){renderPollFailure=signature;c.setState({renderError:failure.message,renderFailure:failure});c.toast(failure.message)}}}
+finally{renderPollBusy=false;if(app&&!IMK.hidden)renderPoll=setTimeout(pollRender,1500)}
+}
+async function cancelRender(c){const job=c.state.renderJob;if(!backgroundActive(job))return false;try{const result=await rpc('imk_render_cancel',{job_id:job.id});applyRenderJob(c,result.item||(await rpc('imk_render_get',{job_id:job.id})).item);resumeRenderPoll();return true}catch(e){c.toast(errorSummary(e).message);return false}}
+function resumeRenderPoll(){clearTimeout(renderPoll);renderPoll=setTimeout(pollRender,0)}
+async function renderWork(c,kind='prores'){
+if(!RENDER_KINDS.includes(kind))throw Error('Unsupported background export format.');
+let job=null,operation='native-preflight';const generation=scopeGeneration,pid=c.state.pid,sequence=c.state.seqCur;
+const current=()=>app===c&&generation===scopeGeneration&&c.state.pid===pid&&c.state.seqCur===sequence;
+c.setState({rendering:true,rProg:0,renderError:'',renderFailure:null,renderJob:null});
+try{
+operation='native-save';if(await c.save()!==true){const e=Error('Project save failed. Retry save before exporting.');Object.assign(e,c.lastSaveError||c.state.saveError||{});throw e}
+// Persisted export creation/start owns runtime readiness; do not gate it on a separate probe.
+if(!current())throw Error('Export project changed before submission.');
+mutating=true;
+try{
+for(const m of c.state.media.filter(m=>['video','audio'].includes(m.kind)&&c.state.clips.some(clip=>clip.mediaId===m.id))){
+const r=await rpc('imk_media_probe',{project_id:pid,media_id:m.id,expected_revision:revisions.get(pid),origin_id:origin});
+revisions.set(pid,r.revision);const row=r.item.video.media.find(row=>row.id===m.id);if(!row)throw Error('Probed source media is unavailable.');Object.assign(m,row);
+}
+}finally{mutating=false}
+if(!current())throw Error('Export project changed before submission.');
+operation='render-context';const frozenProject=await get(pid),frozenSequence=frozenProject.video.seqs.find(s=>s.id===sequence);if(!frozenSequence)throw Error('Saved export sequence is unavailable.');const render_context=await IMKRenderContext.capture(frozenSequence);
+if(!current())throw Error('Export project changed before submission.');
+operation='imk_render_create';job=(await rpc(operation,{project_id:pid,sequence_id:sequence,kind,expected_revision:revisions.get(pid),origin_id:origin,render_context})).item;
+if(current())c.setState({renderJob:job});
+operation='imk_render_background_start';const result=await rpc(operation,{job_id:job.id});
+job=result.item;if(result.background!==true||!job?.id)throw Error('Background export did not return a persisted job.');
+if(current()){applyRenderJob(c,job);restoredRenderKey=pid+':'+sequence;resumeRenderPoll();c.toast(backgroundActive(job)?(kind==='webm'?'WebM':kind==='mp4'?'MP4':'MOV')+' export started in the background.':job.status==='succeeded'?'Export rendered and verified.':'Export '+job.status+'.')}
+return job;
+}catch(e){if(!e.operation)e.operation=operation;const failure=errorSummary(e);if(current()){c.setState({rendering:backgroundActive(job),renderError:failure.message,renderFailure:failure,renderJob:job});c.toast(failure.message);resumeRenderPoll()}throw e}
+}
+
+async function record(c){
+if(c.state.recording)return;
+let job=null,worker=null,rec=null,heartbeat=null,frame=null,cancelled=false,parts=[];
+const executor='panel-'+origin.replaceAll('-','').slice(0,24);
+try{
+if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('This browser cannot record WebM.');
+await fonts();if(await c.save()!==true)throw Error('Project save failed. Retry save before exporting.');
+job=(await rpc('imk_render_create',{project_id:c.state.pid,sequence_id:c.state.seqCur,kind:'webm',expected_revision:revisions.get(c.state.pid),origin_id:origin})).item;
+job=(await rpc('imk_render_claim',{job_id:job.id,executor,request_sha256:job.request.sha256})).item;
+c.setState({recording:true,recProg:0,renderJob:job,exportOpen:false});
+const request=job.request,media=await hydrate(request.media),canvas=document.createElement('canvas');canvas.width=request.output.width;canvas.height=request.output.height;
+worker=new IMKComponent({});worker.setState=(update,done)=>{worker.state={...worker.state,...(typeof update==='function'?update(worker.state):update)};done?.()};
+worker.state={...worker.state,...request.sequence,media,t:request.range.start,playing:false};worker.canvasRef.current=canvas;worker.tNow=request.range.start;
+worker.ensureAudio();for(const clip of worker.state.clips){const m=worker.md(clip.mediaId);if(m?.url&&['audio','video'].includes(m.kind)){const e=worker.el(clip,m);if(e.readyState<2)await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Source media did not decode.')),15000);e.addEventListener('loadeddata',()=>{clearTimeout(timer);resolve()},{once:true});e.addEventListener('error',()=>{clearTimeout(timer);reject(Error('Source media cannot be decoded.'))},{once:true})})}}
+worker.sync(request.range.start,false);await new Promise(resolve=>setTimeout(resolve,100));worker.draw(request.range.start);if(worker.actx)await worker.actx.resume();
+const stream=canvas.captureStream(30),tracks=[...stream.getVideoTracks(),...(worker.dest?worker.dest.stream.getAudioTracks():[])],mime=request.output.mime_candidates.find(m=>MediaRecorder.isTypeSupported(m));if(!mime)throw Error('No supported WebM codec is available.');
+rec=new MediaRecorder(new MediaStream(tracks),{mimeType:mime,videoBitsPerSecond:request.output.video_bitrate});
+const stopped=new Promise((resolve,reject)=>{rec.onstop=resolve;rec.onerror=()=>reject(Error('WebM encoding failed.'))});rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data)};
+let elapsed=0,last=performance.now(),finished=false;
+const draw=now=>{if(cancelled||IMK.hidden){cancelled=true;if(rec.state!=='inactive')rec.stop();return}elapsed+=Math.min(.2,(now-last)/1000);last=now;const t=Math.min(request.range.end,request.range.start+elapsed);worker.sync(t,true);worker.draw(t);c.setState({recProg:Math.min(99,elapsed/request.range.duration*100)});if(t>=request.range.end){finished=true;if(rec.state!=='inactive')rec.stop();return}frame=requestAnimationFrame(draw)};
+rec.start(request.output.chunk_ms);frame=requestAnimationFrame(draw);
+heartbeat=setInterval(async()=>{try{const state=(await rpc('imk_render_get',{job_id:job.id})).item;if(state.cancel_requested||state.status!=='running'){cancelled=true;rec.state!=='inactive'&&rec.stop();return}await rpc('imk_render_progress',{job_id:job.id,executor,attempt_token:job.attempt_token,progress:Math.min(95,elapsed/request.range.duration*95),phase:'rendering'})}catch(e){cancelled=true;rec.state!=='inactive'&&rec.stop()}},10000);
+await stopped;clearInterval(heartbeat);heartbeat=null;cancelAnimationFrame(frame);
+if(cancelled||!finished)throw Error('WebM recording was interrupted; partial bytes were discarded.');
+const blob=new Blob(parts,{type:'video/webm'});parts=[];await rpc('imk_render_progress',{job_id:job.id,executor,attempt_token:job.attempt_token,progress:96,phase:'uploading'});
+const aid=await upload(job.project_id,blob,'sequence.webm');
+await rpc('imk_render_progress',{job_id:job.id,executor,attempt_token:job.attempt_token,progress:99,phase:'verifying'});
+const preview=url(blob);c.setState({recUrl:preview,recAsset:aid,recording:false,recProg:100});
+try{job=(await rpc('imk_render_complete',{job_id:job.id,executor,attempt_token:job.attempt_token,asset_id:aid})).item;c.setState({renderJob:job});c.toast('WebM rendered and verified.')}catch(e){await rpc('imk_render_fail',{job_id:job.id,executor,attempt_token:job.attempt_token,code:'artifact_invalid'}).catch(()=>{});c.setState({renderError:e.message});c.toast('WebM bytes saved; verification unavailable. This is a review copy, not a verified export.')}
+}catch(e){if(job?.attempt_token)await rpc('imk_render_fail',{job_id:job.id,executor,attempt_token:job.attempt_token,code:cancelled?'interrupted':'render_failed'}).catch(()=>{});c.setState({recording:false,recProg:0,renderError:e.message});c.toast(e.message)}
+finally{clearInterval(heartbeat);cancelAnimationFrame(frame);if(rec?.state!=='inactive')try{rec?.stop()}catch(e){}Object.values(worker?.pool||{}).forEach(e=>{e.pause();e.removeAttribute('src');e.load()});worker?.actx?.close();parts=[]}
+}
+
+const artworkRunning=new Set();
+async function artwork(event){
+if(artworkRunning.has(event.job_id))return;
+artworkRunning.add(event.job_id);const generation=scopeGeneration;
+try{
+await fonts();
+const worker=new IMKComponent({});worker.setState=(update,done)=>{worker.state={...worker.state,...(typeof update==='function'?update(worker.state):update)};done?.()};
+worker.state={...worker.state,...await hydrate(event.request.thumbs,event.project_id)};
+if(worker.state.overlays?.length)throw Error('Artwork overlays require the registered overlay compositor; outputs were not committed.');
+await worker.renderAll();if(worker.state.artworkError)throw Error(worker.state.artworkError);const out=worker.state.out,outputs={};
+for(const key of ['landLogo','landArt','portLogo','portArt','logo','lobby','preview']){
+if(generation!==scopeGeneration)throw Error('Data scope changed during artwork rendering.');
+if(typeof out?.[key]!=='string'||!out[key].startsWith('data:image/'))throw Error('Source artwork canvas did not produce '+key+'.');
+outputs[key]=await upload(event.project_id,dataBlob(out[key]),key);
+}
+const current=(await rpc('imk_project_get',{project_id:event.project_id})).item;
+const result=await rpc('imk_artwork_complete',{job_id:event.job_id,outputs,crops:worker.state.crops,contrast:worker.state.contrast,expected_revision:current.revision,origin_id:origin});
+revisions.set(event.project_id,result.revision);
+if(app?.state.pid===event.project_id&&same(subset(app.state,artworkKeys),subset(worker.state,artworkKeys))){app.loading=true;app.setState({...await hydrate(result.item.thumbs,event.project_id),policy:result.item.policy||app.state.policy},()=>{app.loading=false});app.toast('Artwork outputs saved and checked.')}
+}catch(e){app?.toast(e.message);throw e}
+finally{artworkRunning.delete(event.job_id)}
+}
+/* Visual cut detection on the linked originals this sequence uses. ffmpeg's scene filter
+   finds frame changes; it never judges content, so GA safety stays a manual attestation. */
+async function analyze(c){
+ const pid=c.state.pid,generation=scopeGeneration;
+ if(!pid||c.state.analyzing)return false;
+ if(await c.save()!==true){c.toast('Save the project before analysing.');return false}
+ const current=()=>app===c&&generation===scopeGeneration&&c.state.pid===pid;
+ const targets=c.state.media.filter(m=>m.kind==='video'&&m.source_kind==='linked'&&m.ingest_status==='ready'&&Number.isFinite(m.duration)&&m.duration>0&&c.state.clips.some(cl=>cl.mediaId===m.id));
+ if(!targets.length){c.toast('Place a processed video on the timeline first.');return false}
+ c.setState({analyzing:true,aProg:0,aStage:'Analyzing footage'});
+ try{
+  for(const m of targets){
+   const used=c.state.clips.filter(cl=>cl.mediaId===m.id);
+   let start=Math.max(0,Math.min(...used.map(cl=>cl.in||0))),end=Math.min(m.duration,Math.max(...used.map(cl=>cl.out||0)));
+   if(m.duration<=600){start=0;end=0}
+   else{start=Math.max(0,start-5);end=Math.min(m.duration,end+5)}
+   const span=(end||m.duration)-start;
+   const started=await rpc('imk_shots_start',{project_id:pid,media_id:m.id,threshold:.3,start,end});
+   let job=started.item;
+   while(current()&&['queued','running'].includes(job?.status)){
+    await new Promise(resolve=>setTimeout(resolve,1000));
+    if(!current())break;
+    job=(await rpc('imk_shots_get',{job_id:job.id})).item;
+    const done=Math.max(0,(job?.processed_seconds||0)-start);
+    c.setState({aStage:'Analyzing '+m.name,aProg:Math.min(99,Math.round(done/Math.max(.001,span)*100))});
+   }
+   if(!current())return false;
+   if(job?.status!=='completed')throw Error(job?.error||'Scene analysis did not complete.');
+   const lo=start,hi=end||m.duration,cuts=(job.result?.cuts||[]).filter(q=>q.seconds>lo+.25&&q.seconds<hi-.25);
+   const edges=[lo,...cuts.map(q=>q.seconds),hi],scenes=[];
+   for(let i=0;i<edges.length-1;i++){const a=edges[i],b=edges[i+1];if(b-a<.25)continue;const score=i===0?.5:Math.min(1,cuts[i-1].score);scenes.push({id:scenes.length,start:a,end:b,tag:'Scene',score:Math.round(score*100),flag:null})}
+   c.setState(s=>({media:s.media.map(x=>x.id===m.id?{...x,scenes}:x)}));
+  }
+  if(await c.save()!==true)throw Error('Scene rows could not be saved.');
+  c.toast('Scene analysis done: visual cuts only, no content judgement.');
+  return true;
+ }catch(e){if(current())c.toast(errorSummary(e).message);return false}
+ finally{if(current())c.setState({analyzing:false,aProg:0,aStage:''})}
+}
+function watchLinkedRow(row,pid){watchLinked(row,pid)}
+async function duplicate(p){const r=await rpc('imk_project_duplicate',{project_id:p.id,name:p.name+' copy'});revisions.set(r.item.id,r.revision);return hydrate(r.item,r.item.id)}
+async function refresh(event){if(!app||mutating||(window.IMKAcceptance?.running||window.IMKAudioReference?.running)||event.origin_id===origin)return;try{const rows=await all();app.setState({projects:rows});const p=rows.find(p=>p.id===app.state.pid);if(p){if(app.state.saveState==='Unsaved'||app.state.saveState==='Saving…'){app.toast('Project changed externally. Save conflict: reopen the project to load its latest revision.');return}await app.openProject(p)}else if(app.state.pid){app.setState({pid:null,tab:'home'})}}catch(e){app.toast(e.message)}}
+window.addEventListener('message',async ev=>{if(ev.source&&ev.source!==parent||ev.data?.channel!==channel)return;const d=ev.data;if(pending.has(d.id)){const p=pending.get(d.id);clearTimeout(p.timer);pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error||'Ducky bridge error'));return}const e=d.event;if(!e)return;if(e.type==='panel.visibility'){if(typeof e.visible!=='boolean')return;IMK.hidden=!e.visible;if(IMK.hidden){stopRenderPoll();app?.pause();cancelAnimationFrame(app?.raf)}else if(app){app.last=performance.now();app.loop();resumeRenderPoll()}}if(e.type==='plugin_scope_changed'){cancelUploads();stopRenderPoll();scopeGeneration++;app?.pause();if(app){app.loading=true;app.setState({pid:null,tab:'home',projects:[],saveState:''});clearTimeout(app.st);app.loading=false}pickedPreviews.clear();revisions.clear();assets.clear();uploads.clear();uriUploads.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();refresh({})}if(e.type==='appearance_theme'){app?.queue();app?.draw(app.tNow||0)}if(e.type==='imk_project_changed')refresh(e);if(e.type==='imk_job_changed'&&app&&!IMK.hidden){resumeRenderPoll()}if(e.type==='imk_action'&&(e.action||e.payload?.action)==='artwork.render'){const action=e.action?e:e.payload;const job=await rpc('imk_artwork_job_get',{job_id:action.job_id}).catch(()=>null);if(job?.item?.origin_id!==origin)await artwork(action).catch(error=>app?.toast(error.message));return}if(e.type==='imk_action'&&app){await refresh(e);if(e.payload?.tab)app.setState({tab:e.payload.tab})}});
+async function fonts(){if(!window.IMKFontsReady)throw Error('Bundled content fonts are unavailable.');await window.IMKFontsReady;if(window.IMKFontError)throw Error(window.IMKFontError);IMK.fontsReady=true;return true}
+window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,put,del,duplicate,variant:variantAction,idle:()=>chain},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},media:{pick:pickMedia,watch:watchLinkedRow},artwork:{download:exportArtwork},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
+})();

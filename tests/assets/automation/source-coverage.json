@@ -1,0 +1,783 @@
+{
+  "version": 1,
+  "source": "assets/spec/contracts-v1.json",
+  "decoded_source_length": 250045,
+  "offset_unit": "zero-based decoded template character",
+  "registration": {
+    "tool": "imk_<registry-key suffix>",
+    "rpc": "same actual imk_* registry key",
+    "node": "island-media-kit.<actual imk_* key>",
+    "template": "island-media-kit-<actual imk_* key>",
+    "root_call": "install_actions(api, combined_actions) once; contribution_fragments(returned_specs)"
+  },
+  "source_methods": [
+    {
+      "name": "tx",
+      "args": "m,fn",
+      "offset": 154764
+    },
+    {
+      "name": "all",
+      "args": "",
+      "offset": 154973
+    },
+    {
+      "name": "componentDidMount",
+      "args": "",
+      "offset": 161359
+    },
+    {
+      "name": "componentWillUnmount",
+      "args": "",
+      "offset": 161697
+    },
+    {
+      "name": "componentDidUpdate",
+      "args": "pp,ps",
+      "offset": 161945
+    },
+    {
+      "name": "save",
+      "args": "",
+      "offset": 162255
+    },
+    {
+      "name": "openProject",
+      "args": "p",
+      "offset": 163037
+    },
+    {
+      "name": "newProject",
+      "args": "sample",
+      "offset": 164360
+    },
+    {
+      "name": "dupProject",
+      "args": "p",
+      "offset": 164738
+    },
+    {
+      "name": "delProject",
+      "args": "p",
+      "offset": 164964
+    },
+    {
+      "name": "img",
+      "args": "src",
+      "offset": 165240
+    },
+    {
+      "name": "readFile",
+      "args": "f",
+      "offset": 165401
+    },
+    {
+      "name": "queue",
+      "args": "",
+      "offset": 165514
+    },
+    {
+      "name": "setSrc",
+      "args": "url,name,box",
+      "offset": 165596
+    },
+    {
+      "name": "onSrcFile",
+      "args": "e",
+      "offset": 165762
+    },
+    {
+      "name": "onSrcDrop",
+      "args": "e",
+      "offset": 165876
+    },
+    {
+      "name": "prevent",
+      "args": "e",
+      "offset": 166027
+    },
+    {
+      "name": "loadSample",
+      "args": "",
+      "offset": 166060
+    },
+    {
+      "name": "clearSrc",
+      "args": "",
+      "offset": 166977
+    },
+    {
+      "name": "drag",
+      "args": "e,mode",
+      "offset": 167035
+    },
+    {
+      "name": "onBoxDown",
+      "args": "e",
+      "offset": 167818
+    },
+    {
+      "name": "onOwnLogo",
+      "args": "e",
+      "offset": 167924
+    },
+    {
+      "name": "onOwnArt",
+      "args": "e",
+      "offset": 168038
+    },
+    {
+      "name": "clearOverrides",
+      "args": "",
+      "offset": 168150
+    },
+    {
+      "name": "setAdj",
+      "args": "k,v",
+      "offset": 168225
+    },
+    {
+      "name": "resetAdj",
+      "args": "",
+      "offset": 168304
+    },
+    {
+      "name": "keyLogo",
+      "args": "S,b",
+      "offset": 168362
+    },
+    {
+      "name": "trim",
+      "args": "c",
+      "offset": 168993
+    },
+    {
+      "name": "fillArt",
+      "args": "S,b",
+      "offset": 169490
+    },
+    {
+      "name": "compose",
+      "args": "art,W,H,f,logo,scale,pos,zoom,adj",
+      "offset": 170223
+    },
+    {
+      "name": "renderAll",
+      "args": "",
+      "offset": 172184
+    },
+    {
+      "name": "pick",
+      "args": "fmt",
+      "offset": 174254
+    },
+    {
+      "name": "focalPos",
+      "args": "fmt",
+      "offset": 174602
+    },
+    {
+      "name": "fname",
+      "args": "f",
+      "offset": 174843
+    },
+    {
+      "name": "downloadAll",
+      "args": "",
+      "offset": 174991
+    },
+    {
+      "name": "downloadSet",
+      "args": "o,sfx",
+      "offset": 175144
+    },
+    {
+      "name": "snapVariant",
+      "args": "",
+      "offset": 175651
+    },
+    {
+      "name": "switchVariant",
+      "args": "k",
+      "offset": 175776
+    },
+    {
+      "name": "removeB",
+      "args": "",
+      "offset": 176105
+    },
+    {
+      "name": "dur",
+      "args": "",
+      "offset": 176367
+    },
+    {
+      "name": "md",
+      "args": "id",
+      "offset": 176443
+    },
+    {
+      "name": "kindOf",
+      "args": "c",
+      "offset": 176502
+    },
+    {
+      "name": "lane",
+      "args": "id",
+      "offset": 176590
+    },
+    {
+      "name": "laneOf",
+      "args": "c",
+      "offset": 176651
+    },
+    {
+      "name": "mainId",
+      "args": "",
+      "offset": 176694
+    },
+    {
+      "name": "mkLane",
+      "args": "",
+      "offset": 176767
+    },
+    {
+      "name": "laneFits",
+      "args": "lanes,id",
+      "offset": 176829
+    },
+    {
+      "name": "freeAt",
+      "args": "st,lanes,clip,ids",
+      "offset": 176885
+    },
+    {
+      "name": "closeGap",
+      "args": "id,a,len",
+      "offset": 177069
+    },
+    {
+      "name": "snapshot",
+      "args": "",
+      "offset": 177194
+    },
+    {
+      "name": "edit",
+      "args": "fn",
+      "offset": 177306
+    },
+    {
+      "name": "undo",
+      "args": "",
+      "offset": 177422
+    },
+    {
+      "name": "redo",
+      "args": "",
+      "offset": 177545
+    },
+    {
+      "name": "resolve",
+      "args": "cl",
+      "offset": 177668
+    },
+    {
+      "name": "tidy",
+      "args": "",
+      "offset": 177926
+    },
+    {
+      "name": "toast",
+      "args": "msg",
+      "offset": 178109
+    },
+    {
+      "name": "setClip",
+      "args": "id,patch",
+      "offset": 178229
+    },
+    {
+      "name": "snapPoints",
+      "args": "ex",
+      "offset": 178477
+    },
+    {
+      "name": "snapT",
+      "args": "t,ex",
+      "offset": 178684
+    },
+    {
+      "name": "wait",
+      "args": "el,ev,ms",
+      "offset": 178902
+    },
+    {
+      "name": "peaksOf",
+      "args": "blob",
+      "offset": 179079
+    },
+    {
+      "name": "fakePeaks",
+      "args": "n,seed",
+      "offset": 179593
+    },
+    {
+      "name": "waveImg",
+      "args": "p,color",
+      "offset": 179788
+    },
+    {
+      "name": "probe",
+      "args": "f,i",
+      "offset": 179976
+    },
+    {
+      "name": "importFiles",
+      "args": "files,place",
+      "offset": 181354
+    },
+    {
+      "name": "onMediaFiles",
+      "args": "e",
+      "offset": 181859
+    },
+    {
+      "name": "onBinDrop",
+      "args": "e",
+      "offset": 181960
+    },
+    {
+      "name": "addDemo",
+      "args": "",
+      "offset": 182067
+    },
+    {
+      "name": "removeMedia",
+      "args": "m",
+      "offset": 182558
+    },
+    {
+      "name": "placeMedia",
+      "args": "m,trk,t",
+      "offset": 182847
+    },
+    {
+      "name": "isNarrow",
+      "args": "",
+      "offset": 183618
+    },
+    {
+      "name": "appendMedia",
+      "args": "m",
+      "offset": 183691
+    },
+    {
+      "name": "textClip",
+      "args": "p,t",
+      "offset": 184197
+    },
+    {
+      "name": "placeOnFree",
+      "args": "st,clip",
+      "offset": 184536
+    },
+    {
+      "name": "addText",
+      "args": "p,laneId,t",
+      "offset": 184893
+    },
+    {
+      "name": "addTitle",
+      "args": "",
+      "offset": 185564
+    },
+    {
+      "name": "laneDrop",
+      "args": "id",
+      "offset": 185603
+    },
+    {
+      "name": "laneDown",
+      "args": "e",
+      "offset": 186120
+    },
+    {
+      "name": "rulerDown",
+      "args": "e",
+      "offset": 186291
+    },
+    {
+      "name": "onTlMove",
+      "args": "e",
+      "offset": 186670
+    },
+    {
+      "name": "onTlLeave",
+      "args": "",
+      "offset": 186906
+    },
+    {
+      "name": "defTlH",
+      "args": "",
+      "offset": 186952
+    },
+    {
+      "name": "defFw",
+      "args": "",
+      "offset": 187028
+    },
+    {
+      "name": "onSplitDown",
+      "args": "e",
+      "offset": 187276
+    },
+    {
+      "name": "toggleFloat",
+      "args": "",
+      "offset": 187853
+    },
+    {
+      "name": "dockPreview",
+      "args": "",
+      "offset": 188005
+    },
+    {
+      "name": "onFwDrag",
+      "args": "e",
+      "offset": 188071
+    },
+    {
+      "name": "onFwResize",
+      "args": "e",
+      "offset": 188586
+    },
+    {
+      "name": "onTlDown",
+      "args": "e",
+      "offset": 189036
+    },
+    {
+      "name": "zoomAt",
+      "args": "p,clientX",
+      "offset": 190286
+    },
+    {
+      "name": "onWheel",
+      "args": "e",
+      "offset": 190553
+    },
+    {
+      "name": "onThumbDown",
+      "args": "e",
+      "offset": 190921
+    },
+    {
+      "name": "onTrackDown",
+      "args": "e",
+      "offset": 191381
+    },
+    {
+      "name": "clipDown",
+      "args": "c",
+      "offset": 191591
+    },
+    {
+      "name": "trimDown",
+      "args": "c,side",
+      "offset": 193775
+    },
+    {
+      "name": "splitAt",
+      "args": "ids,t",
+      "offset": 195485
+    },
+    {
+      "name": "split",
+      "args": "",
+      "offset": 195910
+    },
+    {
+      "name": "del",
+      "args": "ripple",
+      "offset": 196080
+    },
+    {
+      "name": "dup",
+      "args": "",
+      "offset": 196467
+    },
+    {
+      "name": "addMarker",
+      "args": "",
+      "offset": 196779
+    },
+    {
+      "name": "setIn",
+      "args": "",
+      "offset": 196907
+    },
+    {
+      "name": "setOut",
+      "args": "",
+      "offset": 197010
+    },
+    {
+      "name": "edits",
+      "args": "",
+      "offset": 197111
+    },
+    {
+      "name": "prevEdit",
+      "args": "",
+      "offset": 197298
+    },
+    {
+      "name": "nextEdit",
+      "args": "",
+      "offset": 197404
+    },
+    {
+      "name": "setZoom",
+      "args": "p",
+      "offset": 197496
+    },
+    {
+      "name": "zoomFit",
+      "args": "",
+      "offset": 197728
+    },
+    {
+      "name": "seek",
+      "args": "t",
+      "offset": 197873
+    },
+    {
+      "name": "play",
+      "args": "",
+      "offset": 197958
+    },
+    {
+      "name": "pause",
+      "args": "",
+      "offset": 198241
+    },
+    {
+      "name": "togglePlay",
+      "args": "",
+      "offset": 198403
+    },
+    {
+      "name": "follow",
+      "args": "t",
+      "offset": 198467
+    },
+    {
+      "name": "loop",
+      "args": "",
+      "offset": 198641
+    },
+    {
+      "name": "el",
+      "args": "c,m",
+      "offset": 199497
+    },
+    {
+      "name": "sync",
+      "args": "t,playing",
+      "offset": 199751
+    },
+    {
+      "name": "draw",
+      "args": "t",
+      "offset": 200811
+    },
+    {
+      "name": "composite",
+      "args": "x,c,p,a,W,H,tr,k",
+      "offset": 202087
+    },
+    {
+      "name": "renderClip",
+      "args": "x,c,p,W,H",
+      "offset": 202873
+    },
+    {
+      "name": "drawText",
+      "args": "x,c,W,H,zs",
+      "offset": 205906
+    },
+    {
+      "name": "imgOf",
+      "args": "m",
+      "offset": 206997
+    },
+    {
+      "name": "drawDemo",
+      "args": "x,m,st,W,H",
+      "offset": 207098
+    },
+    {
+      "name": "buildScenes",
+      "args": "d,salt",
+      "offset": 207941
+    },
+    {
+      "name": "autoCut",
+      "args": "",
+      "offset": 208344
+    },
+    {
+      "name": "assemble",
+      "args": "",
+      "offset": 209156
+    },
+    {
+      "name": "snapSeq",
+      "args": "",
+      "offset": 210368
+    },
+    {
+      "name": "seqList",
+      "args": "",
+      "offset": 210439
+    },
+    {
+      "name": "loadSeq",
+      "args": "list,q",
+      "offset": 210542
+    },
+    {
+      "name": "switchSeq",
+      "args": "id",
+      "offset": 210861
+    },
+    {
+      "name": "newSeq",
+      "args": "mode",
+      "offset": 210989
+    },
+    {
+      "name": "delSeq",
+      "args": "id",
+      "offset": 211181
+    },
+    {
+      "name": "renameSeq",
+      "args": "id,name",
+      "offset": 211475
+    },
+    {
+      "name": "tagSeq",
+      "args": "id,m",
+      "offset": 211569
+    },
+    {
+      "name": "setMode",
+      "args": "m",
+      "offset": 211993
+    },
+    {
+      "name": "onTarget",
+      "args": "e",
+      "offset": 212101
+    },
+    {
+      "name": "ensureAudio",
+      "args": "",
+      "offset": 212156
+    },
+    {
+      "name": "connect",
+      "args": "e",
+      "offset": 212400
+    },
+    {
+      "name": "recordWebM",
+      "args": "",
+      "offset": 212569
+    },
+    {
+      "name": "buildCmd",
+      "args": "",
+      "offset": 213520
+    },
+    {
+      "name": "copyCmd",
+      "args": "",
+      "offset": 214485
+    },
+    {
+      "name": "renderVid",
+      "args": "",
+      "offset": 214650
+    },
+    {
+      "name": "toggleLane",
+      "args": "id,k",
+      "offset": 215047
+    },
+    {
+      "name": "selClip",
+      "args": "",
+      "offset": 215142
+    },
+    {
+      "name": "applyEffect",
+      "args": "id",
+      "offset": 215214
+    },
+    {
+      "name": "applyTrans",
+      "args": "id",
+      "offset": 215410
+    },
+    {
+      "name": "applyFilter",
+      "args": "v",
+      "offset": 215603
+    },
+    {
+      "name": "fullscreen",
+      "args": "",
+      "offset": 215754
+    },
+    {
+      "name": "onKey",
+      "args": "e",
+      "offset": 215857
+    },
+    {
+      "name": "renderVals",
+      "args": "",
+      "offset": 217392
+    }
+  ],
+  "boundaries": {
+    "no_business_logic_duplication": true,
+    "no_manifest_edits": true,
+    "no_installs_or_runtime_tests": true,
+    "empty_node_no_invocation": true,
+    "actual_registry_recipe_pending": true
+  },
+  "artifact_constraints": {
+    "auto_cut_source": "synthetic scoring; no real safety screening",
+    "prores_source": "simulated progress only; no MOV bytes",
+    "webm_source": "real MediaRecorder; requires actual output inspection"
+  },
+  "symbols": {
+    "GA": 154088,
+    "GP": 154326,
+    "ADJ0": 155370,
+    "TK": 155470,
+    "POLICY": 155639,
+    "VK": 156067,
+    "SK": 156185,
+    "CLIP0": 157155,
+    "TEXTP": 158789,
+    "Component": 160751,
+    "checks": 235187,
+    "required_submission": 237884,
+    "submission_rows": 238102
+  },
+  "reference_source_path": "~/Documents/GitHub/UEFN-Ducky-Release/.ducky/references/Island Media Kit.html"
+}

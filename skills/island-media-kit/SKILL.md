@@ -1,0 +1,152 @@
+---
+name: island-media-kit
+description: "Make Fortnite island trailers, gameplay videos and Discover artwork from the user's own recordings with the imk_* tools: link a video in place, wait for processing, cut a 15–30 s trailer, analyse scenes, export MP4 / WebM / ProRes MOV, and hand back a real file."
+---
+
+# Island Media Kit
+
+Everything the Island Media Kit panel does is also an `imk_*` tool (same names as
+panel RPCs and `island-media-kit.<name>` workflow nodes). Call `imk_action_catalog`
+for the exact live signature of any action. Every action returns a dict; `ok:false`
+is a failure and `code` says why. A queued job is not a finished file.
+
+## What a trailer is (Epic's published rules)
+
+Discover trailer and gameplay video: 15–30 seconds, 16:9, native source frame
+rate, real gameplay with in-game UI, no text/title/end slates, no outside music or
+voice. Epic's documented upload format is **MOV · ProRes 422 HQ · uncompressed
+stereo audio** (`kind="prores"`). General-audience rules are manual attestations
+(`imk_timeline_attest`); scene analysis is visual cut detection only and never
+judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywhere
+(social, Discord, a quick look); `kind="webm"` is a review copy.
+
+## Recipe: from a recording to an exported trailer
+
+1. **Project**: `imk_project_create(name)` → `item.id` (`pid`) and `item.revision`.
+   Read the current revision before every mutation (`imk_project_get`); pass it as
+   `expected_revision`. On `revision_conflict`, re-read and apply again.
+2. **Link the video in place** (no copy, any size):
+   `imk_media_link(project_id=pid, path="C:\\...\\capture.mp4")` → `item.id`
+   (`media_id`), `item.ingest_job_id`. Extensions: mp4 mov webm avi wav mp3 flac
+   ogg m4a png jpg jpeg webp. Local scope only.
+3. **Wait for processing**: poll `imk_media_ingest_get(job_id)` every 1–2 s until
+   `item.status == "completed"` (stages: hash → metadata → thumbnails → waveform →
+   proxy; `progress` is 0..1). A multi-hour 1080p60 capture hashes in ~1–2 min and
+   then needs the 720p proxy encode (hardware H.264 when the PC has it). `failed`
+   or a stall → `imk_media_ingest_retry(project_id, media_id)`; a job orphaned by an
+   app restart resumes by itself on the next poll.
+   `imk_media_get` then shows `ingest_status: "ready"`, `duration`, `fps`, `w`, `h`.
+4. **Sequence**: a new project has `Trailer 1` (mode trailer) and `Gameplay 1`.
+   `imk_timeline_get(project_id, sequence_id)` reads clips; `imk_project_get`
+   `.item.video.seqs[]` lists sequences (`id`, `name`, `vMode`).
+   `imk_sequence_new(project_id, payload={"mode":"trailer"}, expected_revision)`.
+5. **Place and trim** (all take `project_id, sequence_id, payload, expected_revision`):
+   - `imk_timeline_place_media(payload={"media_id":..., "append":true})` adds the
+     whole source at the end of the main track; `{"media_id":...,"time":12.5,
+     "track":"V1"}` places at a time.
+   - `imk_timeline_clip_patch(payload={"clip_id":..., "patch":{"in":40,"out":58}})`
+     sets source in/out seconds (also `start`, `speed`, `volume`, `fadeIn`,
+     `fadeOut`, `scale`, `x`, `y`, `effect`, `trans`, `transDur`, `muted`).
+   - `imk_timeline_split(payload={"time":t})`, `imk_timeline_delete(payload=
+     {"clip_ids":[...],"ripple":true})`, `imk_timeline_move(payload={"clip_ids":[...],
+     "delta":-2})`, `imk_timeline_trim_left/right(payload={"clip_id":...,"delta":1.5})`.
+   - `imk_timeline_effect / _transition / _filter(payload={"clip_id":...,"preset_id":...})`;
+     presets via `imk_edit_presets`.
+   - `imk_timeline_place_text(payload={"preset_id":"title","time":0})` (text is
+     allowed for MP4/WebM shares; Epic's Discover trailer forbids text overlays).
+   - Export range: `imk_timeline_range_in(payload={"time":a})`,
+     `imk_timeline_range_out(payload={"time":b})`, `imk_timeline_range_clear`.
+     Trailer length check is 15–30 s of the in→out range (or the whole timeline).
+   - Mode/aspect: `imk_timeline_mode(payload={"value":"trailer"|"gameplay"})`,
+     `imk_timeline_aspect(payload={"value":"16:9"})` (9:16, 1:1, 4:5 for social).
+6. **Scene analysis** (optional, bounded): `imk_shots_start(project_id, media_id,
+   threshold=0.3, start=in_seconds, end=out_seconds)` on the used window of a long
+   capture; poll `imk_shots_get(job_id)` until `completed`; `result.cuts[]` gives
+   `seconds`/`score`. Save derived scene rows with `imk_media_put(fields={"asset_ref":
+   media.asset_ref, "name":..., "scenes":[{"id":0,"start":a,"end":b,"tag":"Scene",
+   "score":50,"flag":null}, ...]})`. Only rows with a `flag` block a ProRes master.
+7. **Attest** (ProRes master only): trailer rules 0..4, gameplay rules 0..3:
+   `imk_timeline_attest(payload={"index":i,"value":true})` for every index, only
+   after the user confirmed them. `imk_render_config(project_id, sequence_id, kind)`
+   returns `readiness.checks` (`length_15_30`, `project_16_9`, `sources_16_9`,
+   `no_ga_flagged_moments`, `manual_rules`).
+8. **Export**: `imk_export_sequence(project_id, sequence_id, kind, expected_revision,
+   wait_seconds=600)` creates the frozen job, starts the background ffmpeg render on
+   the original file and waits. `status=="succeeded"` → `files[0].manifest.
+   local_output_path` is the finished file on this PC (also `imk_asset_get(asset_id,
+   index)` streams the verified bytes in 8 MiB chunks). Progress while waiting:
+   `imk_render_get(job_id)` → `progress` 0..100, `phase`; cancel with
+   `imk_render_cancel`. Mixed source frame rates refuse native-FPS kinds (mp4,
+   prores); use one source rate per sequence.
+   Text clips need `render_context` captured by the panel; export text-free
+   sequences from tools, or ask the user to press Export in the panel.
+9. **Report** the output path, duration, codec and the checks that are still
+   manual. Never say a trailer passed GA review; the user confirms the rules.
+
+## Artwork (Discover thumbnails, logo, lobby)
+
+`imk_artwork_source(project_id, asset_id, name, expected_revision)` after
+uploading a key art image with `imk_asset_begin/putchunk/commit`; then
+`imk_artwork_box`, `imk_artwork_layout`, `imk_artwork_adjust`, `imk_artwork_render`
+(the panel renders the canvases), `imk_artwork_exports(project_id, variant)` lists the
+six verified files (landscape/portrait art-only and art+logo, logo 1440×608 PNG,
+lobby 2048×1024). `imk_artwork_materialize` turns an artwork into linked media for
+a video. A/B: `imk_variant_switch`, `imk_variant_remove_b`. Gateway image generation:
+`imk_gateway_capabilities`, `imk_gateway_generate(..., confirm_spend=True)` only with
+the user's explicit spend approval. `imk_submission_readiness(project_id)` reports what
+Epic requires versus what is verified. `imk_rules_get` returns the rule text.
+
+## Projects, assets, housekeeping
+
+`imk_project_list / get / rename / duplicate / delete(project_id, expected_revision)
+/ restore`. `imk_media_list / remove`. `imk_asset_list(project_id)`, `imk_asset_remove`
+(unreferenced only). Tests and experiments must delete the projects they create.
+`imk_render_runtime_status` reports the managed ffmpeg (ProRes, H.264 encoders);
+`imk_render_runtime_install(confirm=True)` only on request. `imk_selftest` runs
+isolated checks. Workflow nodes: wire a JSON object into `arguments` (or typed pins);
+a zero-argument action needs `{"__invoke__": true}`; empty inputs do nothing.
+
+## Contract notes
+
+Data lives in plugin data (Local or one team). Project docs reference assets;
+bytes travel as 8 MiB verified chunks or stay linked in place. Linked media rows
+carry `source_stat` as decimal strings; never coerce them to numbers. Core records
+every mutation with an inverse changeset and emits `imk_project_changed` /
+`imk_job_changed`. `imk_timeline_*` actions also accept `context`
+(`{"tNow","selection","snap","ripple","pps"}`) mirroring panel state.
+
+## Registered actions (117)
+
+`imk_action_catalog` is authoritative. Names: imk_action_catalog, imk_artwork_adjust,
+imk_artwork_box, imk_artwork_clear, imk_artwork_complete, imk_artwork_execute,
+imk_artwork_exports, imk_artwork_get, imk_artwork_job_get, imk_artwork_job_restore,
+imk_artwork_layout, imk_artwork_materialize, imk_artwork_overlay, imk_artwork_override,
+imk_artwork_render, imk_artwork_runtime, imk_artwork_source, imk_artwork_specs,
+imk_artwork_variant, imk_asset_begin, imk_asset_commit, imk_asset_get, imk_asset_list,
+imk_asset_putchunk, imk_asset_remove, imk_asset_undo, imk_edit_presets,
+imk_export_sequence, imk_gateway_capabilities, imk_gateway_generate,
+imk_gateway_operation, imk_golden_get, imk_golden_request, imk_media_get,
+imk_media_ingest_get, imk_media_ingest_retry, imk_media_link, imk_media_list,
+imk_media_probe, imk_media_put, imk_media_remove, imk_policy_attest,
+imk_project_create, imk_project_delete, imk_project_duplicate, imk_project_get,
+imk_project_list, imk_project_rename, imk_project_restore, imk_project_save,
+imk_qa_get, imk_qa_request, imk_render_background_start, imk_render_cancel,
+imk_render_claim, imk_render_complete, imk_render_config, imk_render_create,
+imk_render_fail, imk_render_get, imk_render_list, imk_render_native_execute,
+imk_render_progress, imk_render_recover, imk_render_restore,
+imk_render_runtime_install, imk_render_runtime_status, imk_render_source_decode,
+imk_render_source_get, imk_render_source_url, imk_rules_get, imk_selftest,
+imk_sequence_apply, imk_sequence_delete, imk_sequence_new, imk_sequence_rename,
+imk_sequence_switch, imk_sequence_tag, imk_shots_cancel, imk_shots_get,
+imk_shots_start, imk_submission_readiness, imk_timeline_apply, imk_timeline_aspect,
+imk_timeline_attest, imk_timeline_clip_patch, imk_timeline_close_gap,
+imk_timeline_delete, imk_timeline_duplicate, imk_timeline_effect,
+imk_timeline_filter, imk_timeline_get, imk_timeline_history_clear,
+imk_timeline_marker_add, imk_timeline_marker_remove, imk_timeline_mode,
+imk_timeline_move, imk_timeline_navigation, imk_timeline_place_media,
+imk_timeline_place_text, imk_timeline_preview, imk_timeline_range_clear,
+imk_timeline_range_in, imk_timeline_range_out, imk_timeline_redo,
+imk_timeline_remove_media, imk_timeline_selection, imk_timeline_split,
+imk_timeline_target, imk_timeline_track_toggle, imk_timeline_transition,
+imk_timeline_trim_left, imk_timeline_trim_right, imk_timeline_undo,
+imk_variant_get, imk_variant_remove_b, imk_variant_switch.

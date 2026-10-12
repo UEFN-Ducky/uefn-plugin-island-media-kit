@@ -1,0 +1,295 @@
+"""Compile frozen timelines to managed FFmpeg; never consume preview proxies.
+
+Unsupported Canvas operations are rejected before execution rather than omitted.
+"""
+from __future__ import annotations
+import math
+from fractions import Fraction
+from .spec import CLIP_DEFAULTS
+from .effects import SUPPORTED_EFFECTS, effect_filters, brightness_filter, effect_graph
+from .composition import SUPPORTED_BLENDS, composite
+from .theme import color_literal, theme_filters
+from .geometry import zoom_bound, zoom_filter
+from ..media.export_audio import compile_audio
+from ..edit.export_transitions import compile_transition, previous_hold, TRANSITIONS
+from ..edit.export_timing import clip_window
+
+STATIC_STILL_EFFECTS=frozenset(("none","bw","comic","blur","chroma","vapor","filmic","vignette"))
+
+class UnsupportedComposition(ValueError):
+    pass
+
+def num(value):
+    n = float(value)
+    if not math.isfinite(n):
+        raise ValueError("Nonfinite timeline value.")
+    return format(n, ".12g")
+
+def static_composite(graph,current,layer,output,c,index,w,h,fps,extent,origin):
+    """An unmodified transition samples integer pixels and preserves alpha."""
+    if c.get("trans","none")!="none" or c.get("fadeIn",0) or c.get("fadeOut",0):
+        return False
+    opacity=float(c.get("opacity",1))
+    alpha=min(1,max(0,opacity)) if opacity>.001 else 0
+    if alpha!=1:
+        adjusted=str(index)+"opacity"
+        graph.append("["+layer+"]lut=a='val*"+num(alpha)+"'["+adjusted+"]")
+        layer=adjusted
+    start=float(c["start"])-origin
+    span=(float(c["out"])-float(c["in"]))/float(c["speed"])
+    enable="gte(t,"+num(max(0,start))+")*lt(t,"+num(start+span)+")"
+    composite(graph,current,layer,output,index,dict(blend=c.get("blend","source-over"),x="0",y="0",enable=enable),w,h,fps,num(extent))
+    return True
+
+def compile_graph(request, paths, text_resources=None, defer_text_resources=False):
+    spec, seq = request["output"], request["sequence"]
+    w, h = int(spec["width"]), int(spec["height"])
+    fps = Fraction(spec["fps"])
+    duration = float(request["range"]["duration"])
+    count = math.ceil(Fraction(str(duration))*fps)
+    samples = round(Fraction(count*48000,1)/fps)
+    extent = float(Fraction(count,1)/fps)
+    origin = float(request["range"]["start"])
+    media = {m["id"]:m for m in request["media"]}
+    context=request.get("render_context")
+    colors=context["colors"] if context else None
+    lanes = seq.get("lanes") or []
+    clips = [{**CLIP_DEFAULTS, **c} for c in seq["clips"]]
+    text_resources=text_resources or {}
+    paths=dict(paths)
+    animations={}
+    raster_text_ids=set()
+    clips=[c for c in clips if c.get("kind")!="text" or clip_window(c,origin,extent) is not None]
+    for c in clips:
+        if c.get("kind")!="text":
+            continue
+        if not context:
+            raise UnsupportedComposition("Text needs frozen font and line metrics.")
+        resource=text_resources.get(c["id"])
+        if resource is None:
+            if not defer_text_resources:
+                raise UnsupportedComposition("Prepared exact text resource is missing.")
+            resource=dict(path="deferred-text-input",width=w,height=h,metrics_basis="output-base",zoom=1.)
+        if (resource.get("width")!=w or resource.get("height")!=h
+                or resource.get("metrics_basis")!="output-base" or resource.get("zoom")!=1.
+                or not resource.get("path")):
+            raise UnsupportedComposition("Text resource must be a full-output static RGBA layer.")
+        if not defer_text_resources and (len(str(resource.get("sha256","")))!=64
+                or any(ch not in "0123456789abcdef" for ch in str(resource.get("sha256","")))):
+            raise UnsupportedComposition("Text resource hash identity is missing.")
+        animation=resource.get("animation")
+        if animation:
+            animations["text:"+c["id"]]=animation
+        elif c.get("effect") in ("slow","crash") and not defer_text_resources:
+            raise UnsupportedComposition("Animated text needs a prepared frame sequence.")
+        raster_text_ids.add(c["id"])
+        mid="text:"+c["id"]
+        media[mid]=dict(id=mid,kind="image",w=w,h=h)
+        paths[mid]=resource["path"]
+        c.update(mediaId=mid,kind="image",scale=1,x=0,y=0,rot=0,flip=False,fit="contain")
+    visual_seq={**seq,"clips":clips}
+    argv, graph, source_inputs = [], [], {}
+    for mid, m in media.items():
+        if mid not in paths or m.get("demo") or m.get("kind") not in ("video","audio","image"):
+            raise UnsupportedComposition("Every source needs a verified original file.")
+        source_inputs[mid] = len(source_inputs)
+        if mid in animations:
+            argv += ["-framerate",str(animations[mid]["fps"]),"-start_number","0"]
+            paths[mid]=animations[mid]["pattern"]
+        elif m["kind"] == "image":
+            argv += ["-framerate",str(fps)]
+        argv += ["-protocol_whitelist","file,pipe","-i",str(paths[mid])]
+    graph.append("color=c="+(color_literal(colors["bg"]) if colors else "black")+":s="+str(w)+"x"+str(h)+":r="+str(fps)+":d="+num(extent)+",format=rgba[base]")
+    ordered = []
+    for lane in reversed(lanes):
+        if not lane.get("hide"):
+            ordered += sorted([c for c in clips if c["track"]==lane["id"]],key=lambda c:c["start"])
+    # Fan out repeated inputs explicitly; a stream label must never be consumed twice.
+    video_uses = {}
+    held_clips = {}
+    for c in clips:
+        mid=c.get("mediaId")
+        m=media.get(mid)
+        if c.get("kind")=="text":
+            raise UnsupportedComposition("Native text font/theme parity is not yet available.")
+        if not m:
+            raise UnsupportedComposition("Frozen clip source is missing.")
+        lane=next((l for l in lanes if l["id"]==c["track"]),None)
+        if lane is None:
+            raise UnsupportedComposition("Frozen clip lane is missing.")
+        length=(float(c["out"])-float(c["in"]))/float(c["speed"])
+        a=max(origin,float(c["start"]))
+        b=min(origin+extent,float(c["start"])+length)
+        if b<=a:
+            continue
+        if not lane.get("hide") and m["kind"] in ("video","image"):
+            if c.get("blend","source-over") not in SUPPORTED_BLENDS:
+                raise UnsupportedComposition("Unknown original blend mode: "+str(c.get("blend"))+".")
+            if c.get("trans","none") not in TRANSITIONS:
+                raise UnsupportedComposition("Unknown original transition.")
+            if c.get("trans") in ("dipBlack","dipWhite") and not colors:
+                raise UnsupportedComposition("Capture render context before dip export.")
+            if c.get("effect","none") not in SUPPORTED_EFFECTS:
+                raise UnsupportedComposition("Unsupported original effect: "+str(c.get("effect"))+". Available: "+", ".join(SUPPORTED_EFFECTS)+".")
+            if (c.get("temp",0) or c.get("effect") in ("flash", "vhs", "vapor", "filmic", "vignette")) and not colors:
+                raise UnsupportedComposition("Capture version 1 render context before Appearance-dependent export.")
+            video_uses.setdefault(mid,[]).append(c["id"])
+    for c in ordered:
+        if c["id"] not in {cid for ids in video_uses.values() for cid in ids}:
+            continue
+        held = previous_hold(visual_seq, c, 0)
+        if held and float(c.get("transDur", .5)) > 0:
+            prev = {**CLIP_DEFAULTS, **held["clip"]}
+            mid = prev.get("mediaId")
+            if mid not in media or media[mid]["kind"] not in ("video", "image"):
+                raise UnsupportedComposition("Held predecessor needs a verified visual original.")
+            key = "held_" + c["id"]
+            held_clips[c["id"]] = (prev, key)
+            video_uses.setdefault(mid, []).append(key)
+    video_labels = {}
+    for uses, labels, stream, split in ((video_uses,video_labels,"v","split"),):
+        for mid, ids in uses.items():
+            outs=["s"+stream+str(source_inputs[mid])+"_"+str(i) for i in range(len(ids))]
+            graph.append("["+str(source_inputs[mid])+":"+stream+":0]"+split+"="+str(len(ids))+"".join("["+s+"]" for s in outs))
+            labels.update(zip(ids,outs))
+    def make_layer(c, source_label, prefix, held=False):
+        mid=c["mediaId"]
+        m=media[mid]
+        speed=float(c["speed"])
+        window=clip_window(c,float(c["start"]), (float(c["out"])-float(c["in"]))/speed) if held else clip_window(c,origin,extent)
+        length=window["length"]; a=window["a"]; b=window["b"]; local=window["local"]
+        start=window["source_start"]; end=window["source_end"]
+        if held:
+            local=max(0,length-.001)
+            start=max(float(c["in"]),float(c["out"])-1)
+            end=max(start+.000001,float(c["out"])-.04+.000001)
+            a=origin
+        sw,sh=int(m["w"]),int(m["h"])
+        factor=max(w/sw,h/sh) if c["fit"]=="cover" else min(w/sw,h/sh)
+        baked_text=c["id"] in raster_text_ids
+        bound=1 if baked_text else zoom_bound(c["effect"],length)
+        tw=max(1,round(sw*factor*float(c["scale"])*bound))
+        th=max(1,round(sh*factor*float(c["scale"])*bound))
+        # RGB stages preserve CSS brightness -> contrast -> saturation order.
+        bright=num(c["exp"]); contrast=num(c["con"]); sat=float(c["sat"])
+        rr=.213*(1-sat)+sat; rg=.715*(1-sat); rb=.072*(1-sat)
+        gr=.213*(1-sat); gg=.715*(1-sat)+sat; gb=.072*(1-sat)
+        br=.213*(1-sat); bg=.715*(1-sat); bb=.072*(1-sat)+sat
+        # Retain the frame preceding a fractional trim clock. FPS timestamps
+        # round upward so output clocks hold the last source PTS at/before them.
+        # STARTPTS after trim would silently move that clock to the next frame.
+        filters=["setpts=PTS-STARTPTS,trim=end="+num(end),
+            "settb=AVTB,setpts=(PTS-"+num(start)+"/TB)/"+num(speed),
+            "fps="+str(fps)+":round=up:start_time=0",
+            "scale="+str(tw)+":"+str(th)+":flags=bilinear","format=rgba",
+            brightness_filter(c["exp"],c["effect"],local,num),
+            "lutrgb=r='clip((val-127.5)*"+contrast+"+127.5,0,255)':g='clip((val-127.5)*"+contrast+"+127.5,0,255)':b='clip((val-127.5)*"+contrast+"+127.5,0,255)'",
+            "colorchannelmixer=rr="+num(rr)+":rg="+num(rg)+":rb="+num(rb)+":gr="+num(gr)+":gg="+num(gg)+":gb="+num(gb)+":br="+num(br)+":bg="+num(bg)+":bb="+num(bb)]
+        if baked_text:
+            filters[:2]=["trim=start=0:duration="+num(b-a),"setpts=PTS-STARTPTS"]
+        if held:
+            if baked_text:
+                text_duration=float(animations.get(mid,{}).get("duration",length))
+                start=max(0,text_duration-1/float(fps))
+                end=text_duration+.000001
+            # Seek the decoded frame at/before the browser hold clock, including low-fps originals.
+            filters[:3]=["trim=start="+num(start)+":end="+num(end),
+                "reverse", "trim=end_frame=1", "setpts=PTS-STARTPTS",
+                "tpad=stop_mode=clone:stop_duration="+num(extent), "fps="+str(fps)]
+        cached_still=(m["kind"]=="image" and mid not in animations and not held
+            and c["effect"] in STATIC_STILL_EFFECTS
+            and (Fraction(str(a-origin))*fps).denominator==1
+            and (Fraction(str(b-origin))*fps).denominator==1)
+        if cached_still:
+            # Time-invariant composition is rendered once, then repeated after
+            # geometry, Appearance grading and static post-effects.
+            filters[:3]=["trim=end_frame=1","setpts=PTS-STARTPTS"]
+        elif m["kind"]=="image" and mid not in animations:
+            filters[:0]=["loop=loop=-1:size=1:start=0","setpts=N/("+str(fps)+"*TB)"]
+        filters.extend(effect_filters(c["effect"],local,num))
+        zoom=None if baked_text else zoom_filter(c["effect"],local,bound,num)
+        if zoom:
+            filters.append(zoom)
+        if c["flip"]:
+            filters.append("hflip")
+        affine=bool(c["rot"])
+        if affine:
+            angle=float(c["rot"])*math.pi/180
+            cosine=num(math.cos(angle)); sine=num(math.sin(angle))
+            dx="(X+0.5-"+num(w/2+float(c["x"])*w/100)+")"
+            dy="(Y+0.5-"+num(h/2+float(c["y"])*h/100)+")"
+            sx="("+cosine+"*"+dx+"+"+sine+"*"+dy+"+"+num(tw/2-.5)+")"
+            sy="(-"+sine+"*"+dx+"+"+cosine+"*"+dy+"+"+num(th/2-.5)+")"
+            inside="gte("+sx+",-0.5)*lt("+sx+","+num(tw-.5)+")*gte("+sy+",-0.5)*lt("+sy+","+num(th-.5)+")"
+            filters.extend(["pad="+str(max(w,tw))+":"+str(max(h,th))+":0:0:color=black@0",
+                "geq=r='r("+sx+","+sy+")':g='g("+sx+","+sy+")':b='b("+sx+","+sy+")':a='alpha("+sx+","+sy+")*"+inside+"':interpolation=bilinear",
+                "crop="+str(w)+":"+str(h)+":0:0"])
+
+
+        if held:
+            filters.append("trim=end_frame=1")
+        layer_start=(float(Fraction(math.ceil(Fraction(str(a-origin))*fps),1)/fps)
+            if cached_still else a-origin)
+        filters.append("setpts=PTS+"+num(layer_start)+"/TB")
+        layer="layer"+prefix; output="mix"+prefix
+        graph.append("["+source_label+"]"+",".join(filters)+"["+layer+"]")
+        blank="canvas"+prefix; full="full"+prefix; graded="graded"+prefix
+        # Match the original global canvas frame lattice for fractional starts.
+        first_canvas_frame=math.ceil(Fraction(str(a-origin))*fps)
+        last_canvas_frame=math.ceil(Fraction(str(b-origin))*fps)
+        canvas_duration=extent if held else float(Fraction(max(1,last_canvas_frame-first_canvas_frame),1)/fps)
+        if cached_still:
+            canvas_duration=float(1/fps)
+        canvas_clock="" if held else ",setpts=PTS+"+str(first_canvas_frame)
+        graph.append("color=c=black@0:s="+str(w)+"x"+str(h)+":r="+str(fps)+":d="+num(canvas_duration)+",format=rgba"+canvas_clock+"["+blank+"]")
+        if affine:
+            c={**c,"x":0,"y":0}
+        graph.append("["+blank+"]["+layer+"]overlay=x='(W-w)/2+"+num(float(c["x"])*w/100)+"':y='(H-h)/2+"+num(float(c["y"])*h/100)+"':eof_action=pass:repeatlast=0:format=auto["+full+"]")
+        if not held:
+            # Preserve global PTS for theme/effect expressions while skipping
+            # transparent frames outside the compositor-enabled clip interval.
+            active=prefix+"active"
+            graph.append("["+full+"]trim=start="+num(a-origin)+":end="+num(b-origin)+"["+active+"]")
+            full=active
+        post=theme_filters(c,(local if held else origin-float(c["start"])),colors,num) if colors else []
+        if not post:
+            post=["null"]
+        graph.append("["+full+"]"+",".join(post)+"["+graded+"]")
+        effected="effected"+prefix
+        effect_graph(graph,graded,effected,"fx"+prefix,c["effect"],(local if held else origin-float(c["start"])),num)
+        graded=effected
+        if cached_still:
+            repeated=prefix+"cached"
+            graph.append("["+graded+"]loop=loop=-1:size=1:start=0,setpts=N/("+str(fps)+"*TB)+"+str(first_canvas_frame)+"/("+str(fps)+"*TB),trim=end_frame="+str(max(1,last_canvas_frame-first_canvas_frame))+"["+repeated+"]")
+            graded=repeated
+        if held:
+            frozen=prefix+"frozen"
+            graph.append("["+graded+"]trim=end_frame=1,tpad=stop_mode=clone:stop_duration="+num(extent)+",setpts=PTS-STARTPTS,colorchannelmixer=aa="+num(c["opacity"])+"["+frozen+"]")
+            return frozen
+        return graded
+    current="base"
+    for index,c in enumerate(ordered):
+        if c["id"] not in video_labels:
+            continue
+        layer=make_layer(c,video_labels[c["id"]],str(index))
+        predecessor=None
+        if c["id"] in held_clips:
+            prev,key=held_clips[c["id"]]
+            predecessor=make_layer(prev,video_labels[key],"held"+str(index),held=True)
+        if c.get("trans") in ("dipBlack","dipWhite"):
+            c={**c,"_transition_rgba":colors["bg" if c["trans"]=="dipBlack" else "fg-inverse"]}
+        output="mix"+str(index)
+        if not static_composite(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin):
+            compile_transition(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin,previous_layer=predecessor)
+        current=output
+    audio_plan=compile_audio(request,source_inputs,samples,extent)
+    graph.extend(audio_plan["graph"])
+    pixel_format={"webm":"yuv444p","mp4":"yuv420p"}.get(spec["container"],"yuv422p10le")
+    graph.append("["+current+"]trim=end_frame="+str(count)+",setpts=PTS-STARTPTS,scale=out_color_matrix=bt709:out_range=tv,format="+pixel_format+"[vout]")
+    # Planar RGB+alpha avoids packed/planar conversions between overlays,
+    # expression filters and RGB blends; channel values remain unchanged.
+    compiled=";".join(graph).replace("format=rgba","format=gbrap")
+    return dict(input_arguments=argv,filter_complex=compiled,frame_count=count,
+        audio_observations=audio_plan["clip_observations"],sample_count=samples,duration=extent,renderer="managed-ffmpeg-original-timeline",
+        supported=dict(transforms=True,adjustments=True,clip_fades=True,audio_mix=True,
+            reverse_visible_lanes=True,hidden_lane_audio=True,text=True,text_candidate=True,animated_text_zoom=True,effects=list(SUPPORTED_EFFECTS),transitions=list(TRANSITIONS),blends=list(SUPPORTED_BLENDS)))

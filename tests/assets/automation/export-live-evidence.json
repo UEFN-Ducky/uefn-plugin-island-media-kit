@@ -1,0 +1,29 @@
+{
+  "project_id": "2a0739f31b2245c1",
+  "sequence_id": "37c388ac6771",
+  "scope": "local",
+  "checks": [
+    {
+      "job_id": "52dcc168bbcf469c825678c007e1a895",
+      "source_revision": 1,
+      "composition": "two clips, speed2 and transition",
+      "status": "failed",
+      "error": {
+        "code": "render_failed",
+        "message": "The renderer failed; no verified artifact was produced."
+      }
+    },
+    {
+      "job_id": "e2e9af9a5aab4cc58d383dd5b16a0455",
+      "source_revision": 2,
+      "composition": "one clip speed2, no text or transition",
+      "status": "failed",
+      "error": {
+        "code": "render_failed",
+        "message": "The renderer failed; no verified artifact was produced."
+      }
+    }
+  ],
+  "artifact_produced": false,
+  "plugin_test_invoked": false
+}

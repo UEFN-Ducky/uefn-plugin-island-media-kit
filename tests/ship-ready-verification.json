@@ -1,0 +1,964 @@
+{
+  "relocated_files": [
+    {
+      "p": "assets/automation/artwork-materialize-contributions.json",
+      "to": "tests/assets/automation/artwork-materialize-contributions.json"
+    },
+    {
+      "p": "assets/automation/export-contributions.json",
+      "to": "tests/assets/automation/export-contributions.json"
+    },
+    {
+      "p": "assets/automation/export-live-evidence.json",
+      "to": "tests/assets/automation/export-live-evidence.json"
+    },
+    {
+      "p": "assets/automation/export-sequence-contributions.json",
+      "to": "tests/assets/automation/export-sequence-contributions.json"
+    },
+    {
+      "p": "assets/automation/export-workflow-verified-evidence.json",
+      "to": "tests/assets/automation/export-workflow-verified-evidence.json"
+    },
+    {
+      "p": "assets/automation/golden-contributions.json",
+      "to": "tests/assets/automation/golden-contributions.json"
+    },
+    {
+      "p": "assets/automation/live-acceptance.json",
+      "to": "tests/assets/automation/live-acceptance.json"
+    },
+    {
+      "p": "assets/automation/source-coverage.json",
+      "to": "tests/assets/automation/source-coverage.json"
+    },
+    {
+      "p": "assets/automation/variant-contributions.json",
+      "to": "tests/assets/automation/variant-contributions.json"
+    },
+    {
+      "p": "assets/qa/live-acceptance-v1.json",
+      "to": "tests/assets/qa/live-acceptance-v1.json"
+    },
+    {
+      "p": "assets/qa/parity-matrix-v1.json",
+      "to": "tests/assets/qa/parity-matrix-v1.json"
+    },
+    {
+      "p": "assets/qa/verification-window-v1.json",
+      "to": "tests/assets/qa/verification-window-v1.json"
+    },
+    {
+      "p": "assets/spec/action-names-v1.json",
+      "to": "tests/assets/spec/action-names-v1.json"
+    },
+    {
+      "p": "assets/spec/contracts-v1.json",
+      "to": "tests/assets/spec/contracts-v1.json"
+    },
+    {
+      "p": "backend/automation/test_claim.py",
+      "to": "tests/automation/test_claim.py"
+    },
+    {
+      "p": "backend/automation/test_export.py",
+      "to": "tests/automation/test_export.py"
+    },
+    {
+      "p": "backend/automation/test_qa_admission.py",
+      "to": "tests/automation/test_qa_admission.py"
+    },
+    {
+      "p": "backend/contracts/test_identity_transport.py",
+      "to": "tests/contracts/test_identity_transport.py"
+    },
+    {
+      "p": "backend/edit/check_timing_parity.py",
+      "to": "tests/edit/check_timing_parity.py"
+    },
+    {
+      "p": "backend/edit/export_fixtures.py",
+      "to": "tests/edit/export_fixtures.py"
+    },
+    {
+      "p": "backend/edit/test_export_canvas.py",
+      "to": "tests/edit/test_export_canvas.py"
+    },
+    {
+      "p": "backend/edit/test_export_text.py",
+      "to": "tests/edit/test_export_text.py"
+    },
+    {
+      "p": "backend/edit/test_export_timing.py",
+      "to": "tests/edit/test_export_timing.py"
+    },
+    {
+      "p": "backend/edit/test_export_transitions.py",
+      "to": "tests/edit/test_export_transitions.py"
+    },
+    {
+      "p": "backend/gateway/test_exports.py",
+      "to": "tests/gateway/test_exports.py"
+    },
+    {
+      "p": "backend/media/check_still_thumbnail.py",
+      "to": "tests/media/check_still_thumbnail.py"
+    },
+    {
+      "p": "backend/media/create_audio_fixture.py",
+      "to": "tests/media/create_audio_fixture.py"
+    },
+    {
+      "p": "backend/media/large_media_heartbeat.js",
+      "to": "tests/media/large_media_heartbeat.js"
+    },
+    {
+      "p": "backend/media/large_media_measurement.json",
+      "to": "tests/media/large_media_measurement.json"
+    },
+    {
+      "p": "backend/media/prepare_large_fixture.py",
+      "to": "tests/media/prepare_large_fixture.py"
+    },
+    {
+      "p": "backend/media/test_artwork_materialize.py",
+      "to": "tests/media/test_artwork_materialize.py"
+    },
+    {
+      "p": "backend/media/test_export_audio.py",
+      "to": "tests/media/test_export_audio.py"
+    },
+    {
+      "p": "backend/media/test_export_variants.py",
+      "to": "tests/media/test_export_variants.py"
+    },
+    {
+      "p": "backend/media/test_linked_identity.py",
+      "to": "tests/media/test_linked_identity.py"
+    },
+    {
+      "p": "backend/render/benchmark_full.py",
+      "to": "tests/render/benchmark_full.py"
+    },
+    {
+      "p": "backend/render/benchmark_vp9.py",
+      "to": "tests/render/benchmark_vp9.py"
+    },
+    {
+      "p": "backend/render/check_blur_parity.py",
+      "to": "tests/render/check_blur_parity.py"
+    },
+    {
+      "p": "backend/render/check_color_pipeline.py",
+      "to": "tests/render/check_color_pipeline.py"
+    },
+    {
+      "p": "backend/render/check_effects_evidence.py",
+      "to": "tests/render/check_effects_evidence.py"
+    },
+    {
+      "p": "backend/render/check_encoder_progress.py",
+      "to": "tests/render/check_encoder_progress.py"
+    },
+    {
+      "p": "backend/render/check_fresh_export.py",
+      "to": "tests/render/check_fresh_export.py"
+    },
+    {
+      "p": "backend/render/check_full_evidence.py",
+      "to": "tests/render/check_full_evidence.py"
+    },
+    {
+      "p": "backend/render/check_geometry_parity.py",
+      "to": "tests/render/check_geometry_parity.py"
+    },
+    {
+      "p": "backend/render/check_long_export_cache.py",
+      "to": "tests/render/check_long_export_cache.py"
+    },
+    {
+      "p": "backend/render/check_partial_export.py",
+      "to": "tests/render/check_partial_export.py"
+    },
+    {
+      "p": "backend/render/check_playback.py",
+      "to": "tests/render/check_playback.py"
+    },
+    {
+      "p": "backend/render/check_webm_playback.py",
+      "to": "tests/render/check_webm_playback.py"
+    },
+    {
+      "p": "backend/render/diagnose_blur.py",
+      "to": "tests/render/diagnose_blur.py"
+    },
+    {
+      "p": "backend/render/diagnose_color.py",
+      "to": "tests/render/diagnose_color.py"
+    },
+    {
+      "p": "backend/render/diagnose_text_parity.py",
+      "to": "tests/render/diagnose_text_parity.py"
+    },
+    {
+      "p": "backend/render/evidence/audio-parity-corrected.json",
+      "to": "tests/evidence/render/audio-parity-corrected.json"
+    },
+    {
+      "p": "backend/render/evidence/blur-parity-fixed.json",
+      "to": "tests/evidence/render/blur-parity-fixed.json"
+    },
+    {
+      "p": "backend/render/evidence/effects_golden_1.json",
+      "to": "tests/evidence/render/effects_golden_1.json"
+    },
+    {
+      "p": "backend/render/evidence/effects_golden_2.json",
+      "to": "tests/evidence/render/effects_golden_2.json"
+    },
+    {
+      "p": "backend/render/evidence/effects_golden_3.json",
+      "to": "tests/evidence/render/effects_golden_3.json"
+    },
+    {
+      "p": "backend/render/evidence/full-export-performance.json",
+      "to": "tests/evidence/render/full-export-performance.json"
+    },
+    {
+      "p": "backend/render/evidence/geometry-parity-fixed.json",
+      "to": "tests/evidence/render/geometry-parity-fixed.json"
+    },
+    {
+      "p": "backend/render/evidence/long-graph-acceptance.json",
+      "to": "tests/evidence/render/long-graph-acceptance.json"
+    },
+    {
+      "p": "backend/render/evidence/long-graph-request.json",
+      "to": "tests/evidence/render/long-graph-request.json"
+    },
+    {
+      "p": "backend/render/evidence/parity-diagnostics-inputs.json",
+      "to": "tests/evidence/render/parity-diagnostics-inputs.json"
+    },
+    {
+      "p": "backend/render/evidence/queue-release-live.json",
+      "to": "tests/evidence/render/queue-release-live.json"
+    },
+    {
+      "p": "backend/render/evidence/stalled-segment-recovery.json",
+      "to": "tests/evidence/render/stalled-segment-recovery.json"
+    },
+    {
+      "p": "backend/render/evidence/text-parity-corrected.json",
+      "to": "tests/evidence/render/text-parity-corrected.json"
+    },
+    {
+      "p": "backend/render/evidence/text-parity-golden.json",
+      "to": "tests/evidence/render/text-parity-golden.json"
+    },
+    {
+      "p": "backend/render/evidence/text-parity-request.json",
+      "to": "tests/evidence/render/text-parity-request.json"
+    },
+    {
+      "p": "backend/render/evidence/vp9-slice-result.json",
+      "to": "tests/evidence/render/vp9-slice-result.json"
+    },
+    {
+      "p": "backend/render/profile_graph.py",
+      "to": "tests/render/profile_graph.py"
+    },
+    {
+      "p": "backend/render/test_active_layers.py",
+      "to": "tests/render/test_active_layers.py"
+    },
+    {
+      "p": "backend/render/test_animated_text_consumer.py",
+      "to": "tests/render/test_animated_text_consumer.py"
+    },
+    {
+      "p": "backend/render/test_background_queue.py",
+      "to": "tests/render/test_background_queue.py"
+    },
+    {
+      "p": "backend/render/test_effects_blends.py",
+      "to": "tests/render/test_effects_blends.py"
+    },
+    {
+      "p": "backend/render/test_encoder_diagnostics.py",
+      "to": "tests/render/test_encoder_diagnostics.py"
+    },
+    {
+      "p": "backend/render/test_geometry.py",
+      "to": "tests/render/test_geometry.py"
+    },
+    {
+      "p": "backend/render/test_graph_file.py",
+      "to": "tests/render/test_graph_file.py"
+    },
+    {
+      "p": "backend/render/test_original_sharing.py",
+      "to": "tests/render/test_original_sharing.py"
+    },
+    {
+      "p": "backend/render/test_sampling.py",
+      "to": "tests/render/test_sampling.py"
+    },
+    {
+      "p": "backend/render/test_still_cache.py",
+      "to": "tests/render/test_still_cache.py"
+    },
+    {
+      "p": "backend/render/test_vp9.py",
+      "to": "tests/render/test_vp9.py"
+    },
+    {
+      "p": "ui/check-harness.test.cjs",
+      "to": "tests/ui/check-harness.test.cjs"
+    },
+    {
+      "p": "ui/export-button.test.cjs",
+      "to": "tests/ui/export-button.test.cjs"
+    },
+    {
+      "p": "ui/linked-import.test.cjs",
+      "to": "tests/ui/linked-import.test.cjs"
+    },
+    {
+      "p": "ui/parity-blend-color-dodge-0.json",
+      "to": "tests/evidence/ui/parity-blend-color-dodge-0.json"
+    },
+    {
+      "p": "ui/parity-blend-color-dodge-160000.json",
+      "to": "tests/evidence/ui/parity-blend-color-dodge-160000.json"
+    },
+    {
+      "p": "ui/parity-blend-color-dodge-80000.json",
+      "to": "tests/evidence/ui/parity-blend-color-dodge-80000.json"
+    },
+    {
+      "p": "ui/parity-blend-darken-0.json",
+      "to": "tests/evidence/ui/parity-blend-darken-0.json"
+    },
+    {
+      "p": "ui/parity-blend-darken-80000.json",
+      "to": "tests/evidence/ui/parity-blend-darken-80000.json"
+    },
+    {
+      "p": "ui/parity-blend-difference-0.json",
+      "to": "tests/evidence/ui/parity-blend-difference-0.json"
+    },
+    {
+      "p": "ui/parity-blend-difference-80000.json",
+      "to": "tests/evidence/ui/parity-blend-difference-80000.json"
+    },
+    {
+      "p": "ui/parity-blend-lighten-0.json",
+      "to": "tests/evidence/ui/parity-blend-lighten-0.json"
+    },
+    {
+      "p": "ui/parity-blend-lighten-80000.json",
+      "to": "tests/evidence/ui/parity-blend-lighten-80000.json"
+    },
+    {
+      "p": "ui/parity-blend-multiply-0.json",
+      "to": "tests/evidence/ui/parity-blend-multiply-0.json"
+    },
+    {
+      "p": "ui/parity-blend-multiply-160000.json",
+      "to": "tests/evidence/ui/parity-blend-multiply-160000.json"
+    },
+    {
+      "p": "ui/parity-blend-multiply-80000.json",
+      "to": "tests/evidence/ui/parity-blend-multiply-80000.json"
+    },
+    {
+      "p": "ui/parity-blend-overlay-0.json",
+      "to": "tests/evidence/ui/parity-blend-overlay-0.json"
+    },
+    {
+      "p": "ui/parity-blend-overlay-160000.json",
+      "to": "tests/evidence/ui/parity-blend-overlay-160000.json"
+    },
+    {
+      "p": "ui/parity-blend-overlay-80000.json",
+      "to": "tests/evidence/ui/parity-blend-overlay-80000.json"
+    },
+    {
+      "p": "ui/parity-blend-source-over-0.json",
+      "to": "tests/evidence/ui/parity-blend-source-over-0.json"
+    },
+    {
+      "p": "ui/parity-blend-source-over-80000.json",
+      "to": "tests/evidence/ui/parity-blend-source-over-80000.json"
+    },
+    {
+      "p": "ui/parity-check.py",
+      "to": "tests/ui/parity-check.py"
+    },
+    {
+      "p": "ui/parity-comic-1-0.json",
+      "to": "tests/evidence/ui/parity-comic-1-0.json"
+    },
+    {
+      "p": "ui/parity-comic-1-300000.json",
+      "to": "tests/evidence/ui/parity-comic-1-300000.json"
+    },
+    {
+      "p": "ui/parity-comic-2-0.json",
+      "to": "tests/evidence/ui/parity-comic-2-0.json"
+    },
+    {
+      "p": "ui/parity-comic-3-0.json",
+      "to": "tests/evidence/ui/parity-comic-3-0.json"
+    },
+    {
+      "p": "ui/parity-comic-3-300000.json",
+      "to": "tests/evidence/ui/parity-comic-3-300000.json"
+    },
+    {
+      "p": "ui/parity-effect-blur-0.json",
+      "to": "tests/evidence/ui/parity-effect-blur-0.json"
+    },
+    {
+      "p": "ui/parity-effect-blur-160000.json",
+      "to": "tests/evidence/ui/parity-effect-blur-160000.json"
+    },
+    {
+      "p": "ui/parity-effect-blur-240000.json",
+      "to": "tests/evidence/ui/parity-effect-blur-240000.json"
+    },
+    {
+      "p": "ui/parity-effect-blur-80000.json",
+      "to": "tests/evidence/ui/parity-effect-blur-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-bw-0.json",
+      "to": "tests/evidence/ui/parity-effect-bw-0.json"
+    },
+    {
+      "p": "ui/parity-effect-bw-80000.json",
+      "to": "tests/evidence/ui/parity-effect-bw-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-chroma-0.json",
+      "to": "tests/evidence/ui/parity-effect-chroma-0.json"
+    },
+    {
+      "p": "ui/parity-effect-chroma-160000.json",
+      "to": "tests/evidence/ui/parity-effect-chroma-160000.json"
+    },
+    {
+      "p": "ui/parity-effect-chroma-80000.json",
+      "to": "tests/evidence/ui/parity-effect-chroma-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-crash-0.json",
+      "to": "tests/evidence/ui/parity-effect-crash-0.json"
+    },
+    {
+      "p": "ui/parity-effect-crash-160000.json",
+      "to": "tests/evidence/ui/parity-effect-crash-160000.json"
+    },
+    {
+      "p": "ui/parity-effect-crash-80000.json",
+      "to": "tests/evidence/ui/parity-effect-crash-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-0.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-0.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-160000.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-160000.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-240000.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-240000.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-320000.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-320000.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-400000.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-400000.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-480000.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-480000.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-560000.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-560000.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-640000.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-640000.json"
+    },
+    {
+      "p": "ui/parity-effect-filmic-80000.json",
+      "to": "tests/evidence/ui/parity-effect-filmic-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-flash-0.json",
+      "to": "tests/evidence/ui/parity-effect-flash-0.json"
+    },
+    {
+      "p": "ui/parity-effect-flash-80000.json",
+      "to": "tests/evidence/ui/parity-effect-flash-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-glitch-0.json",
+      "to": "tests/evidence/ui/parity-effect-glitch-0.json"
+    },
+    {
+      "p": "ui/parity-effect-glitch-80000.json",
+      "to": "tests/evidence/ui/parity-effect-glitch-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-none-0.json",
+      "to": "tests/evidence/ui/parity-effect-none-0.json"
+    },
+    {
+      "p": "ui/parity-effect-none-80000.json",
+      "to": "tests/evidence/ui/parity-effect-none-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-pulse-0.json",
+      "to": "tests/evidence/ui/parity-effect-pulse-0.json"
+    },
+    {
+      "p": "ui/parity-effect-pulse-80000.json",
+      "to": "tests/evidence/ui/parity-effect-pulse-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-shift-0.json",
+      "to": "tests/evidence/ui/parity-effect-shift-0.json"
+    },
+    {
+      "p": "ui/parity-effect-shift-160000.json",
+      "to": "tests/evidence/ui/parity-effect-shift-160000.json"
+    },
+    {
+      "p": "ui/parity-effect-shift-80000.json",
+      "to": "tests/evidence/ui/parity-effect-shift-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-slow-0.json",
+      "to": "tests/evidence/ui/parity-effect-slow-0.json"
+    },
+    {
+      "p": "ui/parity-effect-slow-160000.json",
+      "to": "tests/evidence/ui/parity-effect-slow-160000.json"
+    },
+    {
+      "p": "ui/parity-effect-slow-80000.json",
+      "to": "tests/evidence/ui/parity-effect-slow-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-vapor-0.json",
+      "to": "tests/evidence/ui/parity-effect-vapor-0.json"
+    },
+    {
+      "p": "ui/parity-effect-vapor-80000.json",
+      "to": "tests/evidence/ui/parity-effect-vapor-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-vhs-0.json",
+      "to": "tests/evidence/ui/parity-effect-vhs-0.json"
+    },
+    {
+      "p": "ui/parity-effect-vhs-160000.json",
+      "to": "tests/evidence/ui/parity-effect-vhs-160000.json"
+    },
+    {
+      "p": "ui/parity-effect-vhs-80000.json",
+      "to": "tests/evidence/ui/parity-effect-vhs-80000.json"
+    },
+    {
+      "p": "ui/parity-effect-vignette-0.json",
+      "to": "tests/evidence/ui/parity-effect-vignette-0.json"
+    },
+    {
+      "p": "ui/parity-effect-vignette-160000.json",
+      "to": "tests/evidence/ui/parity-effect-vignette-160000.json"
+    },
+    {
+      "p": "ui/parity-effect-vignette-240000.json",
+      "to": "tests/evidence/ui/parity-effect-vignette-240000.json"
+    },
+    {
+      "p": "ui/parity-effect-vignette-320000.json",
+      "to": "tests/evidence/ui/parity-effect-vignette-320000.json"
+    },
+    {
+      "p": "ui/parity-effect-vignette-400000.json",
+      "to": "tests/evidence/ui/parity-effect-vignette-400000.json"
+    },
+    {
+      "p": "ui/parity-effect-vignette-480000.json",
+      "to": "tests/evidence/ui/parity-effect-vignette-480000.json"
+    },
+    {
+      "p": "ui/parity-effect-vignette-560000.json",
+      "to": "tests/evidence/ui/parity-effect-vignette-560000.json"
+    },
+    {
+      "p": "ui/parity-effect-vignette-80000.json",
+      "to": "tests/evidence/ui/parity-effect-vignette-80000.json"
+    },
+    {
+      "p": "ui/parity-evidence-audio-visual.json",
+      "to": "tests/evidence/ui/parity-evidence-audio-visual.json"
+    },
+    {
+      "p": "ui/parity-evidence-blend-color-dodge.json",
+      "to": "tests/evidence/ui/parity-evidence-blend-color-dodge.json"
+    },
+    {
+      "p": "ui/parity-evidence-blend-darken.json",
+      "to": "tests/evidence/ui/parity-evidence-blend-darken.json"
+    },
+    {
+      "p": "ui/parity-evidence-blend-difference.json",
+      "to": "tests/evidence/ui/parity-evidence-blend-difference.json"
+    },
+    {
+      "p": "ui/parity-evidence-blend-lighten.json",
+      "to": "tests/evidence/ui/parity-evidence-blend-lighten.json"
+    },
+    {
+      "p": "ui/parity-evidence-blend-multiply.json",
+      "to": "tests/evidence/ui/parity-evidence-blend-multiply.json"
+    },
+    {
+      "p": "ui/parity-evidence-blend-overlay.json",
+      "to": "tests/evidence/ui/parity-evidence-blend-overlay.json"
+    },
+    {
+      "p": "ui/parity-evidence-blend-source-over.json",
+      "to": "tests/evidence/ui/parity-evidence-blend-source-over.json"
+    },
+    {
+      "p": "ui/parity-evidence-comic.json",
+      "to": "tests/evidence/ui/parity-evidence-comic.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-blur.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-blur.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-bw.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-bw.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-chroma.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-chroma.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-crash.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-crash.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-filmic.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-filmic.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-flash.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-flash.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-glitch.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-glitch.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-none.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-none.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-pulse.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-pulse.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-shift.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-shift.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-slow.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-slow.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-vapor.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-vapor.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-vhs.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-vhs.json"
+    },
+    {
+      "p": "ui/parity-evidence-effect-vignette.json",
+      "to": "tests/evidence/ui/parity-evidence-effect-vignette.json"
+    },
+    {
+      "p": "ui/parity-evidence-fades.json",
+      "to": "tests/evidence/ui/parity-evidence-fades.json"
+    },
+    {
+      "p": "ui/parity-evidence-filter-bright.json",
+      "to": "tests/evidence/ui/parity-evidence-filter-bright.json"
+    },
+    {
+      "p": "ui/parity-evidence-filter-cool.json",
+      "to": "tests/evidence/ui/parity-evidence-filter-cool.json"
+    },
+    {
+      "p": "ui/parity-evidence-filter-fade.json",
+      "to": "tests/evidence/ui/parity-evidence-filter-fade.json"
+    },
+    {
+      "p": "ui/parity-evidence-filter-mono.json",
+      "to": "tests/evidence/ui/parity-evidence-filter-mono.json"
+    },
+    {
+      "p": "ui/parity-evidence-filter-orig.json",
+      "to": "tests/evidence/ui/parity-evidence-filter-orig.json"
+    },
+    {
+      "p": "ui/parity-evidence-filter-punch.json",
+      "to": "tests/evidence/ui/parity-evidence-filter-punch.json"
+    },
+    {
+      "p": "ui/parity-evidence-filter-vivid.json",
+      "to": "tests/evidence/ui/parity-evidence-filter-vivid.json"
+    },
+    {
+      "p": "ui/parity-evidence-filter-warm.json",
+      "to": "tests/evidence/ui/parity-evidence-filter-warm.json"
+    },
+    {
+      "p": "ui/parity-evidence-geometry.json",
+      "to": "tests/evidence/ui/parity-evidence-geometry.json"
+    },
+    {
+      "p": "ui/parity-evidence-screen-comic.json",
+      "to": "tests/evidence/ui/parity-evidence-screen-comic.json"
+    },
+    {
+      "p": "ui/parity-evidence-text.json",
+      "to": "tests/evidence/ui/parity-evidence-text.json"
+    },
+    {
+      "p": "ui/parity-evidence-timing.json",
+      "to": "tests/evidence/ui/parity-evidence-timing.json"
+    },
+    {
+      "p": "ui/parity-evidence-variant-b.json",
+      "to": "tests/evidence/ui/parity-evidence-variant-b.json"
+    },
+    {
+      "p": "ui/parity-fades-0.json",
+      "to": "tests/evidence/ui/parity-fades-0.json"
+    },
+    {
+      "p": "ui/parity-fades-80000.json",
+      "to": "tests/evidence/ui/parity-fades-80000.json"
+    },
+    {
+      "p": "ui/parity-filter-bright-0.json",
+      "to": "tests/evidence/ui/parity-filter-bright-0.json"
+    },
+    {
+      "p": "ui/parity-filter-bright-80000.json",
+      "to": "tests/evidence/ui/parity-filter-bright-80000.json"
+    },
+    {
+      "p": "ui/parity-filter-cool-0.json",
+      "to": "tests/evidence/ui/parity-filter-cool-0.json"
+    },
+    {
+      "p": "ui/parity-filter-cool-80000.json",
+      "to": "tests/evidence/ui/parity-filter-cool-80000.json"
+    },
+    {
+      "p": "ui/parity-filter-fade-0.json",
+      "to": "tests/evidence/ui/parity-filter-fade-0.json"
+    },
+    {
+      "p": "ui/parity-filter-fade-80000.json",
+      "to": "tests/evidence/ui/parity-filter-fade-80000.json"
+    },
+    {
+      "p": "ui/parity-filter-mono-0.json",
+      "to": "tests/evidence/ui/parity-filter-mono-0.json"
+    },
+    {
+      "p": "ui/parity-filter-mono-80000.json",
+      "to": "tests/evidence/ui/parity-filter-mono-80000.json"
+    },
+    {
+      "p": "ui/parity-filter-orig-0.json",
+      "to": "tests/evidence/ui/parity-filter-orig-0.json"
+    },
+    {
+      "p": "ui/parity-filter-orig-80000.json",
+      "to": "tests/evidence/ui/parity-filter-orig-80000.json"
+    },
+    {
+      "p": "ui/parity-filter-punch-0.json",
+      "to": "tests/evidence/ui/parity-filter-punch-0.json"
+    },
+    {
+      "p": "ui/parity-filter-punch-80000.json",
+      "to": "tests/evidence/ui/parity-filter-punch-80000.json"
+    },
+    {
+      "p": "ui/parity-filter-vivid-0.json",
+      "to": "tests/evidence/ui/parity-filter-vivid-0.json"
+    },
+    {
+      "p": "ui/parity-filter-vivid-80000.json",
+      "to": "tests/evidence/ui/parity-filter-vivid-80000.json"
+    },
+    {
+      "p": "ui/parity-filter-warm-0.json",
+      "to": "tests/evidence/ui/parity-filter-warm-0.json"
+    },
+    {
+      "p": "ui/parity-filter-warm-80000.json",
+      "to": "tests/evidence/ui/parity-filter-warm-80000.json"
+    },
+    {
+      "p": "ui/parity-geometry-0.json",
+      "to": "tests/evidence/ui/parity-geometry-0.json"
+    },
+    {
+      "p": "ui/parity-geometry-160000.json",
+      "to": "tests/evidence/ui/parity-geometry-160000.json"
+    },
+    {
+      "p": "ui/parity-geometry-240000.json",
+      "to": "tests/evidence/ui/parity-geometry-240000.json"
+    },
+    {
+      "p": "ui/parity-geometry-80000.json",
+      "to": "tests/evidence/ui/parity-geometry-80000.json"
+    },
+    {
+      "p": "ui/parity-timing-0-0.json",
+      "to": "tests/evidence/ui/parity-timing-0-0.json"
+    },
+    {
+      "p": "ui/parity-timing-0-160000.json",
+      "to": "tests/evidence/ui/parity-timing-0-160000.json"
+    },
+    {
+      "p": "ui/parity-timing-0-240000.json",
+      "to": "tests/evidence/ui/parity-timing-0-240000.json"
+    },
+    {
+      "p": "ui/parity-timing-0-320000.json",
+      "to": "tests/evidence/ui/parity-timing-0-320000.json"
+    },
+    {
+      "p": "ui/parity-timing-0-400000.json",
+      "to": "tests/evidence/ui/parity-timing-0-400000.json"
+    },
+    {
+      "p": "ui/parity-timing-0-80000.json",
+      "to": "tests/evidence/ui/parity-timing-0-80000.json"
+    },
+    {
+      "p": "ui/parity-timing-1-0.json",
+      "to": "tests/evidence/ui/parity-timing-1-0.json"
+    },
+    {
+      "p": "ui/parity-timing-1-160000.json",
+      "to": "tests/evidence/ui/parity-timing-1-160000.json"
+    },
+    {
+      "p": "ui/parity-timing-1-240000.json",
+      "to": "tests/evidence/ui/parity-timing-1-240000.json"
+    },
+    {
+      "p": "ui/parity-timing-1-320000.json",
+      "to": "tests/evidence/ui/parity-timing-1-320000.json"
+    },
+    {
+      "p": "ui/parity-timing-1-400000.json",
+      "to": "tests/evidence/ui/parity-timing-1-400000.json"
+    },
+    {
+      "p": "ui/parity-timing-1-80000.json",
+      "to": "tests/evidence/ui/parity-timing-1-80000.json"
+    },
+    {
+      "p": "ui/parity-timing-2-0.json",
+      "to": "tests/evidence/ui/parity-timing-2-0.json"
+    },
+    {
+      "p": "ui/parity-timing-2-160000.json",
+      "to": "tests/evidence/ui/parity-timing-2-160000.json"
+    },
+    {
+      "p": "ui/parity-timing-2-240000.json",
+      "to": "tests/evidence/ui/parity-timing-2-240000.json"
+    },
+    {
+      "p": "ui/parity-timing-2-320000.json",
+      "to": "tests/evidence/ui/parity-timing-2-320000.json"
+    },
+    {
+      "p": "ui/parity-timing-2-400000.json",
+      "to": "tests/evidence/ui/parity-timing-2-400000.json"
+    },
+    {
+      "p": "ui/parity-timing-2-480000.json",
+      "to": "tests/evidence/ui/parity-timing-2-480000.json"
+    },
+    {
+      "p": "ui/parity-timing-2-80000.json",
+      "to": "tests/evidence/ui/parity-timing-2-80000.json"
+    },
+    {
+      "p": "ui/parity-variant-b-png-0.json",
+      "to": "tests/evidence/ui/parity-variant-b-png-0.json"
+    },
+    {
+      "p": "ui/parity-variant-b-png-1.json",
+      "to": "tests/evidence/ui/parity-variant-b-png-1.json"
+    }
+  ],
+  "unit_tests": 131,
+  "ui_regression_scripts": 3,
+  "plugin_test": {
+    "passed": 215,
+    "skipped": 15,
+    "failed": []
+  },
+  "build": {
+    "bytes": 2950024,
+    "files": 45,
+    "warnings": [],
+    "development_files": [],
+    "personal_paths": [],
+    "published": false
+  },
+  "webm": {
+    "job_id": "fbd9edb74ce64310b09dce1698941b31",
+    "asset_ref": "677d9df07e0a4c00bc4ed6d4f5aff3b8",
+    "sha256": "b163e516b872425d3a2633ee9af13265ea3a718d7d928d9c055792a469e2e767",
+    "decoded_frames": 120,
+    "browser_playback": {
+      "ended": true,
+      "width": 1280,
+      "height": 720,
+      "duration": 4.008
+    }
+  },
+  "notes": [
+    "Runtime-imported acceptance and codec fixture helpers retained.",
+    "All fixtures preserved. No evidence deleted.",
+    "Emscripten /home/web_user is a virtual filesystem default, allowed by package audit."
+  ]
+}

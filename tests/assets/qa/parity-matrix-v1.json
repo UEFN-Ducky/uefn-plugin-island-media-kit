@@ -1,0 +1,3380 @@
+{
+  "version": 1,
+  "source": {
+    "path": "~/Documents/GitHub/UEFN-Ducky-Release/.ducky/references/Island Media Kit.html",
+    "outer_lines": [
+      381,
+      383
+    ],
+    "decoded_length": 250045,
+    "script_offset": 153008,
+    "event_occurrences": 123,
+    "unique_binding_pairs": 91,
+    "offset_unit": "zero-based decoded UTF-16 characters"
+  },
+  "evidence_policy": "pending until root records executed assertion and concrete artifact/readback; source inventory is not implementation acceptance",
+  "bindings": [
+    {
+      "id": "binding-001",
+      "event": "sc-camel-on-change",
+      "expression": "onRename",
+      "offset": 40649,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-002",
+      "event": "sc-camel-on-click",
+      "expression": "toggleMenu",
+      "offset": 41108,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-003",
+      "event": "sc-camel-on-click",
+      "expression": "closeMenu",
+      "offset": 41517,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-004",
+      "event": "sc-camel-on-click",
+      "expression": "p.onOpen",
+      "offset": 48363,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-005",
+      "event": "sc-camel-on-click",
+      "expression": "newProject",
+      "offset": 46662,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-006",
+      "event": "sc-camel-on-click",
+      "expression": "goHome",
+      "offset": 43791,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-007",
+      "event": "sc-camel-on-click",
+      "expression": "t.onClick",
+      "offset": 44332,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-008",
+      "event": "sc-camel-on-click",
+      "expression": "saveNow",
+      "offset": 44803,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-009",
+      "event": "sc-camel-on-click",
+      "expression": "newSample",
+      "offset": 46902,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-010",
+      "event": "sc-camel-on-click",
+      "expression": "p.onDup",
+      "offset": 48627,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-011",
+      "event": "sc-camel-on-click",
+      "expression": "p.onDelete",
+      "offset": 48874,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-012",
+      "event": "sc-camel-on-click",
+      "expression": "o.onClick",
+      "offset": 92241,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-013",
+      "event": "sc-camel-on-click",
+      "expression": "removeB",
+      "offset": 50113,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-014",
+      "event": "sc-camel-on-click",
+      "expression": "toggleSafe",
+      "offset": 50373,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-015",
+      "event": "sc-camel-on-drag-over",
+      "expression": "prevent",
+      "offset": 103558,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-016",
+      "event": "sc-camel-on-drop",
+      "expression": "onSrcDrop",
+      "offset": 51626,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-017",
+      "event": "sc-camel-on-change",
+      "expression": "onSrcFile",
+      "offset": 51965,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-018",
+      "event": "sc-camel-on-click",
+      "expression": "loadSample",
+      "offset": 52254,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-019",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onWrapDown",
+      "offset": 52915,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-020",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onBoxDown",
+      "offset": 53195,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-021",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onHandleDown",
+      "offset": 53626,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-022",
+      "event": "sc-camel-on-click",
+      "expression": "clearSrc",
+      "offset": 53997,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-023",
+      "event": "sc-camel-on-click",
+      "expression": "toggleKey",
+      "offset": 54636,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-024",
+      "event": "sc-camel-on-change",
+      "expression": "onThreshold",
+      "offset": 55646,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-025",
+      "event": "sc-camel-on-change",
+      "expression": "onOwnLogo",
+      "offset": 56027,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-026",
+      "event": "sc-camel-on-change",
+      "expression": "onOwnArt",
+      "offset": 56511,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-027",
+      "event": "sc-camel-on-click",
+      "expression": "clearOverrides",
+      "offset": 56804,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-028",
+      "event": "sc-camel-on-change",
+      "expression": "onScaleL",
+      "offset": 58181,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-029",
+      "event": "sc-camel-on-change",
+      "expression": "onScaleP",
+      "offset": 58573,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-030",
+      "event": "sc-camel-on-click",
+      "expression": "resetAdj",
+      "offset": 59174,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-031",
+      "event": "sc-camel-on-change",
+      "expression": "f.onChange",
+      "offset": 60069,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-032",
+      "event": "sc-camel-on-double-click",
+      "expression": "f.onReset",
+      "offset": 60107,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-033",
+      "event": "sc-camel-on-click",
+      "expression": "downloadAB",
+      "offset": 60742,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-034",
+      "event": "sc-camel-on-click",
+      "expression": "downloadAll",
+      "offset": 151633,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-035",
+      "event": "sc-camel-on-click",
+      "expression": "c.onPick",
+      "offset": 64649,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-036",
+      "event": "sc-camel-on-click",
+      "expression": "toggleLobbyLogo",
+      "offset": 68668,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-037",
+      "event": "sc-camel-on-click",
+      "expression": "lobby.onPick",
+      "offset": 69286,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-038",
+      "event": "sc-camel-on-click",
+      "expression": "v.onEdit",
+      "offset": 73651,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-039",
+      "event": "sc-camel-on-click",
+      "expression": "r.onClick",
+      "offset": 97524,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-040",
+      "event": "sc-camel-on-click",
+      "expression": "closeLeft",
+      "offset": 76421,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-041",
+      "event": "sc-camel-on-change",
+      "expression": "bk.onChange",
+      "offset": 95507,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-042",
+      "event": "sc-camel-on-double-click",
+      "expression": "bk.onReset",
+      "offset": 91763,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-043",
+      "event": "sc-camel-on-click",
+      "expression": "sw.onClick",
+      "offset": 92660,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-044",
+      "event": "sc-camel-on-drag-start",
+      "expression": "it.onDragStart",
+      "offset": 93177,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-045",
+      "event": "sc-camel-on-click",
+      "expression": "it.onClick",
+      "offset": 93223,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-046",
+      "event": "sc-camel-on-click",
+      "expression": "it.onRemove",
+      "offset": 94598,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-047",
+      "event": "sc-camel-on-click",
+      "expression": "bk.onClick",
+      "offset": 95776,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-048",
+      "event": "sc-camel-on-drop",
+      "expression": "bk.onDrop",
+      "offset": 96112,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-049",
+      "event": "sc-camel-on-change",
+      "expression": "bk.onFiles",
+      "offset": 96442,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-050",
+      "event": "sc-camel-on-click",
+      "expression": "q.onOpen",
+      "offset": 83135,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-051",
+      "event": "sc-camel-on-change",
+      "expression": "q.onRename",
+      "offset": 83503,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-052",
+      "event": "sc-camel-on-click",
+      "expression": "q.stop",
+      "offset": 83845,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-053",
+      "event": "sc-camel-on-click",
+      "expression": "tg.onClick",
+      "offset": 84066,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-054",
+      "event": "sc-camel-on-click",
+      "expression": "q.onDel",
+      "offset": 84363,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-055",
+      "event": "sc-camel-on-click",
+      "expression": "bk.addTrailer",
+      "offset": 84681,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-056",
+      "event": "sc-camel-on-click",
+      "expression": "bk.addGameplay",
+      "offset": 84944,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-057",
+      "event": "sc-camel-on-click",
+      "expression": "undo",
+      "offset": 85992,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-058",
+      "event": "sc-camel-on-click",
+      "expression": "redo",
+      "offset": 86332,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-059",
+      "event": "sc-camel-on-change",
+      "expression": "onTarget",
+      "offset": 87335,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-060",
+      "event": "sc-camel-on-click",
+      "expression": "openExport",
+      "offset": 87899,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-061",
+      "event": "sc-camel-on-click",
+      "expression": "fullscreen",
+      "offset": 89546,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-062",
+      "event": "sc-camel-on-click",
+      "expression": "closeRight",
+      "offset": 90589,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-063",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onSplitDown",
+      "offset": 98246,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-064",
+      "event": "sc-camel-on-click",
+      "expression": "b.onClick",
+      "offset": 100144,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-065",
+      "event": "sc-camel-on-mouse-move",
+      "expression": "onTlMove",
+      "offset": 100683,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-066",
+      "event": "sc-camel-on-mouse-leave",
+      "expression": "onTlLeave",
+      "offset": 100723,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-067",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onTlDown",
+      "offset": 100893,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-068",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onRulerDown",
+      "offset": 101246,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-069",
+      "event": "sc-camel-on-drop",
+      "expression": "tr.onDrop",
+      "offset": 103596,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-070",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "g.onDown",
+      "offset": 104031,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-071",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "c.onDown",
+      "offset": 104639,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-072",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "c.onTrimL",
+      "offset": 106726,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-073",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "c.onTrimR",
+      "offset": 107057,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-074",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "j.onDown",
+      "offset": 107500,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-075",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onTrackDown",
+      "offset": 108777,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-076",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onThumbDown",
+      "offset": 108987,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-077",
+      "event": "sc-camel-on-click",
+      "expression": "zoomOut",
+      "offset": 109431,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-078",
+      "event": "sc-camel-on-change",
+      "expression": "onZoom",
+      "offset": 109837,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-079",
+      "event": "sc-camel-on-click",
+      "expression": "zoomIn",
+      "offset": 109920,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-080",
+      "event": "sc-camel-on-click",
+      "expression": "zoomFit",
+      "offset": 110276,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-081",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onFwDrag",
+      "offset": 110927,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-082",
+      "event": "sc-camel-on-click",
+      "expression": "togglePlay",
+      "offset": 111291,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-083",
+      "event": "sc-camel-on-click",
+      "expression": "dockPreview",
+      "offset": 111558,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-084",
+      "event": "sc-camel-on-mouse-down",
+      "expression": "onFwResize",
+      "offset": 112083,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-085",
+      "event": "sc-camel-on-click",
+      "expression": "closeExport",
+      "offset": 114696,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-086",
+      "event": "sc-camel-on-click",
+      "expression": "stop",
+      "offset": 112559,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-087",
+      "event": "sc-camel-on-click",
+      "expression": "c.onClick",
+      "offset": 114000,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-088",
+      "event": "sc-camel-on-click",
+      "expression": "recordWebM",
+      "offset": 115560,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-089",
+      "event": "sc-camel-on-click",
+      "expression": "renderVid",
+      "offset": 116953,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-090",
+      "event": "sc-camel-on-click",
+      "expression": "copyCmd",
+      "offset": 117683,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "binding-091",
+      "event": "sc-camel-on-click",
+      "expression": "r.onGo",
+      "offset": 152700,
+      "public_action": null,
+      "mcp": null,
+      "rpc": null,
+      "node": null,
+      "template": null,
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "source_methods": [
+    {
+      "name": "componentDidMount",
+      "offset": 161358,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "componentWillUnmount",
+      "offset": 161696,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "componentDidUpdate",
+      "offset": 161944,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "save",
+      "offset": 162254,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "openProject",
+      "offset": 163036,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "newProject",
+      "offset": 164359,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "dupProject",
+      "offset": 164737,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "delProject",
+      "offset": 164963,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "img",
+      "offset": 165239,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "readFile",
+      "offset": 165400,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "queue",
+      "offset": 165513,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "setSrc",
+      "offset": 165595,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onSrcFile",
+      "offset": 165761,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onSrcDrop",
+      "offset": 165875,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "prevent",
+      "offset": 166026,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "loadSample",
+      "offset": 166059,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "clearSrc",
+      "offset": 166976,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "drag",
+      "offset": 167034,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onBoxDown",
+      "offset": 167817,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onOwnLogo",
+      "offset": 167923,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onOwnArt",
+      "offset": 168037,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "clearOverrides",
+      "offset": 168149,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "setAdj",
+      "offset": 168224,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "resetAdj",
+      "offset": 168303,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "keyLogo",
+      "offset": 168361,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "trim",
+      "offset": 168992,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "fillArt",
+      "offset": 169489,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "compose",
+      "offset": 170222,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "renderAll",
+      "offset": 172183,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "pick",
+      "offset": 174253,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "focalPos",
+      "offset": 174601,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "fname",
+      "offset": 174842,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "downloadAll",
+      "offset": 174990,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "downloadSet",
+      "offset": 175143,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "snapVariant",
+      "offset": 175650,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "switchVariant",
+      "offset": 175775,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "removeB",
+      "offset": 176104,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "dur",
+      "offset": 176366,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "md",
+      "offset": 176442,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "kindOf",
+      "offset": 176501,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "lane",
+      "offset": 176589,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "laneOf",
+      "offset": 176650,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "mainId",
+      "offset": 176693,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "mkLane",
+      "offset": 176766,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "laneFits",
+      "offset": 176828,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "freeAt",
+      "offset": 176884,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "closeGap",
+      "offset": 177068,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "snapshot",
+      "offset": 177193,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "edit",
+      "offset": 177305,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "undo",
+      "offset": 177421,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "redo",
+      "offset": 177544,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "resolve",
+      "offset": 177667,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "tidy",
+      "offset": 177925,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "toast",
+      "offset": 178108,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "setClip",
+      "offset": 178228,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "snapPoints",
+      "offset": 178476,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "snapT",
+      "offset": 178683,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "wait",
+      "offset": 178901,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "peaksOf",
+      "offset": 179078,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "fakePeaks",
+      "offset": 179592,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "waveImg",
+      "offset": 179787,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "probe",
+      "offset": 179975,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "importFiles",
+      "offset": 181353,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onMediaFiles",
+      "offset": 181858,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onBinDrop",
+      "offset": 181959,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "addDemo",
+      "offset": 182066,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "removeMedia",
+      "offset": 182557,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "placeMedia",
+      "offset": 182846,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "isNarrow",
+      "offset": 183617,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "appendMedia",
+      "offset": 183690,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "textClip",
+      "offset": 184196,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "placeOnFree",
+      "offset": 184535,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "addText",
+      "offset": 184892,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "addTitle",
+      "offset": 185563,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "laneDrop",
+      "offset": 185602,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "laneDown",
+      "offset": 186119,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "rulerDown",
+      "offset": 186290,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onTlMove",
+      "offset": 186669,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onTlLeave",
+      "offset": 186905,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "defTlH",
+      "offset": 186951,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "defFw",
+      "offset": 187027,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onSplitDown",
+      "offset": 187275,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "toggleFloat",
+      "offset": 187852,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "dockPreview",
+      "offset": 188004,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onFwDrag",
+      "offset": 188070,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onFwResize",
+      "offset": 188585,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onTlDown",
+      "offset": 189035,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "zoomAt",
+      "offset": 190285,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onWheel",
+      "offset": 190552,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onThumbDown",
+      "offset": 190920,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onTrackDown",
+      "offset": 191380,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "clipDown",
+      "offset": 191590,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "trimDown",
+      "offset": 193774,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "splitAt",
+      "offset": 195484,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "split",
+      "offset": 195909,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "del",
+      "offset": 196079,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "dup",
+      "offset": 196466,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "addMarker",
+      "offset": 196778,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "setIn",
+      "offset": 196906,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "setOut",
+      "offset": 197009,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "edits",
+      "offset": 197110,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "prevEdit",
+      "offset": 197297,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "nextEdit",
+      "offset": 197403,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "setZoom",
+      "offset": 197495,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "zoomFit",
+      "offset": 197727,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "seek",
+      "offset": 197872,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "play",
+      "offset": 197957,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "pause",
+      "offset": 198240,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "togglePlay",
+      "offset": 198402,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "follow",
+      "offset": 198466,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "loop",
+      "offset": 198640,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "el",
+      "offset": 199496,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "sync",
+      "offset": 199750,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "draw",
+      "offset": 200810,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "composite",
+      "offset": 202086,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "renderClip",
+      "offset": 202872,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "drawText",
+      "offset": 205905,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "imgOf",
+      "offset": 206996,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "drawDemo",
+      "offset": 207097,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "buildScenes",
+      "offset": 207940,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "autoCut",
+      "offset": 208343,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "assemble",
+      "offset": 209155,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "snapSeq",
+      "offset": 210367,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "seqList",
+      "offset": 210438,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "loadSeq",
+      "offset": 210541,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "switchSeq",
+      "offset": 210860,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "newSeq",
+      "offset": 210988,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "delSeq",
+      "offset": 211180,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "renameSeq",
+      "offset": 211474,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "tagSeq",
+      "offset": 211568,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "setMode",
+      "offset": 211992,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onTarget",
+      "offset": 212100,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "ensureAudio",
+      "offset": 212155,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "connect",
+      "offset": 212399,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "recordWebM",
+      "offset": 212568,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "buildCmd",
+      "offset": 213519,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "copyCmd",
+      "offset": 214484,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "renderVid",
+      "offset": 214649,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "toggleLane",
+      "offset": 215046,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "selClip",
+      "offset": 215141,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "applyEffect",
+      "offset": 215213,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "applyTrans",
+      "offset": 215409,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "applyFilter",
+      "offset": 215602,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "fullscreen",
+      "offset": 215753,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "onKey",
+      "offset": 215856,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "name": "renderVals",
+      "offset": 217391,
+      "role": "unclassified",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "outputs": [
+    {
+      "id": "landLogo",
+      "width": 1920,
+      "height": 1080,
+      "mime": "image/jpeg",
+      "filename": "landscape_art-logo_1920x1080.jpg",
+      "max_bytes": 5242880,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "landArt",
+      "width": 1920,
+      "height": 1080,
+      "mime": "image/jpeg",
+      "filename": "landscape_art-only_1920x1080.jpg",
+      "max_bytes": 5242880,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "portLogo",
+      "width": 1440,
+      "height": 1920,
+      "mime": "image/jpeg",
+      "filename": "portrait_art-logo_1440x1920.jpg",
+      "max_bytes": 5242880,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "portArt",
+      "width": 1440,
+      "height": 1920,
+      "mime": "image/jpeg",
+      "filename": "portrait_art-only_1440x1920.jpg",
+      "max_bytes": 5242880,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "logo",
+      "width": 1440,
+      "height": 608,
+      "mime": "image/png",
+      "filename": "logo_1440x608.png",
+      "max_bytes": null,
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "lobby",
+      "width": 2048,
+      "height": 1024,
+      "mime": "image/jpeg",
+      "filename": "lobby_background_2048x1024.jpg",
+      "max_bytes": 10485760,
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "features": [
+    {
+      "id": "projects",
+      "actions": [
+        {
+          "action": "new",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "sample",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "list",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "open",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "rename",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "save",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "retry_save",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "duplicate",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "delete",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "autosave",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "migrate_sequences",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "reopen",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "162254:165239",
+      "boundaries": [
+        "revision conflict changes nothing",
+        "read-only/lost access cannot mutate",
+        "pending save cannot cross project",
+        "duplicate independent",
+        "media refs survive hydration"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "variants",
+      "actions": [
+        {
+          "action": "create_B",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "switch_A",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "switch_B",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "remove_B",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "compare",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "download_active",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "download_both",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "175650:176366",
+      "boundaries": [
+        "switch snapshot includes outputs/crops/contrast",
+        "_A/_B names only with B",
+        "async render cannot cross variant",
+        "remove B while editing B restores A"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "artwork",
+      "actions": [
+        {
+          "action": "upload",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "drop",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "sample",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "clear",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "draw_box",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "move_box",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "resize_box",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "key_background",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "key_tolerance",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "override_logo",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "override_art",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "clear_overrides",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "logo_position",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "logo_scale_landscape",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "logo_scale_portrait",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "adjust",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "reset_field",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "reset_all",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "focal_landscape",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "focal_portrait",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "focal_lobby",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "safe_overlay",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "lobby_logo",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "render_six",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "download_each",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "download_all",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "165595:176104",
+      "boundaries": [
+        "dimensions and MIME decoded from artifact",
+        "alpha preserved",
+        "real byte limit",
+        "contrast warning below3",
+        "minimum box .05x.04",
+        "invalid images actionable error",
+        "stale render rejected"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "media",
+      "actions": [
+        {
+          "action": "import_multiple",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "metadata",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "frames",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "waveform",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "append",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "drop_track",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "demo",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "remove",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "179975:184196",
+      "boundaries": [
+        "video audio image MIME only",
+        "missing/decode timeout not fake5s real metadata",
+        "8 sampled frames",
+        "wave800 peaks",
+        "400MB decode bound",
+        "removal accounts all sequences"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "timeline",
+      "actions": [
+        {
+          "action": "select",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "multiselect",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "marquee",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "drag_group",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "move_track",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "new_track",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "trim_left",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "trim_right",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "ripple_trim",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "split",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "delete",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "ripple_delete",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "duplicate",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "close_gap",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "tidy",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "undo",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "redo",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "marker",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "in",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "out",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "clear_range",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "seek",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "play",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "pause",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "previous_edit",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "next_edit",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "frame_step",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "zoom",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "fit",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "scroll",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "snap",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "ripple",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "blade",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "float",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "dock",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "resize_preview",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "fullscreen",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "176366:207940",
+      "boundaries": [
+        "speed arithmetic exact",
+        "locked clip unaffected by every mutator",
+        "split .03 edge exclusion",
+        "trim .1 source-second minimum",
+        "nonnegative start",
+        "snap8px/pps",
+        "zoom4..200",
+        "undo/redo restores entire affected state"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "inspector",
+      "actions": [
+        {
+          "action": "colors",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "opacity",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "blend",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "effect",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "fade",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "transition",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "speed",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "volume",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "mute",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "scale",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "position",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "rotation",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "fit",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "flip",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "reset_transform",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "text_content",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "font",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "text_size",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "text_color",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "outline",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "outline_color",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "background",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "alignment",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "vertical_position",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "glow",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "223000:233500",
+      "boundaries": [
+        "catalog15effects7transitions8filters8blends8textpresets4fonts",
+        "UI bounds enforced by backend",
+        "type-specific inspector",
+        "visual/audio result matches edits"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "sequences",
+      "actions": [
+        {
+          "action": "new_trailer",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "new_gameplay",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "open",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "rename",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "tag",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "delete",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "target",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "aspect",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "210367:212155",
+      "boundaries": [
+        "at least1sequence",
+        "isolated clips/rules/range",
+        "mode reset attestations",
+        "export tied sequence+revision",
+        "target15..30"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "analysis",
+      "actions": [
+        {
+          "action": "analyze",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "assemble",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "207940:210367",
+      "boundaries": [
+        "no randomized score claimed authentic",
+        "explicit unavailable if analyzer absent",
+        "real provenance required",
+        "GA never autoattested",
+        "gameplay one unedited take",
+        "trailer flag exclusion"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "readiness",
+      "actions": [
+        {
+          "action": "automatic_checks",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "manual_GA",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "manual_gameplay",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "manual_policy",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "submission_rows",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "navigate_required",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "234000:239500",
+      "boundaries": [
+        "length14.999/15/30/30.001",
+        "aspect error below.02 accepted exactly.02 rejected",
+        "capture in .999/1",
+        "range epsilon .001",
+        "all required attestations",
+        "5art+gameplay6required;B11required;lobby recommended;trailer optional",
+        "truthy metadata not artifact readiness"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "exports",
+      "actions": [
+        {
+          "action": "open",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "close",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "record_WebM",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "download_WebM",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "build_command",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "copy_command",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "render_MOV",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "cancel",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "retry",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "recovery",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "212568:215046",
+      "boundaries": [
+        "actual MOV inspected ProRes422HQ native fps pcm stereo",
+        "preview cannot mark MOV ready",
+        "all layers/range/effects/audio in render",
+        "no nonexistent audio assumption",
+        "stale output invalidated",
+        "job complete requires artifact inspection"
+      ],
+      "status": "pending"
+    },
+    {
+      "id": "theme_access",
+      "actions": [
+        {
+          "action": "live_theme",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "visibility_pause",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "scope_switch",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "read_only",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "lost_access",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        },
+        {
+          "action": "floating_restore",
+          "status": "pending",
+          "public_action": null,
+          "evidence": []
+        }
+      ],
+      "source_range": "contractv1 ui/policy",
+      "boundaries": [
+        "supported Appearance vars only across CSS/SVG/canvas",
+        "redraw on theme event",
+        "no literal UI palette",
+        "no team cross-scope leakage",
+        "pending requests ignore old scope"
+      ],
+      "status": "pending"
+    }
+  ],
+  "demo_holes": [
+    "seeded randomized scene scores are not AI analysis",
+    "renderVid timer creates exports metadata without MOV",
+    "buildCmd omits nonmain tracks/effects/text/range and assumes audio",
+    "gameplay check omits several transforms/opacity/blend/audio provenance",
+    "exports keyed mode not sequence and stale after edits",
+    "art byte estimator and quality floor can exceed limits",
+    "project metadata5/5 based on source",
+    "policy confirmations do not gate readiness",
+    "top-level outputs missing persistence",
+    "removeMedia only active sequence",
+    "manual source rules not independently verified current Epic policy"
+  ],
+  "requirements": "Preserve source UI and six deliverables; repair holes per contracts-v1; unavailable is explicit not ready. No provider calls in tests.",
+  "backend_acceptance_evidence": {
+    "status": "root_reported_pass",
+    "reporter_chat": "29ad8c49-5390-4d05-94e9-78e7c7dd990b",
+    "source": "leader dispatch in this conversation",
+    "semantic_cases_passed": 8,
+    "semantic_cases_total": 8,
+    "registration": {
+      "tools": 73,
+      "rpc": 73,
+      "nodes": 73,
+      "template_coverage": 73,
+      "same_tool_rpc_functions": true,
+      "listener": false,
+      "pure_actions_checked": 4
+    },
+    "isolation": {
+      "host_data_access": false,
+      "provider_calls": 0
+    },
+    "shared_checks": {
+      "validate": "ok",
+      "smoke_passed": 139,
+      "smoke_skipped": 11,
+      "errors": "none"
+    },
+    "limits": [
+      "QA did not execute these checks independently; evidence is leader-reported actual execution",
+      "Smoke results are distinct from semantic acceptance",
+      "Source UI 91 pairs, actual workflows, decoded output artifacts, artwork gateway remain pending",
+      "Strict gameplay transforms/readiness acceptance awaits policy adapter"
+    ],
+    "full_parity_status": "pending"
+  }
+}

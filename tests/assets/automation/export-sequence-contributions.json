@@ -1,0 +1,390 @@
+{
+  "nodes": [
+    {
+      "id": "island-media-kit.imk_export_sequence",
+      "label": "Export saved sequence",
+      "group": "Island Media Kit",
+      "description": "Create/start a saved sequence background job or resume polling it; return verified artifact file manifests on success.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json"
+        },
+        {
+          "id": "project_id",
+          "label": "project id",
+          "type": "text",
+          "required": false
+        },
+        {
+          "id": "sequence_id",
+          "label": "sequence id",
+          "type": "text",
+          "required": false
+        },
+        {
+          "id": "kind",
+          "label": "kind",
+          "type": "text",
+          "required": false
+        },
+        {
+          "id": "expected_revision",
+          "label": "expected revision",
+          "type": "json",
+          "required": false
+        },
+        {
+          "id": "render_context",
+          "label": "render context",
+          "type": "json",
+          "required": false
+        },
+        {
+          "id": "job_id",
+          "label": "job id",
+          "type": "text",
+          "required": false
+        },
+        {
+          "id": "wait_seconds",
+          "label": "wait seconds",
+          "type": "number",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_qa_request",
+      "label": "Request staged acceptance",
+      "group": "Island Media Kit",
+      "description": "Explicit non-native acceptance or native-only after non-native completion with a verified linked original.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json"
+        },
+        {
+          "id": "stage",
+          "label": "stage",
+          "type": "text",
+          "required": false
+        },
+        {
+          "id": "source_asset_id",
+          "label": "source asset id",
+          "type": "text",
+          "required": false
+        },
+        {
+          "id": "non_native_report_key",
+          "label": "non native report key",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    },
+    {
+      "id": "island-media-kit.imk_qa_get",
+      "label": "Read acceptance report",
+      "group": "Island Media Kit",
+      "description": "Read correlated acceptance reports without starting another run.",
+      "inputs": [
+        {
+          "id": "arguments",
+          "label": "Arguments",
+          "type": "json"
+        },
+        {
+          "id": "request_id",
+          "label": "request id",
+          "type": "text",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "id": "result",
+          "label": "Result",
+          "type": "json"
+        },
+        {
+          "id": "text",
+          "label": "Summary",
+          "type": "text"
+        },
+        {
+          "id": "files",
+          "label": "Files",
+          "type": "any"
+        }
+      ],
+      "config_fields": []
+    }
+  ],
+  "templates": [
+    {
+      "id": "island-media-kit-imk_export_sequence",
+      "label": "Export saved sequence",
+      "category": "Island Media Kit",
+      "description": "Create/start a saved sequence background job or resume polling it; return verified artifact file manifests on success. Set explicit Arguments before running.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested action. Explicit saved Arguments control it; do not invoke tools."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{\"project_id\":\"\",\"sequence_id\":\"\",\"kind\":\"webm\",\"expected_revision\":null,\"wait_seconds\":3600}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_export_sequence",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_qa_request",
+      "label": "Request staged acceptance",
+      "category": "Island Media Kit",
+      "description": "Explicit non-native acceptance or native-only after non-native completion with a verified linked original. Set explicit Arguments before running.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested action. Explicit saved Arguments control it; do not invoke tools."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_qa_request",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    },
+    {
+      "id": "island-media-kit-imk_qa_get",
+      "label": "Read acceptance report",
+      "category": "Island Media Kit",
+      "description": "Read correlated acceptance reports without starting another run. Set explicit Arguments before running.",
+      "graph": {
+        "nodes": [
+          {
+            "id": "start",
+            "type": "start.chat",
+            "x": 0,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "agent",
+            "type": "pipeline.agent",
+            "x": 240,
+            "y": 0,
+            "config": {
+              "prompt": "Explain the requested action. Explicit saved Arguments control it; do not invoke tools."
+            }
+          },
+          {
+            "id": "arguments",
+            "type": "input.json",
+            "x": 240,
+            "y": 180,
+            "config": {
+              "value": "{}"
+            }
+          },
+          {
+            "id": "action",
+            "type": "island-media-kit.imk_qa_get",
+            "x": 480,
+            "y": 0,
+            "config": {}
+          },
+          {
+            "id": "finish",
+            "type": "pipeline.finish",
+            "x": 720,
+            "y": 0,
+            "config": {
+              "message": "{{text}}"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "source": "start",
+            "target": "agent",
+            "kind": "main"
+          },
+          {
+            "source": "agent",
+            "target": "action",
+            "kind": "main"
+          },
+          {
+            "source": "action",
+            "target": "finish",
+            "kind": "main"
+          },
+          {
+            "source": "arguments",
+            "target": "action",
+            "kind": "data",
+            "source_pin": "value",
+            "target_pin": "arguments"
+          }
+        ]
+      }
+    }
+  ]
+}
