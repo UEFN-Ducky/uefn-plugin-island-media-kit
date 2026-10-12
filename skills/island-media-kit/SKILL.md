@@ -78,8 +78,12 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    `imk_render_get(job_id)` → `progress` 0..100, `phase`; cancel with
    `imk_render_cancel`. Mixed source frame rates refuse native-FPS kinds (mp4,
    prores); use one source rate per sequence.
-   Text clips need `render_context` captured by the panel; export text-free
-   sequences from tools, or ask the user to press Export in the panel.
+   Dip-to-black/white transitions and text clips need `render_context`. From tools,
+   pass a colors-only context for a text-free sequence:
+   `{"version":1,"colors":{"bg":[10,10,12,1],"fg-inverse":[255,255,255,1],"amber":[255,176,0,1],
+   "blue":[60,140,255,1],"green":[60,200,120,1],"red":[230,70,70,1],"border-light":[60,60,70,1]},
+   "fonts":[],"text_metrics":[]}`. Text clips need the panel's captured font metrics,
+   so export those from the panel's Export button.
 9. **Report** the output path, duration, codec and the checks that are still
    manual. Never say a trailer passed GA review; the user confirms the rules.
 
