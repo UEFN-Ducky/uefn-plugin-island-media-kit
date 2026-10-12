@@ -89,7 +89,14 @@ def build(api, core):
             status=item["status"], progress=item["progress"], revision=item["revision"]))
         return dict(ok=True, item=copy.deepcopy(item))
 
-    def capabilities():
+    def capabilities(refresh=False):
+        # A stale observation is not a missing encoder: before queueing or claiming a
+        # native export, re-run the bounded version/codec probes (well under a second).
+        if refresh:
+            from .runtime import observed_runtime
+            observed = observed_runtime()
+            if not observed or int(time.time()*1000)-observed.get("checked_at", 0) > 240000:
+                runtime_status()
         adapter = getattr(core, "render_capabilities", None)
         result = adapter() if callable(adapter) else {}
         result = result if isinstance(result, dict) else {}
@@ -145,7 +152,7 @@ def build(api, core):
             created=now, updated=now, request=request, outputs=[], error=None,
             cancel_requested=False, executor="", attempt_token="", attempt=0, lease_until=0,
             scope_identity=scope_id(), origin_id=str(origin_id or "")[:128])
-        if kind in ("prores", "mp4") and capabilities()[kind].get("available") is not True:
+        if kind in ("prores", "mp4") and capabilities(refresh=True)[kind].get("available") is not True:
             item.update(status="failed", error=dict(code="encoder_unavailable",
                 message=("A real ProRes 422 HQ encoder is unavailable; no MOV was created." if kind == "prores"
                          else "No managed H.264 encoder is available; no MP4 was created.")))
@@ -195,7 +202,7 @@ def build(api, core):
             return dict(ok=False, code="not_claimable", error="Job is not queued for execution.")
         if request_sha256 != before["request"]["sha256"]:
             return dict(ok=False, code="snapshot_mismatch", error="Renderer must load the frozen job request.")
-        if before["kind"] in ("prores", "mp4") and capabilities()[before["kind"]].get("available") is not True:
+        if before["kind"] in ("prores", "mp4") and capabilities(refresh=True)[before["kind"]].get("available") is not True:
             return dict(ok=False, code="encoder_unavailable", error="No approved native encoder is available for this export.")
         item = copy.deepcopy(before)
         item.update(status="running", executor=executor, attempt_token=_uid(),
@@ -300,7 +307,7 @@ def build(api, core):
             return dict(ok=False, code="cancelled", error="Cancelled jobs cannot be resumed.")
         if before["status"] not in ("running", "interrupted", "failed"):
             return dict(ok=False, code="not_recoverable", error="Job is not interrupted or failed.")
-        if retry and before["kind"] in ("prores", "mp4") and capabilities()[before["kind"]].get("available") is not True:
+        if retry and before["kind"] in ("prores", "mp4") and capabilities(refresh=True)[before["kind"]].get("available") is not True:
             return dict(ok=False, code="encoder_unavailable", error="Provision an approved real encoder before retrying.")
         item = copy.deepcopy(before)
         item.update(status="queued" if retry else "interrupted", progress=0, phase="preparing",
