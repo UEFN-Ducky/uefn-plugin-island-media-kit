@@ -3,7 +3,7 @@ const root=__dirname+'/../..',bridge=fs.readFileSync(root+'/ui/bridge.js','utf8'
 const tiles=logic.slice(logic.indexOf('const mdTiles=media.map('),logic.indexOf("const lt=s.lTab"));
 const template={};vm.runInNewContext(fs.readFileSync(root+'/ui/template.js','utf8'),{window:template});
 assert(template.IMK_TEMPLATE.includes('it.hasStatus'));assert(template.IMK_TEMPLATE.includes('it.statusText'));
-function tile(row){const c={media:[row],TI:x=>x,BAD:'var(--red)',IMK:{hue:()=>''},clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),fmtS:t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')};vm.runInNewContext(tiles+';globalThis.result=mdTiles[0];',c);return c.result;}
+function tile(row){const c={media:[row],s:{},tc:t=>String(t),RING:'',TI:x=>x,BAD:'var(--red)',IMK:{hue:()=>''},clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),fmtS:t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')};vm.runInNewContext(tiles+';globalThis.result=mdTiles[0];',c);return c.result;}
 function harness(row){const timers=[],c={state:{pid:'p',media:[row]},setState(fn){Object.assign(this.state,typeof fn==='function'?fn(this.state):fn)},toast(){}};
 const ctx={app:c,scopeGeneration:0,IMK:{hidden:false},chain:Promise.resolve(),revisions:new Map(),pickedPreviews:new Map(),setTimeout:fn=>(timers.push(fn),timers.length),clearTimeout(){},errorSummary:e=>({message:e.message}),download:async id=>id,blobData:async b=>'data:image/png;base64,'+b,imageData:async id=>id};
 vm.runInNewContext(bridge.slice(bridge.indexOf('const linkedWatches='),bridge.indexOf('async function pickMedia(c)'))+bridge.slice(bridge.indexOf('async function hydrate('),bridge.indexOf('async function get(pid)'))+';globalThis.hydrateMedia=hydrate;globalThis.watchMedia=watchLinked;',ctx);
