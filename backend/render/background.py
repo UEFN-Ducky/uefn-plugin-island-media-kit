@@ -285,6 +285,20 @@ def build(api,core,actions):
                     # identity (size, mtime, inode) proves the file was not replaced.
                     paths[media["id"]]=path
                     continue
+                private=data.get("link."+asset["linked_source_id"],sensitive=True) or {}
+                if (private.get("sha256")==asset.get("sha256") and private.get("chunks")
+                        and frozen_stat_matches(private.get("source_stat"),asset.get("source_stat"))
+                        and frozen_stat_matches(private.get("source_stat"),media.get("source_stat"))):
+                    # Ingest hashed this exact file (same size, mtime_ns, device, inode) and
+                    # resolve_linked_source just re-checked the stat: reuse that hash instead
+                    # of reading a multi-gigabyte original again before every export.
+                    paths[media["id"]]=path
+                    sources.append(dict(media_id=media["id"],asset_ref=asset["id"],
+                        sha256=asset["sha256"],size=int(asset["size"]),source_stat=copy.deepcopy(asset["source_stat"]),
+                        width=media.get("w"),height=media.get("h"),input_kind="original-file",
+                        proxy_asset_ref=media.get("proxy_asset_ref"),original_path=str(path),
+                        hash_source="ingest-stat-identity",verified_before=int(time.time()*1000)))
+                    continue
                 adapter,manifest=linked_input(data,asset)
                 whole=hashlib.sha256(); total=0
                 for row in manifest["chunks"]:
@@ -307,7 +321,7 @@ def build(api,core,actions):
                         sha256=asset["sha256"],size=total,source_stat=copy.deepcopy(asset["source_stat"]),
                         width=media.get("w"),height=media.get("h"),input_kind="original-file",
                         proxy_asset_ref=media.get("proxy_asset_ref"),original_path=str(path),
-                        verified_before=int(time.time()*1000)))
+                        hash_source="full-read",verified_before=int(time.time()*1000)))
             return paths
         try:
             check()

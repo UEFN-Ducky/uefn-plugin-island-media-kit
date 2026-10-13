@@ -44,9 +44,19 @@ _EXT = {".mp4":"video/mp4", ".mov":"video/quicktime", ".webm":"video/webm",
         ".flac":"audio/flac", ".ogg":"audio/ogg", ".m4a":"audio/mp4",
         ".png":"image/png", ".jpg":"image/jpeg", ".jpeg":"image/jpeg", ".webp":"image/webp"}
 
-def thumbnail_command(executable, path, duration, index, image=False):
+def frame_sample_count(duration):
+    """8 samples up to 30 minutes, then one per 4 minutes, at most 48 (a 3.7 h capture gets 48)."""
+    try:
+        seconds=float(duration)
+    except (TypeError, ValueError):
+        return 8
+    if seconds<=1800:
+        return 8
+    return max(8,min(48,int(seconds//240)))
+
+def thumbnail_command(executable, path, duration, index, image=False, count=8):
     # Seeking even to zero can discard a JPEG's only frame.
-    seek = [] if image else ["-ss", str(duration*index/8)]
+    seek = [] if image else ["-ss", str(duration*index/count)]
     return [str(executable), "-nostdin", "-hide_banner", "-v", "error", "-xerror",
             *seek, "-protocol_whitelist", "file,pipe", "-i", str(path),
             "-map", "0:v:0", "-frames:v", "1", "-vf",
@@ -363,10 +373,11 @@ def build(api, core):
                 "-protocol_whitelist","file,pipe","-i",str(path)]
             refs=[]
             if metadata.get("w"):
-                for i in range(1 if source["mime"].startswith("image/") else 8):
-                    update("thumbnails",i/8)
+                count=1 if source["mime"].startswith("image/") else frame_sample_count(duration)
+                for i in range(count):
+                    update("thumbnails",i/count)
                     argv=thumbnail_command(pair[0],path,duration,i,
-                        image=source["mime"].startswith("image/"))
+                        image=source["mime"].startswith("image/"),count=count)
                     refs.append(derivative(argv,"frame.png","image/png",duration,"thumbnails"))
             wave=None
             if metadata.get("has_audio"):
@@ -375,7 +386,7 @@ def build(api, core):
                     "-map","[preview]","-frames:v","1","-c:v","png","-f","image2pipe","pipe:1"],
                     "wave.png","image/png",duration,"waveform")
             # Preserve independently observed metadata and previews if proxy encoding fails.
-            frame_samples=[dict(asset_ref=ref, source_seconds=duration*i/8,
+            frame_samples=[dict(asset_ref=ref, source_seconds=duration*i/max(1,len(refs)),
                 timestamp_origin="requested_seek", width_max=320, height_max=180)
                 for i,ref in enumerate(refs)]
             observed_fields=dict(metadata, frame_refs=refs, frame_samples=frame_samples, wave_ref=wave,

@@ -71,8 +71,10 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    returns `readiness.checks` (`length_15_30`, `project_16_9`, `sources_16_9`,
    `no_ga_flagged_moments`, `manual_rules`).
 8. **Export**: `imk_export_sequence(project_id, sequence_id, kind, expected_revision,
-   wait_seconds=600)` creates the frozen job, starts the background ffmpeg render on
-   the original file and waits. `status=="succeeded"` → `files[0].manifest.
+   wait_seconds=240)` creates the frozen job, starts the background ffmpeg render on
+   the original file and waits at most 240 s per call. While `status` is `running`,
+   call it again with `job_id` (and the same `wait_seconds`) until it is terminal.
+   `status=="succeeded"` → `files[0].manifest.
    local_output_path` is the finished file on this PC (also `imk_asset_get(asset_id,
    index)` streams the verified bytes in 8 MiB chunks). Progress while waiting:
    `imk_render_get(job_id)` → `progress` 0..100, `phase`; cancel with

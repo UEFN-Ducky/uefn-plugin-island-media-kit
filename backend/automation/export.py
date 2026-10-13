@@ -2,6 +2,8 @@
 import time
 from ..gateway.exports import wrap_export_actions
 
+MAX_WAIT_SECONDS = 240
+
 
 def build(api, core, actions):
     lifecycle = wrap_export_actions(actions)
@@ -14,6 +16,9 @@ def build(api, core, actions):
             wait_seconds = int(wait_seconds)
         if type(wait_seconds) is not int or not 0 <= wait_seconds <= 3600:
             return dict(ok=False, code="invalid_arguments", error="Wait seconds must be an integer in 0..3600.")
+        # One call never waits longer than the panel transport keeps a request open;
+        # a still-running job comes back with job_id and the caller resumes.
+        wait_seconds = min(wait_seconds, MAX_WAIT_SECONDS)
         if not isinstance(job_id, str):
             return dict(ok=False, code="invalid_arguments")
         if not job_id:
@@ -65,7 +70,11 @@ def build(api, core, actions):
                 return dict(ok=False, code="artifact_unavailable", job_id=job_id, files=[])
         elif job["status"] in ("failed", "cancelled"):
             result["code"] = job["status"]
-        result["text"] = "Export " + job["status"] + "; " + str(len(result["files"])) + " verified file references."
+        if job["status"] in ("queued", "running"):
+            result["text"] = ("Export " + job["status"] + " at " + str(int(job.get("progress") or 0)) + "%; call imk_export_sequence again with job_id="
+                + job_id + " (each call waits at most " + str(MAX_WAIT_SECONDS) + " s).")
+        else:
+            result["text"] = "Export " + job["status"] + "; " + str(len(result["files"])) + " verified file references."
         return result
 
     return {"imk_export_sequence": imk_export_sequence}
