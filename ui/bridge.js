@@ -345,15 +345,15 @@ async function analyze(c){
  if(!pid||c.state.analyzing)return false;
  if(await c.save()!==true){c.toast('Save the project before analysing.');return false}
  const current=()=>app===c&&generation===scopeGeneration&&c.state.pid===pid;
- const targets=c.state.media.filter(m=>m.kind==='video'&&m.source_kind==='linked'&&m.ingest_status==='ready'&&Number.isFinite(m.duration)&&m.duration>0&&c.state.clips.some(cl=>cl.mediaId===m.id));
- if(!targets.length){c.toast('Place a processed video on the timeline first.');return false}
+ const ready=c.state.media.filter(m=>m.kind==='video'&&m.source_kind==='linked'&&m.ingest_status==='ready'&&Number.isFinite(m.duration)&&m.duration>0);
+ const used=ready.filter(m=>c.state.clips.some(cl=>cl.mediaId===m.id));
+ // A long recording with nothing on the timeline yet is sampled in twelve 90 s windows
+ // spread across its length; the strongest cuts become the shot pool for the AI cut.
+ const longUnused=ready.filter(m=>!used.includes(m)&&m.duration>1200);
+ const targets=used.length?used:longUnused.length?longUnused:ready.filter(m=>m.duration<=1200);
+ if(!targets.length){c.toast('Add a processed video first.');return false}
  c.setState({analyzing:true,aProg:0,aStage:'Analyzing footage'});
- try{
-  for(const m of targets){
-   const used=c.state.clips.filter(cl=>cl.mediaId===m.id);
-   let start=Math.max(0,Math.min(...used.map(cl=>cl.in||0))),end=Math.min(m.duration,Math.max(...used.map(cl=>cl.out||0)));
-   if(m.duration<=600){start=0;end=0}
-   else{start=Math.max(0,start-5);end=Math.min(m.duration,end+5)}
+ const analyse=async(m,start,end,label,base,weight)=>{
    const span=(end||m.duration)-start;
    const started=await rpc('imk_shots_start',{project_id:pid,media_id:m.id,threshold:.3,start,end});
    let job=started.item;
@@ -362,13 +362,35 @@ async function analyze(c){
     if(!current())break;
     job=(await rpc('imk_shots_get',{job_id:job.id})).item;
     const done=Math.max(0,(job?.processed_seconds||0)-start);
-    c.setState({aStage:'Analyzing '+m.name,aProg:Math.min(99,Math.round(done/Math.max(.001,span)*100))});
+    c.setState({aStage:label,aProg:Math.min(99,Math.round(base+weight*done/Math.max(.001,span)))});
    }
-   if(!current())return false;
+   if(!current())return null;
    if(job?.status!=='completed')throw Error(job?.error||'Scene analysis did not complete.');
-   const lo=start,hi=end||m.duration,cuts=(job.result?.cuts||[]).filter(q=>q.seconds>lo+.25&&q.seconds<hi-.25);
-   const edges=[lo,...cuts.map(q=>q.seconds),hi],scenes=[];
-   for(let i=0;i<edges.length-1;i++){const a=edges[i],b=edges[i+1];if(b-a<.25)continue;const score=i===0?.5:Math.min(1,cuts[i-1].score);scenes.push({id:scenes.length,start:a,end:b,tag:'Scene',score:Math.round(score*100),flag:null})}
+   return job.result?.cuts||[];
+ };
+ const toScenes=(lo,hi,cuts,idBase)=>{const inside=cuts.filter(q=>q.seconds>lo+.25&&q.seconds<hi-.25),edges=[lo,...inside.map(q=>q.seconds),hi],scenes=[];
+  for(let i=0;i<edges.length-1;i++){const a=edges[i],b=edges[i+1];if(b-a<.25)continue;const score=i===0?.5:Math.min(1,inside[i-1].score);scenes.push({id:idBase+scenes.length,start:a,end:b,tag:'Scene',score:Math.round(score*100),flag:null})}
+  return scenes};
+ try{
+  for(const m of targets){
+   let scenes=[];
+   if(longUnused.includes(m)){
+    const windows=12,len=90,step=(m.duration-len)/(windows-1);
+    for(let w=0;w<windows;w++){
+     const start=Math.max(0,Math.round(w*step)),end=Math.min(m.duration,start+len);
+     const cuts=await analyse(m,start,end,'Sampling '+m.name+' · window '+(w+1)+'/'+windows,w*100/windows,100/windows);
+     if(cuts===null)return false;
+     scenes=scenes.concat(toScenes(start,end,cuts,scenes.length));
+    }
+   }else{
+    const mine=c.state.clips.filter(cl=>cl.mediaId===m.id);
+    let start=mine.length?Math.max(0,Math.min(...mine.map(cl=>cl.in||0))):0,end=mine.length?Math.min(m.duration,Math.max(...mine.map(cl=>cl.out||0))):0;
+    if(m.duration<=600){start=0;end=0}
+    else if(mine.length){start=Math.max(0,start-5);end=Math.min(m.duration,end+5)}
+    const cuts=await analyse(m,start,end,'Analyzing '+m.name,0,100);
+    if(cuts===null)return false;
+    scenes=toScenes(start,end||m.duration,cuts,0);
+   }
    c.setState(s=>({media:s.media.map(x=>x.id===m.id?{...x,scenes}:x)}));
   }
   if(await c.save()!==true)throw Error('Scene rows could not be saved.');
