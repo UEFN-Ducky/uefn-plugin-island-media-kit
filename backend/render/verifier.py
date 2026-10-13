@@ -239,13 +239,16 @@ def inspect(data, asset, request, cancel=None):
             return dict(ok=False, code="verification_unavailable", error="The managed decoder is no longer present.")
         ffmpeg, ffprobe = map(str, pair)
         observation = _Frames()
+        # Two full decodes of the stored bytes through a pipe: a 1.2 GB ProRes master needs
+        # minutes, not the two that suit a WebM review copy. Budget one second per 4 MiB.
+        budget = 120 + int(int(asset.get("size") or 0) / (4 * 1024 * 1024))
         entries = ("stream=index,codec_name,codec_type,codec_tag_string,width,height,pix_fmt,"
                    "avg_frame_rate,r_frame_rate,channels,sample_rate:"
                    "format=format_name,duration:"
                    "frame=media_type,stream_index,best_effort_timestamp_time,pkt_duration_time,duration_time,nb_samples")
         first = _stream_process([ffprobe, "-v", "error", "-err_detect", "explode", "-show_streams",
             "-show_format", "-show_frames", "-show_entries", entries, "-of", "compact=p=1:nk=0",
-            "-i", "pipe:0"], data, asset, observation.line, cancel)
+            "-i", "pipe:0"], data, asset, observation.line, cancel, timeout=budget)
         if not first.get("ok"):
             return dict(first, error="Native frame inspection did not complete successfully.")
         videos = [(i, s) for i, s in observation.streams.items() if s.get("codec_type") == "video"]
@@ -295,7 +298,7 @@ def inspect(data, asset, request, cancel=None):
         second = _stream_process([ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-xerror",
             "-err_detect", "explode", "-i", "pipe:0", "-map", "0:v:0", "-map", "0:a:0?",
             "-progress", "pipe:1", "-nostats", "-fps_mode", "passthrough", "-f", "null", "-"],
-            data, asset, on_progress, cancel)
+            data, asset, on_progress, cancel, timeout=budget)
         if not second.get("ok"):
             return dict(second, error="The full native decoder rejected the stored media.")
         if progress.get("progress") != "end" or int(progress.get("frame", 0)) != frames["count"]:
