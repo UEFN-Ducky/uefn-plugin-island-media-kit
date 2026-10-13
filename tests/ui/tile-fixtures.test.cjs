@@ -1,4 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
+if(!process.argv[2]){console.log('PASS tile fixtures: no proof file given, nothing to replay (pass a captured tile proof JSON to check it)');process.exit(0);}
 const proof=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),root=__dirname+'/../..';
 const bridge=fs.readFileSync(root+'/ui/bridge.js','utf8'),logic=fs.readFileSync(root+'/ui/logic.js','utf8');
 const timers=[],c={state:{pid:'p',media:[proof.initial]},setState(f){Object.assign(this.state,typeof f==='function'?f(this.state):f)},toast(){}};

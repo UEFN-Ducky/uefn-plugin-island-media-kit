@@ -291,7 +291,8 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             graph.append("["+full+"]trim=start="+num(a-origin)+":end="+num(b-origin)+"["+active+"]")
             full=active
         if colors:
-            theme_graph(graph,full,graded,"th"+prefix,c,(local if held else origin-float(c["start"])),colors,num,w,h,fps,extent)
+            theme_graph(graph,full,graded,"th"+prefix,c,(local if held else origin-float(c["start"])),colors,num,w,h,fps,extent,
+                None if held else (a-origin,b-origin))
         else:
             graph.append("["+full+"]null["+graded+"]")
         effected="effected"+prefix

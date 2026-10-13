@@ -117,7 +117,11 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
             pre=prefix+"wpre"
             graph.append("["+full_layer+"]"+",".join(chain)+"["+pre+"]")
             full_layer=pre
-        graph.append("color=c=white:s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+n(extent)+",format=gray,geq=lum='255*("+alpha+")'["+mask+"]")
+        # The mask expression only runs across the transition window (plus two frames so the
+        # last evaluated frame is already at e=1); outside it the white source passes through
+        # untouched, which is the fully-revealed mask the layer needs after the transition.
+        window="between(t,"+n(max(0,start))+","+n(start+dur+2/fps)+")"
+        graph.append("color=c=white:s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+n(extent)+",format=gray,geq=lum='255*("+alpha+")':enable='"+window+"'["+mask+"]")
         graph.append("["+mask+"]scale="+str(w)+":"+str(h)+":flags="+flags+"["+up+"]")
         graph.append("["+full_layer+"]split=2["+base+"]["+keep+"]")
         graph.append("["+keep+"]alphaextract["+plane+"]")

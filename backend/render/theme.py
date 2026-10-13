@@ -21,11 +21,16 @@ def constant_tint(rgba, alpha, render):
     a=render(alpha)
     return "lutrgb="+":".join(name+"='clip(val*(1-"+a+")+"+render(value)+"*"+a+",0,255)'" for name,value in zip(("r","g","b"),rgba[:3]))
 
-def mask_tint(graph, source, output, prefix, rgba, alpha, sw, sh, w, h, fps, extent, render, flags="neighbor"):
-    """Composite a color through an alpha mask evaluated on a small plane, keeping the layer alpha."""
+def mask_tint(graph, source, output, prefix, rgba, alpha, sw, sh, w, h, fps, extent, render, flags="neighbor", window=None):
+    """Composite a color through an alpha mask evaluated on a small plane, keeping the layer alpha.
+
+    ``window`` = (start, end) in output seconds: the mask expression only runs while the clip is
+    on screen; outside it the transparent fill passes through and costs nothing per pixel.
+    """
     mask=prefix+"m"; up=prefix+"mu"; keep=prefix+"k"; base=prefix+"b"; alpha_plane=prefix+"a"; over=prefix+"o"
-    graph.append("color=c="+color_literal(rgba)+":s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+render(extent)+
-        ",format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*min(1,max(0,"+alpha+"))'["+mask+"]")
+    gate="" if window is None else ":enable='between(t,"+render(max(0.,window[0]))+","+render(window[1])+")'"
+    graph.append("color=c="+color_literal(rgba)+"@0:s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+render(extent)+
+        ",format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*min(1,max(0,"+alpha+"))'"+gate+"["+mask+"]")
     graph.append("["+mask+"]scale="+str(w)+":"+str(h)+":flags="+flags+"["+up+"]")
     graph.append("["+source+"]split=2["+base+"]["+keep+"]")
     graph.append("["+keep+"]alphaextract["+alpha_plane+"]")
@@ -33,7 +38,7 @@ def mask_tint(graph, source, output, prefix, rgba, alpha, sw, sh, w, h, fps, ext
     graph.append("["+over+"]["+alpha_plane+"]alphamerge["+output+"]")
     return output
 
-def theme_graph(graph, source, output, prefix, clip, local, colors, render, w, h, fps, extent):
+def theme_graph(graph, source, output, prefix, clip, local, colors, render, w, h, fps, extent, window=None):
     """Append the Appearance-dependent stages for one layer; returns the output label."""
     chain=[]
     stages=[]  # (kind, payload)
@@ -76,7 +81,7 @@ def theme_graph(graph, source, output, prefix, clip, local, colors, render, w, h
             flush(chain,label); current=label; chain=[]
         rgba,alpha,sw,sh,flags=payload
         label=prefix+"t"+str(index); index+=1
-        mask_tint(graph,current,label,prefix+"t"+str(index),rgba,alpha,sw,sh,w,h,fps,extent,render,flags)
+        mask_tint(graph,current,label,prefix+"t"+str(index),rgba,alpha,sw,sh,w,h,fps,extent,render,flags,window)
         current=label
     if chain:
         flush(chain,output)
