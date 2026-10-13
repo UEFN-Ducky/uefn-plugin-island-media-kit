@@ -172,9 +172,17 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             outs=["s"+stream+str(source_inputs[mid])+"_"+str(i) for i in range(len(ids))]
             graph.append("["+str(source_inputs[mid])+":"+stream+":0]"+split+"="+str(len(ids))+"".join("["+s+"]" for s in outs))
             labels.update(zip(ids,outs))
-    def make_layer(c, source_label, prefix, held=False):
+    def make_layer(c, source_label, prefix, held=False, hold_start=0., hold_duration=None):
+        """held: the predecessor's last frame, frozen only across [hold_start, hold_start+hold_duration]
+        (the transition window) instead of the whole timeline, so eleven frozen layers do not each
+        push 1,500 graded frames through the graph."""
         mid=c["mediaId"]
         m=media[mid]
+        if held and hold_duration is None:
+            hold_duration=extent
+        hold_frames=(math.ceil(Fraction(str(hold_duration))*fps)+1) if held else 0
+        hold_span=float(Fraction(hold_frames,1)/fps) if held else 0.
+        first_hold_frame=math.ceil(Fraction(str(hold_start))*fps) if held else 0
         seeked=input_offsets.get(clip_input_key(c),0.)>0 if m["kind"]=="video" else False
         speed=float(c["speed"])
         window=clip_window(c,float(c["start"]), (float(c["out"])-float(c["in"]))/speed) if held else clip_window(c,origin,extent)
@@ -218,7 +226,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             # Seek the decoded frame at/before the browser hold clock, including low-fps originals.
             filters[:3]=["trim=start="+num(start)+":end="+num(end),
                 "reverse", "trim=end_frame=1", "setpts=PTS-STARTPTS",
-                "tpad=stop_mode=clone:stop_duration="+num(extent), "fps="+str(fps)]
+                "tpad=stop_mode=clone:stop_duration="+num(hold_span), "fps="+str(fps)]
         cached_still=(m["kind"]=="image" and mid not in animations and not held
             and c["effect"] in STATIC_STILL_EFFECTS
             and (Fraction(str(a-origin))*fps).denominator==1
@@ -252,7 +260,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         if held:
             filters.append("trim=end_frame=1")
         layer_start=(float(Fraction(math.ceil(Fraction(str(a-origin))*fps),1)/fps)
-            if cached_still else a-origin)
+            if cached_still else float(Fraction(first_hold_frame,1)/fps) if held else a-origin)
         filters.append("setpts=PTS+"+num(layer_start)+"/TB")
         layer="layer"+prefix; output="mix"+prefix
         if c["effect"] in TIME_GAIN_EFFECTS and not baked_text:
@@ -268,10 +276,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         # Match the original global canvas frame lattice for fractional starts.
         first_canvas_frame=math.ceil(Fraction(str(a-origin))*fps)
         last_canvas_frame=math.ceil(Fraction(str(b-origin))*fps)
-        canvas_duration=extent if held else float(Fraction(max(1,last_canvas_frame-first_canvas_frame),1)/fps)
+        canvas_duration=hold_span if held else float(Fraction(max(1,last_canvas_frame-first_canvas_frame),1)/fps)
         if cached_still:
             canvas_duration=float(1/fps)
-        canvas_clock="" if held else ",setpts=PTS+"+str(first_canvas_frame)
+        canvas_clock=",setpts=PTS+"+str(first_hold_frame if held else first_canvas_frame)
         graph.append("color=c=black@0:s="+str(w)+"x"+str(h)+":r="+str(fps)+":d="+num(canvas_duration)+",format=rgba"+canvas_clock+"["+blank+"]")
         if affine:
             c={**c,"x":0,"y":0}
@@ -295,7 +303,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             graded=repeated
         if held:
             frozen=prefix+"frozen"
-            graph.append("["+graded+"]trim=end_frame=1,tpad=stop_mode=clone:stop_duration="+num(extent)+",setpts=PTS-STARTPTS,colorchannelmixer=aa="+num(c["opacity"])+"["+frozen+"]")
+            graph.append("["+graded+"]trim=end_frame=1,tpad=stop_mode=clone:stop_duration="+num(hold_span)+",setpts=PTS-STARTPTS+"+num(layer_start)+"/TB,colorchannelmixer=aa="+num(c["opacity"])+"["+frozen+"]")
             return frozen
         return graded
     current="base"
@@ -306,7 +314,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         predecessor=None
         if c["id"] in held_clips:
             prev,key=held_clips[c["id"]]
-            predecessor=make_layer(prev,video_labels[key],"held"+str(index),held=True)
+            incoming_length=(float(c["out"])-float(c["in"]))/float(c["speed"])
+            predecessor=make_layer(prev,video_labels[key],"held"+str(index),held=True,
+                hold_start=max(0.,float(c["start"])-origin),
+                hold_duration=min(float(c.get("transDur",.5)),incoming_length))
         if c.get("trans") in ("dipBlack","dipWhite"):
             c={**c,"_transition_rgba":colors["bg" if c["trans"]=="dipBlack" else "fg-inverse"]}
         output="mix"+str(index)
