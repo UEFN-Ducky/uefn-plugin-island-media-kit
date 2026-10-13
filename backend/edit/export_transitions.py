@@ -129,7 +129,9 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
             raise ValueError("Resolved frozen dip color is required.")
         enable+="*gt("+incoming_opacity.replace("T","t")+",0.001)"
         dip=prefix+"dip"; faded=prefix+"dipfade"
-        graph.append("color=c="+color_literal(rgba)+":s="+str(w)+"x"+str(h)+":r="+str(fps)+":d="+n(extent)+",format=rgba["+dip+"]")
-        graph.append("["+dip+"]geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(1-("+k+"))'["+faded+"]")
+        # The dip is a uniform colour whose alpha follows the clock: evaluate it on a
+        # 2x2 source and scale up, instead of a per-pixel expression over the frame.
+        graph.append("color=c="+color_literal(rgba)+":s=2x2:r="+str(fps)+":d="+n(extent)+",format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(1-("+k+"))'["+dip+"]")
+        graph.append("["+dip+"]scale="+str(w)+":"+str(h)+":flags=neighbor["+faded+"]")
         graph.append("["+mixed+"]["+faded+"]overlay=0:0:format=auto:eof_action=pass:repeatlast=0:enable='"+enable+"'["+output+"]")
     return output
