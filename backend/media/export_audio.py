@@ -23,7 +23,7 @@ def _tempo(speed):
     parts.append("atempo=" + _n(speed))
     return parts
 
-def compile_audio(request, source_inputs, sample_count, extent):
+def compile_audio(request, source_inputs, sample_count, extent, input_offsets=None):
     """Return clauses ending in aout. Hidden lanes remain audible, muted lanes do not.
     
     HTMLMediaElement preservesPitch defaults to true: use atempo, not asetrate.
@@ -42,6 +42,7 @@ def compile_audio(request, source_inputs, sample_count, extent):
         raise ValueError("Nonnegative audio range start is required.")
     media = {m["id"]: m for m in request["media"]}
     lanes = {l["id"]: l for l in request["sequence"]["lanes"]}
+    input_offsets = input_offsets or {}
     graph = ["anullsrc=r=48000:cl=stereo,atrim=end_sample=" + str(sample_count) + "[ex_silence]"]
     selected, uses, observations = [], {}, []
     ids = set()
@@ -69,26 +70,28 @@ def compile_audio(request, source_inputs, sample_count, extent):
             continue
         if m.get("has_audio") is not True:
             raise ValueError("Verified source audio metadata is required.")
-        if m["id"] not in source_inputs:
+        input_key = "clip:" + str(c["id"]) if ("clip:" + str(c["id"])) in source_inputs else m["id"]
+        if input_key not in source_inputs:
             raise ValueError("Verified original stream index is missing.")
+        offset = float(input_offsets.get(input_key, 0))
         delay = round(Fraction(str(a - origin)) * SR)
         end_sample = min(sample_count, round(Fraction(str(b - origin)) * SR))
         if end_sample <= delay:
             continue
         local = a - c["start"]
         row = dict(clip=c, media=m, local=local, source_start=c["in"] + local * speed,
-            source_end=c["in"] + (b - c["start"]) * speed,
+            source_end=c["in"] + (b - c["start"]) * speed, input_offset=offset,
             delay_samples=delay, active_samples=end_sample-delay, length=length)
         selected.append(row)
-        uses.setdefault(m["id"], []).append(len(selected)-1)
+        uses.setdefault(input_key, []).append(len(selected)-1)
         observations.append(dict(clip_id=c["id"], media_id=m["id"], hidden_lane=bool(lane.get("hide")),
             source_start=row["source_start"], source_end=row["source_end"], speed=speed,
             start_sample=delay, end_sample=end_sample, volume=c["volume"],
             fade_in=c["fadeIn"], fade_out=c["fadeOut"], pitch_preserved=True))
     labels = {}
-    for mid, indices in uses.items():
+    for input_key, indices in uses.items():
         outs = ["ex_src" + str(i) for i in indices]
-        graph.append("[" + str(source_inputs[mid]) + ":a:0]asplit=" + str(len(outs)) + "".join("[" + s + "]" for s in outs))
+        graph.append("[" + str(source_inputs[input_key]) + ":a:0]asplit=" + str(len(outs)) + "".join("[" + s + "]" for s in outs))
         labels.update(zip(indices, outs))
     mix = ["ex_silence"]
     for i, row in enumerate(selected):

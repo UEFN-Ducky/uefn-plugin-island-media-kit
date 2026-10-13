@@ -116,8 +116,18 @@ async function putNow(p){
  const generation=scopeGeneration;
  let revision=revisions.get(p.id);
  if(revision===undefined){const created=await rpc('imk_project_create',{name:p.name,fields:{id:p.id}});revision=created.revision;revisions.set(p.id,revision)}
- let current=(await rpc('imk_project_get',{project_id:p.id})).item;
- if(current.revision!==revision)throw Error('Project changed externally. Reopen it before saving.');
+ let current=(await rpc('imk_project_get',{project_id:p.id})).item,rebased=false;
+ if(current.revision!==revision){
+  // Ducky's tools edited this project while the panel was open (new sequence, trimmed clips, linked media).
+  // The sequence being edited here wins; every other sequence and media row comes from the server.
+  const mine=p.video||{},theirs=current.video||{},seqCur=mine.seqCur||theirs.seqCur;
+  const mineSeq=(mine.seqs||[]).find(q=>q.id===seqCur);
+  const seqs=(theirs.seqs||[]).map(q=>mineSeq&&q.id===mineSeq.id?mineSeq:q);
+  if(mineSeq&&!seqs.some(q=>q.id===mineSeq.id))seqs.push(mineSeq);
+  const mediaRows=[...(theirs.media||[])];for(const m of mine.media||[])if(!mediaRows.some(x=>x.id===m.id))mediaRows.push(m);
+  p.video={...theirs,...mine,seqs,media:mediaRows,seqCur};
+  revision=current.revision;revisions.set(p.id,revision);rebased=true;
+ }
  async function change(method,params){
   if(generation!==scopeGeneration)throw Error('Data scope changed during save.');
   const result=await rpc(method,{project_id:p.id,...params,expected_revision:revision,origin_id:origin});
@@ -179,6 +189,7 @@ async function putNow(p){
   }
  }
  if(generation!==scopeGeneration)throw Error('Data scope changed during save.');
+ if(rebased){app?.toast('Merged changes made outside the panel.');const id=p.id;setTimeout(()=>{if(app?.state.pid===id&&app.state.saveState!=='Unsaved')app.openProject({id,_summary:true})},0)}
  return p;
 }
 async function exportArtwork(c,variant,key){
@@ -368,7 +379,7 @@ async function analyze(c){
 }
 function watchLinkedRow(row,pid){watchLinked(row,pid)}
 async function duplicate(p){const r=await rpc('imk_project_duplicate',{project_id:p.id,name:p.name+' copy'});revisions.set(r.item.id,r.revision);return hydrate(r.item,r.item.id)}
-async function refresh(event){if(!app||mutating||(window.IMKAcceptance?.running||window.IMKAudioReference?.running)||event.origin_id===origin)return;try{const rows=await all();app.setState({projects:rows});const p=rows.find(p=>p.id===app.state.pid);if(p){if(app.state.saveState==='Unsaved'||app.state.saveState==='Saving…'){app.toast('Project changed externally. Save conflict: reopen the project to load its latest revision.');return}await app.openProject(p)}else if(app.state.pid){app.setState({pid:null,tab:'home'})}}catch(e){app.toast(e.message)}}
+async function refresh(event){if(!app||mutating||(window.IMKAcceptance?.running||window.IMKAudioReference?.running)||event.origin_id===origin)return;try{const rows=await all();app.setState({projects:rows});const p=rows.find(p=>p.id===app.state.pid);if(p){if(app.state.saveState==='Saving…')return;await app.openProject(p)}else if(app.state.pid){app.setState({pid:null,tab:'home'})}}catch(e){app.toast(e.message)}}
 window.addEventListener('message',async ev=>{if(ev.source&&ev.source!==parent||ev.data?.channel!==channel)return;const d=ev.data;if(pending.has(d.id)){const p=pending.get(d.id);clearTimeout(p.timer);pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error||'Ducky bridge error'));return}const e=d.event;if(!e)return;if(e.type==='panel.visibility'){if(typeof e.visible!=='boolean')return;IMK.hidden=!e.visible;if(IMK.hidden){stopRenderPoll();app?.pause();cancelAnimationFrame(app?.raf)}else if(app){app.last=performance.now();app.loop();resumeRenderPoll()}}if(e.type==='plugin_scope_changed'){cancelUploads();stopRenderPoll();scopeGeneration++;app?.pause();if(app){app.loading=true;app.setState({pid:null,tab:'home',projects:[],saveState:''});clearTimeout(app.st);app.loading=false}pickedPreviews.clear();revisions.clear();assets.clear();uploads.clear();uriUploads.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();refresh({})}if(e.type==='appearance_theme'){app?.queue();app?.draw(app.tNow||0)}if(e.type==='imk_project_changed')refresh(e);if(e.type==='imk_job_changed'&&app&&!IMK.hidden){resumeRenderPoll()}if(e.type==='imk_action'&&(e.action||e.payload?.action)==='artwork.render'){const action=e.action?e:e.payload;const job=await rpc('imk_artwork_job_get',{job_id:action.job_id}).catch(()=>null);if(job?.item?.origin_id!==origin)await artwork(action).catch(error=>app?.toast(error.message));return}if(e.type==='imk_action'&&app){await refresh(e);if(e.payload?.tab)app.setState({tab:e.payload.tab})}});
 async function fonts(){if(!window.IMKFontsReady)throw Error('Bundled content fonts are unavailable.');await window.IMKFontsReady;if(window.IMKFontError)throw Error(window.IMKFontError);IMK.fontsReady=true;return true}
 window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,put,del,duplicate,variant:variantAction,idle:()=>chain},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},media:{pick:pickMedia,watch:watchLinkedRow},artwork:{download:exportArtwork},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};

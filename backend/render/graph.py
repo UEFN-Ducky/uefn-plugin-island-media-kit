@@ -15,6 +15,12 @@ from ..edit.export_transitions import compile_transition, previous_hold, TRANSIT
 from ..edit.export_timing import clip_window
 
 STATIC_STILL_EFFECTS=frozenset(("none","bw","comic","blur","chroma","vapor","filmic","vignette"))
+# Each video/audio clip opens its own seeked input: a 3.7 h capture is read only
+# around the seconds a clip uses, instead of being decoded from zero per segment.
+SEEK_MARGIN=1.0
+
+def clip_input_key(c):
+    return "clip:"+str(c["id"])
 
 class UnsupportedComposition(ValueError):
     pass
@@ -88,17 +94,31 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         paths[mid]=resource["path"]
         c.update(mediaId=mid,kind="image",scale=1,x=0,y=0,rot=0,flip=False,fit="contain")
     visual_seq={**seq,"clips":clips}
-    argv, graph, source_inputs = [], [], {}
+    # -copyts keeps absolute source timestamps on seeked inputs, so every trim
+    # and clock expression below stays in source seconds.
+    argv, graph, source_inputs, input_offsets = ["-copyts"], [], {}, {}
     for mid, m in media.items():
         if mid not in paths or m.get("demo") or m.get("kind") not in ("video","audio","image"):
             raise UnsupportedComposition("Every source needs a verified original file.")
+        if m["kind"] != "image":
+            continue
         source_inputs[mid] = len(source_inputs)
         if mid in animations:
             argv += ["-framerate",str(animations[mid]["fps"]),"-start_number","0"]
             paths[mid]=animations[mid]["pattern"]
-        elif m["kind"] == "image":
+        else:
             argv += ["-framerate",str(fps)]
         argv += ["-protocol_whitelist","file,pipe","-i",str(paths[mid])]
+    for c in clips:
+        m=media.get(c.get("mediaId"))
+        if not m or m["kind"] not in ("video","audio"):
+            continue
+        key=clip_input_key(c)
+        offset=max(0.,float(c["in"])-SEEK_MARGIN)
+        source_inputs[key]=len(source_inputs)
+        input_offsets[key]=offset
+        seek=["-ss",num(offset)] if offset>0 else []
+        argv += [*seek,"-t",num(float(c["out"])+SEEK_MARGIN-offset),"-protocol_whitelist","file,pipe","-i",str(paths[m["id"]])]
     graph.append("color=c="+(color_literal(colors["bg"]) if colors else "black")+":s="+str(w)+"x"+str(h)+":r="+str(fps)+":d="+num(extent)+",format=rgba[base]")
     ordered = []
     for lane in reversed(lanes):
@@ -133,7 +153,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
                 raise UnsupportedComposition("Unsupported original effect: "+str(c.get("effect"))+". Available: "+", ".join(SUPPORTED_EFFECTS)+".")
             if (c.get("temp",0) or c.get("effect") in ("flash", "vhs", "vapor", "filmic", "vignette")) and not colors:
                 raise UnsupportedComposition("Capture version 1 render context before Appearance-dependent export.")
-            video_uses.setdefault(mid,[]).append(c["id"])
+            video_uses.setdefault(clip_input_key(c) if m["kind"]=="video" else mid,[]).append(c["id"])
     for c in ordered:
         if c["id"] not in {cid for ids in video_uses.values() for cid in ids}:
             continue
@@ -145,7 +165,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
                 raise UnsupportedComposition("Held predecessor needs a verified visual original.")
             key = "held_" + c["id"]
             held_clips[c["id"]] = (prev, key)
-            video_uses.setdefault(mid, []).append(key)
+            video_uses.setdefault(clip_input_key(prev) if media[mid]["kind"]=="video" else mid, []).append(key)
     video_labels = {}
     for uses, labels, stream, split in ((video_uses,video_labels,"v","split"),):
         for mid, ids in uses.items():
@@ -155,6 +175,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
     def make_layer(c, source_label, prefix, held=False):
         mid=c["mediaId"]
         m=media[mid]
+        seeked=input_offsets.get(clip_input_key(c),0.)>0 if m["kind"]=="video" else False
         speed=float(c["speed"])
         window=clip_window(c,float(c["start"]), (float(c["out"])-float(c["in"]))/speed) if held else clip_window(c,origin,extent)
         length=window["length"]; a=window["a"]; b=window["b"]; local=window["local"]
@@ -178,7 +199,8 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         # Retain the frame preceding a fractional trim clock. FPS timestamps
         # round upward so output clocks hold the last source PTS at/before them.
         # STARTPTS after trim would silently move that clock to the next frame.
-        filters=["setpts=PTS-STARTPTS,trim=end="+num(end),
+        # A seeked input keeps absolute timestamps (-copyts); only unseeked inputs rebase.
+        filters=[("trim=end=" if seeked else "setpts=PTS-STARTPTS,trim=end=")+num(end),
             "settb=AVTB,setpts=(PTS-"+num(start)+"/TB)/"+num(speed),
             "fps="+str(fps)+":round=up:start_time=0",
             "scale="+str(tw)+":"+str(th)+":flags=bilinear","format=rgba",
@@ -282,7 +304,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         if not static_composite(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin):
             compile_transition(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin,previous_layer=predecessor)
         current=output
-    audio_plan=compile_audio(request,source_inputs,samples,extent)
+    audio_plan=compile_audio(request,source_inputs,samples,extent,input_offsets=input_offsets)
     graph.extend(audio_plan["graph"])
     pixel_format={"webm":"yuv444p","mp4":"yuv420p"}.get(spec["container"],"yuv422p10le")
     graph.append("["+current+"]trim=end_frame="+str(count)+",setpts=PTS-STARTPTS,scale=out_color_matrix=bt709:out_range=tv,format="+pixel_format+"[vout]")
