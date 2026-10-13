@@ -123,7 +123,7 @@ class TransitionsPack(unittest.TestCase):
                         # so the centre is a blue/red mix and the corner is still the held red.
                         self.assertGreater(px(mid, 32, 24)[2], 90)
                         self.assertGreater(px(mid, 32, 24)[0], 90)
-                        self.assertGreaterEqual(px(mid, 1, 1)[0], 250)
+                        self.assertGreaterEqual(px(mid, 1, 1)[0], 250)  # bicubic edge bleed of the scaled layer
                     self.assertEqual(px(59, 32, 24)[2], 255)
 
 
