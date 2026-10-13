@@ -10,7 +10,11 @@ def frame_setup(setup):
         return setup
     return "if(eq(ld(9),N+1),0,"+setup+"st(9,N+1));"
 
-SUPPORTED_EFFECTS = ("none", "bw", "comic", "pulse", "shift", "flash", "crash", "slow", "blur", "chroma", "glitch", "vhs", "vapor", "filmic", "vignette")
+SUPPORTED_EFFECTS = ("none", "bw", "comic", "pulse", "shift", "flash", "crash", "slow", "blur", "chroma", "glitch", "vhs", "vapor", "filmic", "vignette",
+    # Effects pack (Oct 2026): camera moves, strobe, letterbox, mirror, pixelate and glow.
+    "panLeft", "panRight", "panUp", "panDown", "shake", "strobe", "letterbox", "mirror", "pixelate", "glow")
+GEOMETRY_EFFECTS = ("crash", "slow", "panLeft", "panRight", "panUp", "panDown", "shake", "mirror")
+POST_EFFECTS = ("chroma", "glitch", "pixelate", "glow")
 
 def _matrix(rows, render):
     if any(abs(v)>2 for v in rows):
@@ -24,7 +28,8 @@ def _matrix(rows, render):
 
 def effect_filters(effect, local, render):
     """Stages follow source brightness/contrast/saturation; clip-local clock."""
-    if effect in ("none", "pulse", "flash", "crash", "slow", "vignette", "chroma", "glitch"):
+    if effect in ("none", "pulse", "flash", "crash", "slow", "vignette", "chroma", "glitch",
+                  "panLeft", "panRight", "panUp", "panDown", "shake", "strobe", "letterbox", "mirror", "pixelate", "glow"):
         return []
     if effect == "vhs":
         saturation = _matrix((1.2361,-.2145,-.0216,-.0639,1.0855,-.0216,-.0639,-.2145,1.2784), render)
@@ -72,6 +77,10 @@ def effect_filters(effect, local, render):
     raise ValueError("Unsupported source effect.")
 
 def brightness_filter(exposure, effect, local, render):
+    if effect == "strobe":
+        # Hard 8 Hz strobe: 1.8x for the first half of every 125 ms tick.
+        gain=render(exposure)+"*(1+0.8*lt(mod((T+"+render(local)+")*8,1),0.5))"
+        return "geq=r='clip(r(X,Y)*"+gain+",0,255)':g='clip(g(X,Y)*"+gain+",0,255)':b='clip(b(X,Y)*"+gain+",0,255)':a='alpha(X,Y)'"
     if effect == "pulse":
         # Source pulse modifies exposure before contrast, not after grading.
         gain=render(exposure)+"*(1+0.2*max(0,sin((T+"+render(local)+")*PI*2)))"
@@ -108,8 +117,21 @@ def effect_graph(graph, source, output, prefix, effect, local, render):
     restores straight RGBA. Glitch copies all seven slices from the ORIGINAL
     snapshot, never from previously displaced slices. Both preserve transparency.
     """
-    if effect not in ("chroma", "glitch"):
+    if effect not in POST_EFFECTS:
         graph.append("["+source+"]null["+output+"]")
+        return output
+    if effect == "pixelate":
+        # Canvas draws the layer into a 1/16 buffer and back up with smoothing off.
+        graph.append("["+source+"]scale=iw/16:ih/16:flags=area,scale=iw*16:ih*16:flags=neighbor["+output+"]")
+        return output
+    if effect == "glow":
+        # Canvas: screen-blend a blur(12px) brightness(1.2) copy at 60% over the layer.
+        graph.append("["+source+"]split=2["+prefix+"base]["+prefix+"copy]")
+        graph.append("["+prefix+"copy]"+_premultiply()+",gblur=sigma=12:steps=3:planes=15,"+_unpremultiply()+
+            ",lutrgb=r='clip(val*1.2,0,255)':g='clip(val*1.2,0,255)':b='clip(val*1.2,0,255)',geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*0.6',"+_premultiply()+"["+prefix+"halo]")
+        graph.append("["+prefix+"base]"+_premultiply()+"["+prefix+"premul]")
+        graph.append("["+prefix+"premul]["+prefix+"halo]blend=all_expr='255-(255-A)*(255-B)/255':shortest=1["+prefix+"screen]")
+        graph.append("["+prefix+"screen]"+_unpremultiply()+"["+output+"]")
         return output
     if effect == "chroma":
         graph.append("["+source+"]split=3["+prefix+"base]["+prefix+"left]["+prefix+"right]")

@@ -1,6 +1,6 @@
 """Frame-local transition descriptors; apply AFTER rendering transformed full layers."""
 from .export_timing import length, end, opacity, ordered_clips
-TRANSITIONS=("none","cross","dipBlack","dipWhite","wipe","slide","zoom")
+TRANSITIONS=("none","cross","dipBlack","dipWhite","wipe","slide","zoom","iris","wipeDown","push")
 
 def transition(clip, local, width, height):
     name=clip.get("trans") or "none"
@@ -13,8 +13,10 @@ def transition(clip, local, width, height):
     ease=1-(1-k)**3
     return dict(name=name,progress=k,ease=ease,
         alpha=k if name in ("cross","zoom") else 1.,
-        clip_rect=(0.,0.,width*ease,float(height)) if name=="wipe" else None,
-        translate_x=(1-ease)*width if name=="slide" else 0.,
+        clip_rect=(0.,0.,width*ease,float(height)) if name=="wipe" else (0.,0.,float(width),height*ease) if name=="wipeDown" else None,
+        clip_radius=ease*(width**2+height**2)**.5/2 if name=="iris" else None,
+        translate_x=(1-ease)*width if name in ("slide","push") else 0.,
+        previous_translate_x=-ease*width if name=="push" else 0.,
         scale=.6+.4*ease if name=="zoom" else 1.,
         scale_center=(width/2,height/2),
         dip_color="bg" if name=="dipBlack" else "fg-inverse" if name=="dipWhite" else None,
@@ -72,7 +74,9 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     enable="gte(t,"+n(max(0,start))+")*lt(t,"+n(start+span)+")"
     if previous_layer is not None and name not in ("none","dipBlack","dipWhite") and dur>0:
         held=prefix+"held"
-        graph.append("["+current+"]["+previous_layer+"]overlay=0:0:format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,start))+")*lt(t,"+n(min(start+dur,start+span))+")'["+held+"]")
+        # A push carries the frozen predecessor out to the left as the incoming layer slides in.
+        held_x="0" if name!="push" else "-(1-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),3))*"+n(w)
+        graph.append("["+current+"]["+previous_layer+"]overlay=x='"+held_x+"':y=0:format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,start))+")*lt(t,"+n(min(start+dur,start+span))+")'["+held+"]")
         current=held
     alpha=n(clip.get("opacity",1))
     fi=float(clip.get("fadeIn",0)); fo=float(clip.get("fadeOut",0))
@@ -88,13 +92,17 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     sx="X"; sy="Y"; mask="1"
     if name=="wipe":
         mask="lt(X,"+n(w)+"*"+e+")"
-    elif name=="slide":
+    elif name=="wipeDown":
+        mask="lt(Y,"+n(h)+"*"+e+")"
+    elif name=="iris":
+        mask="lt(hypot(X+0.5-"+n(w/2)+",Y+0.5-"+n(h/2)+"),"+e+"*"+n((w*w+h*h)**.5/2)+")"
+    elif name in ("slide","push"):
         sx="(X-(1-"+e+")*"+n(w)+")"
     elif name=="zoom":
         z="(.6+.4*"+e+")"
         sx="((X-"+n(w/2)+")/"+z+"+"+n(w/2)+")"
         sy="((Y-"+n(h/2)+")/"+z+"+"+n(h/2)+")"
-    if name in ("slide","zoom"):
+    if name in ("slide","push","zoom"):
         mask="gte("+sx+",0)*lt("+sx+","+n(w)+")*gte("+sy+",0)*lt("+sy+","+n(h)+")"
     layer=prefix+"incoming"
     graph.append("["+full_layer+"]geq=r='r("+sx+","+sy+")':g='g("+sx+","+sy+")':b='b("+sx+","+sy+")':a='alpha("+sx+","+sy+")*("+alpha+")*("+mask+")':interpolation=bilinear["+layer+"]")

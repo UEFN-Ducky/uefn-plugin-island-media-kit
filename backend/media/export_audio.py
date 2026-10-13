@@ -23,7 +23,7 @@ def _tempo(speed):
     parts.append("atempo=" + _n(speed))
     return parts
 
-def compile_audio(request, source_inputs, sample_count, extent, input_offsets=None):
+def compile_audio(request, source_inputs, sample_count, extent, input_offsets=None, loudness=None):
     """Return clauses ending in aout. Hidden lanes remain audible, muted lanes do not.
     
     HTMLMediaElement preservesPitch defaults to true: use atempo, not asetrate.
@@ -117,9 +117,16 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
         label = "ex_audio" + str(i)
         graph.append("[" + labels[i] + "]" + ",".join(filters) + "[" + label + "]")
         mix.append(label)
-    graph.append("".join("[" + s + "]" for s in mix) + "amix=inputs=" + str(len(mix)) +
+    final = ("".join("[" + s + "]" for s in mix) + "amix=inputs=" + str(len(mix)) +
         ":duration=first:normalize=0,atrim=end_sample=" + str(sample_count) +
-        ",apad=whole_len=" + str(sample_count) + "[aout]")
+        ",apad=whole_len=" + str(sample_count))
+    if isinstance(loudness, dict):
+        # EBU R128 loudness target (Epic's social spec is -14 LUFS); the sample
+        # extent is re-pinned after loudnorm's internal 192 kHz pass.
+        final += (",loudnorm=I=" + _n(loudness.get("integrated", -14)) + ":TP=" + _n(loudness.get("true_peak", -1.5))
+            + ":LRA=" + _n(loudness.get("lra", 11)) + ",aresample=48000:first_pts=0,atrim=end_sample="
+            + str(sample_count) + ",apad=whole_len=" + str(sample_count))
+    graph.append(final + "[aout]")
     return dict(clauses=graph, graph=graph, clip_observations=observations, output_label="aout", sample_count=sample_count,
         sample_rate=SR, channels=2, clips=observations, pitch_preserved=True)
 

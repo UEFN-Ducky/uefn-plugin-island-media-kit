@@ -102,7 +102,8 @@ def make_request(project, sequence_id, kind, render_context=None):
         # trailer master stays ProRes MOV; this is the same timeline in an MP4 everyone plays.
         output = dict(container="mp4", video_codec="h264", pixel_format="yuv420p",
             fps=next(iter(native)), fps_mode="passthrough", width=width, height=height,
-            audio_codec="aac", channels=2, master=False)
+            audio_codec="aac", channels=2, master=False,
+            loudness=dict(integrated=-14, true_peak=-1.5, lra=11))
     request = dict(schema_version=1, sequence=seq, media=list(selected.values()),
         range=dict(start=a, end=b, duration=b-a), output=output,
         composition=dict(renderer="source-canvas", reverse_visible_lanes=True,

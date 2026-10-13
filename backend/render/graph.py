@@ -151,7 +151,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
                 raise UnsupportedComposition("Capture render context before dip export.")
             if c.get("effect","none") not in SUPPORTED_EFFECTS:
                 raise UnsupportedComposition("Unsupported original effect: "+str(c.get("effect"))+". Available: "+", ".join(SUPPORTED_EFFECTS)+".")
-            if (c.get("temp",0) or c.get("effect") in ("flash", "vhs", "vapor", "filmic", "vignette")) and not colors:
+            if (c.get("temp",0) or c.get("effect") in ("flash", "vhs", "vapor", "filmic", "vignette", "letterbox")) and not colors:
                 raise UnsupportedComposition("Capture version 1 render context before Appearance-dependent export.")
             video_uses.setdefault(clip_input_key(c) if m["kind"]=="video" else mid,[]).append(c["id"])
     for c in ordered:
@@ -229,7 +229,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         elif m["kind"]=="image" and mid not in animations:
             filters[:0]=["loop=loop=-1:size=1:start=0","setpts=N/("+str(fps)+"*TB)"]
         filters.extend(effect_filters(c["effect"],local,num))
-        zoom=None if baked_text else zoom_filter(c["effect"],local,bound,num)
+        zoom=None if baked_text else zoom_filter(c["effect"],local,bound,num,length=length,size=(tw,th),fps=str(fps))
         if zoom:
             filters.append(zoom)
         if c["flip"]:
@@ -304,7 +304,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         if not static_composite(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin):
             compile_transition(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin,previous_layer=predecessor)
         current=output
-    audio_plan=compile_audio(request,source_inputs,samples,extent,input_offsets=input_offsets)
+    audio_plan=compile_audio(request,source_inputs,samples,extent,input_offsets=input_offsets,loudness=spec.get("loudness"))
     graph.extend(audio_plan["graph"])
     pixel_format={"webm":"yuv444p","mp4":"yuv420p"}.get(spec["container"],"yuv422p10le")
     graph.append("["+current+"]trim=end_frame="+str(count)+",setpts=PTS-STARTPTS,scale=out_color_matrix=bt709:out_range=tv,format="+pixel_format+"[vout]")

@@ -12,9 +12,13 @@ EFFECTS = [['none','None',''],['flash','Flash','brightness(1.6)'],['pulse','Puls
  ['chroma','Chromatic','saturate(2) contrast(1.1)'],['crash','Crash zoom','',1.3],['slow','Slow zoom','',1.12],
  ['bw','Black & white','grayscale(1)'],['blur','Blur','blur(2px)'],['filmic','Filmic','sepia(.3) contrast(1.15)'],
  ['glitch','Glitch','hue-rotate(-30deg) contrast(1.4)'],['shift','Color shift','hue-rotate(120deg)'],
- ['comic','Comic','contrast(1.8) saturate(1.8)'],['vignette','Vignette','brightness(.8)']]
+ ['comic','Comic','contrast(1.8) saturate(1.8)'],['vignette','Vignette','brightness(.8)'],
+ ['panLeft','Pan left','',1.1],['panRight','Pan right','',1.1],['panUp','Pan up','',1.1],['panDown','Pan down','',1.1],
+ ['shake','Camera shake',''],['strobe','Strobe','brightness(1.5)'],['letterbox','Letterbox',''],['mirror','Mirror',''],
+ ['pixelate','Pixelate',''],['glow','Glow','brightness(1.15)']]
 TRANS = [['none','None','⌀'],['cross','Crossfade','⇄'],['dipBlack','Dip to black','◐'],
- ['dipWhite','Dip to white','◑'],['wipe','Wipe','▤'],['slide','Slide','⇥'],['zoom','Zoom in','⤢']]
+ ['dipWhite','Dip to white','◑'],['wipe','Wipe','▤'],['wipeDown','Wipe down','▥'],['iris','Iris','◯'],
+ ['slide','Slide','⇥'],['push','Push','⇉'],['zoom','Zoom in','⤢']]
 FILTERS = [
  ['orig','Original',dict(exp=1,con=1,sat=1,temp=0)],
  ['vivid','Vivid',dict(exp=1.05,con=1.15,sat=1.45,temp=0)],
@@ -23,7 +27,11 @@ FILTERS = [
  ['punch','Punchy',dict(exp=1,con=1.35,sat=1.25,temp=5)],
  ['fade','Faded',dict(exp=1.1,con=.8,sat=.75,temp=10)],
  ['mono','Mono',dict(exp=1,con=1.2,sat=0,temp=0)],
- ['bright','Bright day',dict(exp=1.2,con=1,sat=1.1,temp=10)]]
+ ['bright','Bright day',dict(exp=1.2,con=1,sat=1.1,temp=10)],
+ ['cinema','Cinematic',dict(exp=.98,con=1.25,sat=.85,temp=-12)],
+ ['bleach','Bleach bypass',dict(exp=1.05,con=1.35,sat=.45,temp=0)],
+ ['noir','Noir',dict(exp=.95,con=1.45,sat=0,temp=0)],
+ ['dream','Dream',dict(exp=1.12,con=.8,sat=1.25,temp=18)]]
 # Preserve semantic Appearance tokens in persisted text; canvas resolves them at render time.
 COLORS = ['var(--fg-inverse)','var(--bg)','var(--amber)','var(--red)','var(--green)','var(--blue)','var(--purple)']
 TEXTP = [

@@ -1,18 +1,77 @@
-"""Bounded frame-local geometry for source crash and slow zoom effects."""
+"""Bounded frame-local geometry: crash/slow zooms, pans, shake and mirror."""
+PAN_ZOOM=1.1
+PAN_TRAVEL=.04
+SHAKE_AMPLITUDE=.03
+
+def pan_direction(effect):
+    return {"panLeft":(-1,0),"panRight":(1,0),"panUp":(0,-1),"panDown":(0,1)}.get(effect)
+
 def zoom_bound(effect, length):
     if effect=="crash":
         return 1.3
     if effect=="slow":
         return 1+.035*length
+    if pan_direction(effect):
+        return PAN_ZOOM
     return 1.
 
-def zoom_filter(effect, local, bound, render):
-    if effect not in ("crash","slow"):
+def pan_offset(effect, local, length):
+    """Output-space offset of the content centre, in fractions of W/H, at clip-local time."""
+    direction=pan_direction(effect)
+    if not direction:
+        return (0.,0.)
+    k=min(1.,max(0.,float(local)/max(float(length),.001)))
+    travel=PAN_TRAVEL*(1-2*k)
+    return (-direction[0]*travel if direction[0] else 0., -direction[1]*travel if direction[1] else 0.)
+
+def shake_offset(local):
+    """Deterministic 30 Hz jitter (same LCG as the glitch effect), fractions of W/H."""
+    r=int(float(local)*30)*9301+49297
+    def rnd():
+        nonlocal r
+        r=(r*9301+49297)%233280
+        return r/233280
+    return ((rnd()-.5)*2*SHAKE_AMPLITUDE,(rnd()-.5)*2*SHAKE_AMPLITUDE)
+
+def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None):
+    """Per-frame geometry on the bound-scaled layer.
+
+    zoompan evaluates its zoom/x/y expressions in C once per frame, where the
+    previous geq version evaluated an expression per pixel (about 2 fps at
+    720p60). The layer arrives scaled by ``bound``; the view is iw/zoom wide, so
+    zoom=bound shows the output size and zoom=bound/scale(t) animates it.
+    """
+    if effect=="mirror":
+        x="if(lt(X,W/2),X,W-1-X)"
+        return "geq=r='r("+x+",Y)':g='g("+x+",Y)':b='b("+x+",Y)':a='alpha("+x+",Y)'"
+    if effect not in ("crash","slow","shake") and not pan_direction(effect):
         return None
-    clock="(T+"+render(local)+")"
+    if not size or not fps:
+        raise ValueError("Geometry effects need the layer size and frame rate.")
+    width,height=int(size[0]),int(size[1])
+    clock="("+render(local)+"+in/"+str(fps)+")"
+    if effect=="shake":
+        amp=SHAKE_AMPLITUDE
+        pad="pad=iw*"+render(1+2*amp)+":ih*"+render(1+2*amp)+":iw*"+render(amp)+":ih*"+render(amp)+":color=black@0"
+        zoom=render(1+2*amp)
+        # Same LCG as shake_offset(): seed by the 30 Hz tick; x takes the first draw, y the second.
+        seed="st(0,floor("+clock+"*30)*9301+49297);st(0,mod(ld(0)*9301+49297,233280));"
+        first="(ld(0)/233280-0.5)*2*"+render(amp)
+        second="st(0,mod(ld(0)*9301+49297,233280));(ld(0)/233280-0.5)*2*"+render(amp)
+        x="'"+seed+"(iw-iw/zoom)/2-("+first+")*iw/zoom'"
+        y="'"+seed+second.replace(";(","; (").split("; ")[0]+";(iw-iw/zoom)/2-("+second.split(";",1)[1]+")*ih/zoom'"
+        return pad+",zoompan=z="+zoom+":x="+x+":y="+y+":d=1:s="+str(width)+"x"+str(height)+":fps="+str(fps)
+    direction=pan_direction(effect)
+    if direction:
+        k="min(1,max(0,"+clock+"/"+render(max(float(length or 0),.001))+"))"
+        travel="("+render(PAN_TRAVEL)+"*(1-2*"+k+"))"
+        shift_x=("(-("+str(direction[0])+")*"+travel+"*iw/zoom)") if direction[0] else "0"
+        shift_y=("(-("+str(direction[1])+")*"+travel+"*ih/zoom)") if direction[1] else "0"
+        out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
+        return ("zoompan=z="+render(bound)+":x='(iw-iw/zoom)/2-"+shift_x+"':y='(ih-ih/zoom)/2-"+shift_y+
+            "':d=1:s="+str(out_w)+"x"+str(out_h)+":fps="+str(fps))
     scale="(1+0.3*(1-pow(1-min(1,"+clock+"/0.25),3)))" if effect=="crash" else "(1+0.035*"+clock+")"
-    ratio=render(bound)+"/"+scale
-    x="((X-W/2)*"+ratio+"+W/2)"
-    y="((Y-H/2)*"+ratio+"+H/2)"
-    inside="gte("+x+",0)*lt("+x+",W)*gte("+y+",0)*lt("+y+",H)"
-    return "geq=r='r("+x+","+y+")':g='g("+x+","+y+")':b='b("+x+","+y+")':a='alpha("+x+","+y+")*"+inside+"':interpolation=bilinear"
+    out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
+    # zoom = magnification of the base content: the bound-scaled layer shows 1x at zoom=1.
+    return ("zoompan=z='"+scale+"':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s="
+        +str(out_w)+"x"+str(out_h)+":fps="+str(fps))

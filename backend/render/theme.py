@@ -31,6 +31,11 @@ def theme_filters(clip, local, colors, render):
         rgba=colors["fg-inverse"]
         alpha="max(0,1-mod(T+"+render(local)+",1)/0.25)*"+render(.85*rgba[3])
         result.append(tint_filter(rgba,alpha,render))
+    if effect=="letterbox":
+        # 2.39:1 bars inside a 16:9 frame: 12.55% of the height top and bottom.
+        rgba=colors["bg"]
+        alpha="if(lt(Y,H*0.1255)+gte(Y,H*(1-0.1255)),"+render(rgba[3])+",0)"
+        result.append(tint_filter(rgba,alpha,render))
     if effect in ("vignette", "filmic"):
         rgba=colors["bg"]
         # Canvas radial gradient is centered in output space after transforms.
