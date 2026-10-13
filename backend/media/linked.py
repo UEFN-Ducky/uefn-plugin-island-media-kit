@@ -453,8 +453,10 @@ def build(api, core):
         except Exception as exc:
             if job and token()==scope and api.is_enabled() and not data.scope().get("readOnly"):
                 failed_stage=job.get("stage","unknown")
+                # ValueError messages here are the plugin's own fixed sentences (never a path).
                 job.update(status="failed",stage="failed",failed_stage=failed_stage,
-                    failure_type=type(exc).__name__,error="Background linked-media ingest failed; original bytes were not copied or changed.",updated=int(time.time()*1000))
+                    failure_type=type(exc).__name__,failure_detail=(str(exc)[:200] if isinstance(exc,ValueError) else type(exc).__name__),
+                    error="Background linked-media ingest failed; original bytes were not copied or changed.",updated=int(time.time()*1000))
                 data.put("ingest."+jid,dict(job))
                 try:
                     attach({"ingest_status":"failed"})
@@ -607,7 +609,9 @@ def build(api, core):
                 if not job:
                     job=dict(id=uuid.uuid4().hex,project_id=pid,media_id=mid,asset_id=aid,
                         created=int(time.time()*1000),original_copied=False)
-                job=dict(job,resumed=int(job.get("resumed",0))+1)
+                # Re-home the record: media rows copied between projects keep an ingest job id
+                # that still names the project they came from (possibly deleted since).
+                job=dict(job,project_id=pid,media_id=mid,asset_id=aid,resumed=int(job.get("resumed",0))+1)
                 if not start_worker(job): return dict(ok=False,code="worker_unavailable",item=job)
             def change(d):
                 target=next((m for m in d.get("video",{}).get("media",[]) if m.get("id")==mid and m.get("asset_ref")==aid),None)
