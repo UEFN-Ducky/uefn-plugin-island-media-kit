@@ -28,6 +28,24 @@ MIMES = {
 HASH = re.compile(r"^[0-9a-f]{64}$")
 
 
+def read_chunk_bytes(data, row):
+    """Chunk bytes from plugin data, or the byte range of a local derivative file.
+
+    A 720p playback proxy used to be written twice: once as the local file the
+    panel streams and again as 8 MiB chunk files in plugin data. Its manifest rows
+    now carry ``local_path`` and ``offset``; the row hash still verifies every read.
+    """
+    local = row.get("local_path")
+    if not local:
+        return data.get_file(row["path"])
+    try:
+        with open(local, "rb") as stream:
+            stream.seek(int(row.get("offset", 0)))
+            return stream.read(int(row["size"]))
+    except OSError:
+        return None
+
+
 def build(api, core):
     """Return callables for root registration; all actions use the current scope."""
     data = api.data
@@ -135,7 +153,7 @@ def build(api, core):
         return False
 
     def chunk_read(row):
-        raw = data.get_file(row["path"])
+        raw = read_chunk_bytes(data, row)
         if raw is None or len(raw) != row["size"] or hashlib.sha256(raw).hexdigest() != row["sha256"]:
             raise ValueError("Stored chunk failed integrity verification.")
         return raw

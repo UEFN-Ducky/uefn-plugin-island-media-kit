@@ -53,6 +53,10 @@ def frame_layers(sequence,time,width,height):
             transition=transition(clip,p,width,height),hold=False))
     return result
 
+def local_zero_clock(start, fps):
+    """zoompan counts input frames from the layer's first frame; the layer starts at ``start``."""
+    return "in/"+str(fps)
+
 def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,extent,origin,previous_layer=None):
     """Inputs have GLOBAL output timestamps, canvas RGBA; source alpha not clip alpha.
     previous_layer is an already transformed frozen predecessor canvas stream;
@@ -97,31 +101,48 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         alpha_chain.append("fade=t=out:st="+n(start+span-fo)+":d="+n(fo)+":alpha=1")
     if name in ("cross","zoom") and dur>0:
         alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(dur)+":alpha=1")
-    sx="X"; sy="Y"; mask="1"
-    if name=="wipe":
-        mask="lt(X,"+n(w)+"*"+e+")"
-    elif name=="wipeDown":
-        mask="lt(Y,"+n(h)+"*"+e+")"
-    elif name=="iris":
-        mask="lt(hypot(X+0.5-"+n(w/2)+",Y+0.5-"+n(h/2)+"),"+e+"*"+n((w*w+h*h)**.5/2)+")"
-    elif name in ("slide","push"):
-        sx="(X-(1-"+e+")*"+n(w)+")"
-    elif name=="zoom":
-        z="(.6+.4*"+e+")"
-        sx="((X-"+n(w/2)+")/"+z+"+"+n(w/2)+")"
-        sy="((Y-"+n(h/2)+")/"+z+"+"+n(h/2)+")"
-    if name in ("slide","push","zoom"):
-        mask="gte("+sx+",0)*lt("+sx+","+n(w)+")*gte("+sy+",0)*lt("+sy+","+n(h)+")"
     layer=prefix+"incoming"
     geometric=name in ("wipe","wipeDown","iris","slide","push","zoom") and dur>0
     chain=list(alpha_chain)
-    if geometric:
-        # The sampling expression only runs while the transition is in progress.
-        window="between(t,"+n(start)+","+n(start+min(dur,span))+")"
-        chain.append("geq=r='r("+sx+","+sy+")':g='g("+sx+","+sy+")':b='b("+sx+","+sy+")':a='alpha("+sx+","+sy+")*("+mask+")':interpolation=bilinear:enable='"+window+"'")
-    graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
+    # Every geometric transition is C-speed: wipes and the iris multiply the layer
+    # alpha with a mask drawn on a one-row, one-column or quarter-size plane; slides
+    # and pushes move the overlay position; the zoom-in is a zoompan on a padded layer.
+    # ``e`` already evaluates to 1 outside the window, so no enable gating is needed.
+    position_x="0"
+    if geometric and name in ("wipe","wipeDown","iris"):
+        if name=="wipe":
+            sw,sh,flags,alpha=str(w),1,"neighbor","lt((X+0.5)/W,"+e+")"
+        elif name=="wipeDown":
+            sw,sh,flags,alpha=1,str(h),"neighbor","lt((Y+0.5)/H,"+e+")"
+        else:
+            sw,sh,flags,alpha=str(max(2,-(-w//4))),str(max(2,-(-h//4))),"bilinear","lt(hypot(((X+0.5)/W-0.5)*"+n(w)+",((Y+0.5)/H-0.5)*"+n(h)+"),"+e+"*"+n((w*w+h*h)**.5/2)+")"
+        mask=prefix+"wm"; up=prefix+"wu"; keep=prefix+"wk"; base=prefix+"wb"; plane=prefix+"wa"; mixed_alpha=prefix+"wx"
+        if chain:
+            pre=prefix+"wpre"
+            graph.append("["+full_layer+"]"+",".join(chain)+"["+pre+"]")
+            full_layer=pre
+        graph.append("color=c=white:s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+n(extent)+",format=gray,geq=lum='255*("+alpha+")'["+mask+"]")
+        graph.append("["+mask+"]scale="+str(w)+":"+str(h)+":flags="+flags+"["+up+"]")
+        graph.append("["+full_layer+"]split=2["+base+"]["+keep+"]")
+        graph.append("["+keep+"]alphaextract["+plane+"]")
+        graph.append("["+plane+"]["+up+"]blend=all_mode=multiply:shortest=1["+mixed_alpha+"]")
+        graph.append("["+base+"]["+mixed_alpha+"]alphamerge["+layer+"]")
+    elif geometric and name in ("slide","push"):
+        position_x="(1-"+e.replace("T","t")+")*"+n(w)
+        graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
+    elif geometric and name=="zoom":
+        # Content shrinks to 60% at the start and grows to 100%: pad to 1/0.6 of the frame,
+        # then zoompan with zoom = z(t)/0.6 (always >= 1) back to the output size.
+        pad_w=int(round(w/.6)); pad_h=int(round(h/.6))
+        z="(.6+.4*(1-pow(1-min(1,max(0,("+n(local_zero_clock(start,fps))+")/"+n(dur)+")),3)))"
+        chain.append("pad="+str(pad_w)+":"+str(pad_h)+":"+str((pad_w-w)//2)+":"+str((pad_h-h)//2)+":color=black@0")
+        chain.append("zoompan=z='"+z+"/0.6':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s="+str(w)+"x"+str(h)+":fps="+str(fps))
+        chain.append("setpts=PTS+"+n(start)+"/TB")
+        graph.append("["+full_layer+"]"+",".join(chain)+"["+layer+"]")
+    else:
+        graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
     mixed=prefix+"mixed" if name in ("dipBlack","dipWhite") else output
-    composite(graph,current,layer,mixed,prefix,dict(blend=clip.get("blend","source-over"),x="0",y="0",enable=enable),w,h,fps,n(extent))
+    composite(graph,current,layer,mixed,prefix,dict(blend=clip.get("blend","source-over"),x=position_x,y="0",enable=enable),w,h,fps,n(extent))
     if name in ("dipBlack","dipWhite"):
         # Exact immutable resolved dip RGBA is supplied by the graph orchestrator.
         rgba=clip.get("_transition_rgba")

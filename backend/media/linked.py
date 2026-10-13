@@ -282,8 +282,13 @@ def build(api, core):
                 path="media/"+ident+"/"+str(index)+"-"+digest+".bin"
                 check()
                 with lock:
-                    data.put_file(path,raw)
-                    rows.append(dict(index=index,path=path,size=len(raw),sha256=digest))
+                    if local_path is not None:
+                        # The proxy already lives on disk: store its byte range, not a second copy.
+                        rows.append(dict(index=index,path=path,size=len(raw),sha256=digest,
+                            local_path=str(local_path),offset=index*CHUNK))
+                    else:
+                        data.put_file(path,raw)
+                        rows.append(dict(index=index,path=path,size=len(raw),sha256=digest))
                     record_asset(dict(id=ident,project_id=pid,name=name,mime=mime,size=sum(x["size"] for x in rows),
                         sha256=None,chunk_bytes=CHUNK,chunk_count=len(rows),chunks=list(rows),status="processing",
                         purpose="media",created=int(time.time()*1000)),"imk_media_ingest")
