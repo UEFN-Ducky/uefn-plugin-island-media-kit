@@ -308,8 +308,8 @@ class Component extends React.Component {
   loop=()=>{if(IMK.hidden){this.last=performance.now();return;}this.raf=requestAnimationFrame(this.loop);const now=performance.now(),dt=Math.min(.1,(now-this.last)/1000);this.last=now;const s=this.state;
     if(s.tab!=='video'||!s.pid){if(s.playing)this.pause();return}
     const tl=this.tlRef.current;if(tl&&now-(this.lastScr||0)>50){const sx=Math.round(tl.scrollLeft),sw=tl.scrollWidth,cw=tl.clientWidth,ls=s.scr||{};if(ls.sx!==sx||ls.sw!==sw||ls.cw!==cw){this.lastScr=now;this.setState({scr:{sx,sw,cw}})}}
-    const stalled=s.playing&&Object.values(this.pool).some(e=>e._active&&(e.seeking||e.readyState<3));
-    if(stalled){this.sync(this.tNow,true);return}
+    const waiting=s.playing?Object.values(this.pool).filter(e=>e._active&&!e._stallIgnored&&!e.error&&(e.seeking||e.readyState<3)):[];
+    if(waiting.length){if(!this.stallSince)this.stallSince=now;if(now-this.stallSince<1500){this.sync(this.tNow,true);return}waiting.forEach(e=>{e._stallIgnored=true})}else this.stallSince=0;
     if(s.playing){const end=s.outPt!=null?s.outPt:this.dur();let t=this.tNow+dt;if(t>=end){this.tNow=end;this.sync(end,false);this.draw(end);this.pause();return}this.tNow=t;
       if(now-(this.lastSet||0)>66){this.lastSet=now;const rs=s.recording?{recProg:clamp((t-this.recA)/Math.max(.01,end-this.recA)*100,0,100)}:{};this.setState({t,...rs});this.follow(t)}}
     else this.tNow=s.t;
@@ -317,10 +317,12 @@ class Component extends React.Component {
     // Paused: the canvas only redraws when the time, the edit or a source frame changed; an idle editor costs nothing.
     const seeking=Object.values(this.pool).some(e=>e.seeking||e.readyState<2);
     if(s.playing||this.dirty||seeking||this.lastDrawT!==this.tNow){this.draw(this.tNow);this.dirty=seeking;this.lastDrawT=this.tNow}};
-  el(c,m){let e=this.pool[c.id];if(e&&e._url===m.url)return e;if(e)e.pause();e=document.createElement(m.kind==='audio'?'audio':'video');e.preload='auto';e.playsInline=true;e.crossOrigin='anonymous';e.preservesPitch=true;const mark=()=>{this.dirty=true};e.addEventListener('seeked',mark);e.addEventListener('loadeddata',mark);e.addEventListener('canplay',mark);e.src=m.url;e._url=m.url;this.pool[c.id]=e;if(this.actx)this.connect(e);return e}
+  el(c,m){let e=this.pool[c.id];if(e&&e._url===m.url)return e;if(e)e.pause();e=document.createElement(m.kind==='audio'?'audio':'video');e.preload=m.source_kind==='linked'?'none':'auto';e.playsInline=true;e.crossOrigin='anonymous';e.preservesPitch=true;const mark=()=>{this.dirty=true;if(e.readyState>=3)e._stallIgnored=false};e.addEventListener('seeked',mark);e.addEventListener('loadeddata',mark);e.addEventListener('canplay',mark);e.src=m.url;e._url=m.url;this.pool[c.id]=e;if(this.actx)this.connect(e);return e}
   sync(t,playing){const s=this.state,ids=new Set();
     for(const c of s.clips){const m=this.md(c.mediaId);if(!m||!m.url||(m.kind!=='video'&&m.kind!=='audio'))continue;ids.add(c.id);const e=this.el(c,m),Ln=clen(c),p=t-c.start,act=p>=0&&p<Ln;
       e._active=act;
+      const near=p>-3&&p<Ln+1;if(near&&e.preload!=='auto'){e.preload='auto';if(e.readyState===0)try{e.load()}catch(err){}}
+      if(e.readyState>=3)e._stallIgnored=false;
       if(act){const target=c.in+p*c.speed;let v=c.volume;if(c.fadeIn&&p<c.fadeIn)v*=p/c.fadeIn;if(c.fadeOut&&Ln-p<c.fadeOut)v*=(Ln-p)/c.fadeOut;e.volume=clamp(v,0,1);e.muted=!!(c.muted||this.laneOf(c).mute);
         if(playing){if(Math.abs(e.playbackRate-c.speed)>.01)e.playbackRate=c.speed;if(e.paused){if(!e.seeking&&Math.abs(e.currentTime-target)>.05)e.currentTime=target;e.play().catch(()=>{})}else if(!e.seeking&&e.readyState>=3&&Math.abs(e.currentTime-target)>.3)e.currentTime=target}
         else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-target)>.02)e.currentTime=target}}
