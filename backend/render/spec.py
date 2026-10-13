@@ -8,6 +8,10 @@ from fractions import Fraction
 from .context import canonicalize
 
 ASPECTS = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960), "4:5": (864, 1080)}
+# Delivery kinds (ProRes master, MP4 share) render at 1080 lines; the panel preview and
+# the WebM review copy keep the 720 base the editor composes on.
+DELIVERY_ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
+DELIVERY_KINDS = ("prores", "mp4")
 CLIP_DEFAULTS = dict(speed=1, volume=1, muted=False, fadeIn=0, fadeOut=0, opacity=1,
     scale=1, x=0, y=0, rot=0, flip=False, fit="contain", exp=1, con=1, sat=1, temp=0,
     blend="source-over", effect="none", trans="none", transDur=.5)
@@ -88,7 +92,7 @@ def make_request(project, sequence_id, kind, render_context=None):
         raise ValueError("Export range must lie within the timeline.")
     if kind in ("prores", "mp4") and len(native) != 1:
         raise ValueError("Native-FPS export requires one explicit source FPS; mixed FPS needs a policy.")
-    width, height = ASPECTS[aspect]
+    width, height = (DELIVERY_ASPECTS if kind in DELIVERY_KINDS else ASPECTS)[aspect]
     output = dict(container="webm", fps="30", width=width, height=height,
         video_bitrate=8000000, chunk_ms=250,
         mime_candidates=["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"])

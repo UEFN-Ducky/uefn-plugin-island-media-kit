@@ -44,7 +44,9 @@ def layout(clip,context,width,height,zoom=1.):
     size=float(clip.get("size") or 56)*u*zoom*float(clip.get("scale") or 1)
     if not math.isfinite(size) or size<=0:
         raise ValueError("Text size must be positive and finite.")
-    scale=zoom
+    # The panel captures line metrics on its 720-line canvas; a 1080-line delivery
+    # draws the same text 1.5x larger, and glyph metrics scale linearly with size.
+    scale=zoom*u
     lh=size*1.12
     align=clip.get("align") or "center"
     if align not in ("left","center","right"):
