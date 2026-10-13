@@ -6,9 +6,9 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 from .spec import CLIP_DEFAULTS
-from .effects import SUPPORTED_EFFECTS, effect_filters, brightness_filter, effect_graph
+from .effects import SUPPORTED_EFFECTS, effect_filters, brightness_filter, effect_graph, gain_graph, TIME_GAIN_EFFECTS
 from .composition import SUPPORTED_BLENDS, composite
-from .theme import color_literal, theme_filters
+from .theme import color_literal, theme_graph
 from .geometry import zoom_bound, zoom_filter
 from ..media.export_audio import compile_audio
 from ..edit.export_transitions import compile_transition, previous_hold, TRANSITIONS
@@ -200,11 +200,12 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         # round upward so output clocks hold the last source PTS at/before them.
         # STARTPTS after trim would silently move that clock to the next frame.
         # A seeked input keeps absolute timestamps (-copyts); only unseeked inputs rebase.
+        exposure_stage=brightness_filter(c["exp"],c["effect"],local,num)
         filters=[("trim=end=" if seeked else "setpts=PTS-STARTPTS,trim=end=")+num(end),
             "settb=AVTB,setpts=(PTS-"+num(start)+"/TB)/"+num(speed),
             "fps="+str(fps)+":round=up:start_time=0",
             "scale="+str(tw)+":"+str(th)+":flags=bilinear","format=rgba",
-            brightness_filter(c["exp"],c["effect"],local,num),
+            exposure_stage,
             "lutrgb=r='clip((val-127.5)*"+contrast+"+127.5,0,255)':g='clip((val-127.5)*"+contrast+"+127.5,0,255)':b='clip((val-127.5)*"+contrast+"+127.5,0,255)'",
             "colorchannelmixer=rr="+num(rr)+":rg="+num(rg)+":rb="+num(rb)+":gr="+num(gr)+":gg="+num(gg)+":gb="+num(gb)+":br="+num(br)+":bg="+num(bg)+":bb="+num(bb)]
         if baked_text:
@@ -254,7 +255,15 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             if cached_still else a-origin)
         filters.append("setpts=PTS+"+num(layer_start)+"/TB")
         layer="layer"+prefix; output="mix"+prefix
-        graph.append("["+source_label+"]"+",".join(filters)+"["+layer+"]")
+        if c["effect"] in TIME_GAIN_EFFECTS and not baked_text:
+            # Brightness gain sits between exposure and contrast, as on the canvas.
+            split_at=filters.index(exposure_stage)+1
+            pre=prefix+"pre"; gained=prefix+"gain"
+            graph.append("["+source_label+"]"+",".join(filters[:split_at])+"["+pre+"]")
+            gain_graph(graph,pre,gained,prefix,c["effect"],local,num,tw,th,str(fps),extent)
+            graph.append("["+gained+"]"+",".join(filters[split_at:])+"["+layer+"]")
+        else:
+            graph.append("["+source_label+"]"+",".join(filters)+"["+layer+"]")
         blank="canvas"+prefix; full="full"+prefix; graded="graded"+prefix
         # Match the original global canvas frame lattice for fractional starts.
         first_canvas_frame=math.ceil(Fraction(str(a-origin))*fps)
@@ -273,10 +282,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             active=prefix+"active"
             graph.append("["+full+"]trim=start="+num(a-origin)+":end="+num(b-origin)+"["+active+"]")
             full=active
-        post=theme_filters(c,(local if held else origin-float(c["start"])),colors,num) if colors else []
-        if not post:
-            post=["null"]
-        graph.append("["+full+"]"+",".join(post)+"["+graded+"]")
+        if colors:
+            theme_graph(graph,full,graded,"th"+prefix,c,(local if held else origin-float(c["start"])),colors,num,w,h,fps,extent)
+        else:
+            graph.append("["+full+"]null["+graded+"]")
         effected="effected"+prefix
         effect_graph(graph,graded,effected,"fx"+prefix,c["effect"],(local if held else origin-float(c["start"])),num)
         graded=effected

@@ -50,9 +50,11 @@ def execute(graph, inputs, frames=1):
 def source(rgb=(105, 130, 155), alpha=255):
     return "nullsrc=s=64x48:r=10:d=1,format=rgba,geq=r='"+str(rgb[0])+"':g='"+str(rgb[1])+"':b='"+str(rgb[2])+"':a='"+str(alpha)+"'"
 def frame(effect, local=0, alpha=255, frames=1):
-    stages=[effects.brightness_filter(1,effect,local,n), effects.contrast_filter(1,n)]
+    graph=["[0:v]"+effects.brightness_filter(1,effect,local,n)+"[pre]"]
+    effects.gain_graph(graph,"pre","gained","g",effect,local,n,W,H,"10",1)
+    stages=[effects.contrast_filter(1,n)]
     stages+=effects.effect_filters(effect,local,n)
-    graph=["[0:v]"+",".join(stages)+"[src]"]
+    graph.append("[gained]"+",".join(stages)+"[src]")
     effects.effect_graph(graph,"src","out","fx",effect,local,n)
     return execute(graph,["-f","lavfi","-i",source(alpha=alpha)],frames)
 def pixel(raw,x=32,y=24):

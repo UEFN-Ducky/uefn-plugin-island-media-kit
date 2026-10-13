@@ -78,17 +78,25 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         held_x="0" if name!="push" else "-(1-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),3))*"+n(w)
         graph.append("["+current+"]["+previous_layer+"]overlay=x='"+held_x+"':y=0:format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,start))+")*lt(t,"+n(min(start+dur,start+span))+")'["+held+"]")
         current=held
-    alpha=n(clip.get("opacity",1))
+    opacity_value=float(clip.get("opacity",1))
     fi=float(clip.get("fadeIn",0)); fo=float(clip.get("fadeOut",0))
+    incoming_opacity=n(opacity_value)
     if fi:
-        alpha+="*min(1,max(0,"+clock+"/"+n(fi)+"))"
+        incoming_opacity+="*min(1,max(0,"+clock+"/"+n(fi)+"))"
     if fo:
-        alpha+="*min(1,max(0,("+n(span)+"-"+clock+")/"+n(fo)+"))"
-    incoming_opacity=alpha
-    if name in ("cross","zoom"):
-        alpha+="*("+k+")"
-    # Canvas skips the incoming composite before transition alpha, then clamps it.
-    alpha="min(1,max(0,("+alpha+")))*gt(("+incoming_opacity+"),0.001)"
+        incoming_opacity+="*min(1,max(0,("+n(span)+"-"+clock+")/"+n(fo)+"))"
+    # Opacity, fades and the dissolve ramp are linear alpha scalings: the C fade
+    # filter and a constant alpha mixer replace the former full-frame expression.
+    alpha_chain=[]
+    if opacity_value!=1:
+        # Same lookup as static_composite so both paths round identically.
+        alpha_chain.append("lut=a='val*"+n(opacity_value)+"'")
+    if fi>0:
+        alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(fi)+":alpha=1")
+    if fo>0:
+        alpha_chain.append("fade=t=out:st="+n(start+span-fo)+":d="+n(fo)+":alpha=1")
+    if name in ("cross","zoom") and dur>0:
+        alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(dur)+":alpha=1")
     sx="X"; sy="Y"; mask="1"
     if name=="wipe":
         mask="lt(X,"+n(w)+"*"+e+")"
@@ -105,7 +113,13 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     if name in ("slide","push","zoom"):
         mask="gte("+sx+",0)*lt("+sx+","+n(w)+")*gte("+sy+",0)*lt("+sy+","+n(h)+")"
     layer=prefix+"incoming"
-    graph.append("["+full_layer+"]geq=r='r("+sx+","+sy+")':g='g("+sx+","+sy+")':b='b("+sx+","+sy+")':a='alpha("+sx+","+sy+")*("+alpha+")*("+mask+")':interpolation=bilinear["+layer+"]")
+    geometric=name in ("wipe","wipeDown","iris","slide","push","zoom") and dur>0
+    chain=list(alpha_chain)
+    if geometric:
+        # The sampling expression only runs while the transition is in progress.
+        window="between(t,"+n(start)+","+n(start+min(dur,span))+")"
+        chain.append("geq=r='r("+sx+","+sy+")':g='g("+sx+","+sy+")':b='b("+sx+","+sy+")':a='alpha("+sx+","+sy+")*("+mask+")':interpolation=bilinear:enable='"+window+"'")
+    graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
     mixed=prefix+"mixed" if name in ("dipBlack","dipWhite") else output
     composite(graph,current,layer,mixed,prefix,dict(blend=clip.get("blend","source-over"),x="0",y="0",enable=enable),w,h,fps,n(extent))
     if name in ("dipBlack","dipWhite"):

@@ -76,17 +76,46 @@ def effect_filters(effect, local, render):
         return ["geq=r="+channels[0]+":g="+channels[1]+":b="+channels[2]+":a='alpha(X,Y)'"]
     raise ValueError("Unsupported source effect.")
 
+TIME_GAIN_EFFECTS = ("pulse", "strobe")
+
 def brightness_filter(exposure, effect, local, render):
-    if effect == "strobe":
-        # Hard 8 Hz strobe: 1.8x for the first half of every 125 ms tick.
-        gain=render(exposure)+"*(1+0.8*lt(mod((T+"+render(local)+")*8,1),0.5))"
-        return "geq=r='clip(r(X,Y)*"+gain+",0,255)':g='clip(g(X,Y)*"+gain+",0,255)':b='clip(b(X,Y)*"+gain+",0,255)':a='alpha(X,Y)'"
-    if effect == "pulse":
-        # Source pulse modifies exposure before contrast, not after grading.
-        gain=render(exposure)+"*(1+0.2*max(0,sin((T+"+render(local)+")*PI*2)))"
-        return "geq=r='clip(r(X,Y)*"+gain+",0,255)':g='clip(g(X,Y)*"+gain+",0,255)':b='clip(b(X,Y)*"+gain+",0,255)':a='alpha(X,Y)'"
+    """Constant exposure as a lookup table; pulse/strobe add their gain in gain_graph."""
     gain=render(exposure)
     return "lutrgb=r='clip(val*"+gain+",0,255)':g='clip(val*"+gain+",0,255)':b='clip(val*"+gain+",0,255)'"
+
+def gain_expression(effect, local, render):
+    """Extra gain k(t) in 0..1 so that rgb*(1+k) is the source brightness pulse/strobe."""
+    clock="(T+"+render(local)+")"
+    if effect == "pulse":
+        return "0.2*max(0,sin("+clock+"*PI*2))"
+    if effect == "strobe":
+        return "0.8*lt(mod("+clock+"*8,1),0.5)"
+    return None
+
+def gain_graph(graph, source, output, prefix, effect, local, render, width, height, fps, extent):
+    """rgb*(1+k(t)) through two C blends: k as a uniform plane, multiply, then add.
+
+    The uniform plane is a 2x2 source evaluated per frame and scaled up, so the
+    per-frame expression work is four pixels instead of the whole frame.
+    """
+    k=gain_expression(effect,local,render)
+    if k is None:
+        graph.append("["+source+"]null["+output+"]")
+        return output
+    uniform=prefix+"gu"; scaled=prefix+"gs"; keep=prefix+"gk"; base=prefix+"gb"; product=prefix+"gp"
+    value="255*min(1,max(0,"+k+"))"
+    # Planar RGBA so the blends work per channel plane (packed RGBA would mix alpha bytes).
+    graph.append("color=c=white:s=2x2:r="+str(fps)+":d="+render(extent)+",format=gbrap,geq=r='"+value+"':g='"+value+"':b='"+value+"':a='255'["+uniform+"]")
+    graph.append("["+uniform+"]scale="+str(width)+":"+str(height)+":flags=neighbor["+scaled+"]")
+    alpha_src=prefix+"ga"; alpha_plane=prefix+"gap"; summed=prefix+"gsum"
+    graph.append("["+source+"]format=gbrap,split=3["+base+"]["+keep+"]["+alpha_src+"]")
+    graph.append("["+alpha_src+"]alphaextract["+alpha_plane+"]")
+    graph.append("["+keep+"]["+scaled+"]blend=all_mode=multiply:shortest=1["+product+"]")
+    graph.append("["+base+"]["+product+"]blend=all_mode=addition:shortest=1["+summed+"]")
+    # The blends also touch the alpha plane; restore the layer's own alpha.
+    graph.append("["+summed+"]["+alpha_plane+"]alphamerge["+output+"]")
+    return output
+
 
 
 def contrast_filter(value, render):

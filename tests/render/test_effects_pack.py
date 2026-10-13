@@ -14,16 +14,17 @@ COLORS = dict(bg=[10, 10, 12, 1], **{"fg-inverse": [255, 255, 255, 1]}, amber=[2
 
 def render(effect, local=0, frames=1, length=2.0, grad=False):
     src = ("nullsrc=s=64x48:r=10:d=1,format=rgba,geq=r='X*4':g='Y*5':b='128':a='255'" if grad else source())
-    stages = [effects.brightness_filter(1, effect, local, n), effects.contrast_filter(1, n)]
+    graph = ["[0:v]" + effects.brightness_filter(1, effect, local, n) + "[pre]"]
+    effects.gain_graph(graph, "pre", "gained", "g", effect, local, n, W, H, "10", 1)
+    stages = [effects.contrast_filter(1, n)]
     stages += effects.effect_filters(effect, local, n)
     bound = geometry.zoom_bound(effect, length)
     # The graph hands zoompan the bound-scaled layer; its output is the base size again.
     zoom = geometry.zoom_filter(effect, local, bound, n, length=length, size=(round(W * bound), round(H * bound)), fps="10")
     if zoom:
         stages.append(zoom)
-    graph = ["[0:v]" + ",".join(stages) + "[src]"]
-    post = theme.theme_filters(dict(effect=effect), local, COLORS, n)
-    graph.append("[src]" + ",".join(post or ["null"]) + "[graded]")
+    graph.append("[gained]" + ",".join(stages) + "[src]")
+    theme.theme_graph(graph, "src", "graded", "th", dict(effect=effect), local, COLORS, n, W, H, "10", 1)
     effects.effect_graph(graph, "graded", "out", "fx", effect, local, n)
     return execute(graph, ["-f", "lavfi", "-i", src], frames)
 
