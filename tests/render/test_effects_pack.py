@@ -84,7 +84,7 @@ class TransitionsPack(unittest.TestCase):
             a = Path(folder) / "a.nut"; b = Path(folder) / "b.nut"
             subprocess.run([EXE, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x48:r=30:d=3,format=rgb24", "-c:v", "rawvideo", str(a)], check=True)
             subprocess.run([EXE, "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x48:r=30:d=3,format=rgb24", "-c:v", "rawvideo", str(b)], check=True)
-            for name in ("iris", "wipeDown", "push"):
+            for name in ("iris", "wipeDown", "push", "wipe", "slide", "zoom"):
                 with self.subTest(trans=name):
                     clips = [dict(id="c1", mediaId="a", track="v", start=0, **{"in": 0, "out": 1}, speed=1),
                              dict(id="c2", mediaId="b", track="v", start=1, **{"in": 0, "out": 1}, speed=1, trans=name, transDur=1)]
@@ -109,9 +109,21 @@ class TransitionsPack(unittest.TestCase):
                     elif name == "wipeDown":
                         self.assertEqual(px(mid, 32, 2)[2], 255)    # top blue
                         self.assertEqual(px(mid, 32, 46)[0], 255)   # bottom red
-                    else:
+                    elif name == "push":
                         self.assertEqual(px(mid, 62, 24)[2], 255)   # right edge: incoming blue
                         self.assertEqual(px(mid, 1, 24)[0], 255)    # left edge: pushed-out red still visible
+                    elif name == "wipe":
+                        self.assertEqual(px(mid, 2, 24)[2], 255)    # left blue
+                        self.assertEqual(px(mid, 62, 24)[0], 255)   # right still red
+                    elif name == "slide":
+                        self.assertEqual(px(mid, 62, 24)[2], 255)   # incoming slid in from the right
+                        self.assertEqual(px(mid, 1, 24)[0], 255)    # held red on the left
+                    else:
+                        # zoom: the incoming layer is scaled about the centre and also dissolves in,
+                        # so the centre is a blue/red mix and the corner is still the held red.
+                        self.assertGreater(px(mid, 32, 24)[2], 90)
+                        self.assertGreater(px(mid, 32, 24)[0], 90)
+                        self.assertGreaterEqual(px(mid, 1, 1)[0], 250)
                     self.assertEqual(px(59, 32, 24)[2], 255)
 
 

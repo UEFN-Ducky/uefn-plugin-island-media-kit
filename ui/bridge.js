@@ -71,6 +71,23 @@ if(valid())watch.timer=setTimeout(tick,1000);
 watch.timer=setTimeout(tick,1000);
 }
 
+/* Files dropped from Explorer: the host saw the native drop and knows their real paths. */
+async function droppedMedia(c,names){
+ if(!names.length)return[];
+ try{const r=await host('files.dropped',{names});return Array.isArray(r?.files)?r.files.filter(f=>f.kind==='video'&&typeof f.path==='string'&&f.path):[]}
+ catch(e){return[]}
+}
+async function linkMedia(c,file){
+ const pid=c.state.pid,generation=scopeGeneration;
+ if(!pid)throw Error('Open a project before importing media.');
+ if(await c.save()!==true)throw Error('Save the project before importing media.');
+ if(c!==app||c.state.pid!==pid||generation!==scopeGeneration)throw Error('Media scope changed.');
+ const result=await rpc('imk_media_link',{project_id:pid,path:file.path});
+ if(c.state.pid!==pid||generation!==scopeGeneration)throw Error('Media scope changed.');
+ revisions.set(pid,result.revision);
+ if(typeof file.url==='string'&&file.url)pickedPreviews.set(result.item.asset_ref,file.url);
+ return hydrate(result.item,pid);
+}
 async function pickMedia(c){
 const pid=c.state.pid,generation=scopeGeneration;
 const picked=await host('files.pick',{accept:'video',multiple:false});
@@ -404,5 +421,5 @@ async function duplicate(p){const r=await rpc('imk_project_duplicate',{project_i
 async function refresh(event){if(!app||mutating||(window.IMKAcceptance?.running||window.IMKAudioReference?.running)||event.origin_id===origin)return;try{const rows=await all();app.setState({projects:rows});const p=rows.find(p=>p.id===app.state.pid);if(p){if(app.state.saveState==='Saving…')return;await app.openProject(p)}else if(app.state.pid){app.setState({pid:null,tab:'home'})}}catch(e){app.toast(e.message)}}
 window.addEventListener('message',async ev=>{if(ev.source&&ev.source!==parent||ev.data?.channel!==channel)return;const d=ev.data;if(pending.has(d.id)){const p=pending.get(d.id);clearTimeout(p.timer);pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error||'Ducky bridge error'));return}const e=d.event;if(!e)return;if(e.type==='panel.visibility'){if(typeof e.visible!=='boolean')return;IMK.hidden=!e.visible;if(IMK.hidden){stopRenderPoll();app?.pause();cancelAnimationFrame(app?.raf)}else if(app){app.last=performance.now();app.loop();resumeRenderPoll()}}if(e.type==='plugin_scope_changed'){cancelUploads();stopRenderPoll();scopeGeneration++;app?.pause();if(app){app.loading=true;app.setState({pid:null,tab:'home',projects:[],saveState:''});clearTimeout(app.st);app.loading=false}pickedPreviews.clear();revisions.clear();assets.clear();uploads.clear();uriUploads.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();refresh({})}if(e.type==='appearance_theme'){app?.queue();app?.draw(app.tNow||0)}if(e.type==='imk_project_changed')refresh(e);if(e.type==='imk_job_changed'&&app&&!IMK.hidden){resumeRenderPoll()}if(e.type==='imk_action'&&(e.action||e.payload?.action)==='artwork.render'){const action=e.action?e:e.payload;const job=await rpc('imk_artwork_job_get',{job_id:action.job_id}).catch(()=>null);if(job?.item?.origin_id!==origin)await artwork(action).catch(error=>app?.toast(error.message));return}if(e.type==='imk_action'&&app){await refresh(e);if(e.payload?.tab)app.setState({tab:e.payload.tab})}});
 async function fonts(){if(!window.IMKFontsReady)throw Error('Bundled content fonts are unavailable.');await window.IMKFontsReady;if(window.IMKFontError)throw Error(window.IMKFontError);IMK.fontsReady=true;return true}
-window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,put,del,duplicate,variant:variantAction,idle:()=>chain},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},media:{pick:pickMedia,watch:watchLinkedRow},artwork:{download:exportArtwork},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
+window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,put,del,duplicate,variant:variantAction,idle:()=>chain},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},media:{pick:pickMedia,watch:watchLinkedRow,dropped:droppedMedia,link:linkMedia},artwork:{download:exportArtwork},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
 })();

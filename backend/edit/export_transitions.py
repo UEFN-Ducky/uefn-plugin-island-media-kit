@@ -53,10 +53,6 @@ def frame_layers(sequence,time,width,height):
             transition=transition(clip,p,width,height),hold=False))
     return result
 
-def local_zero_clock(start, fps):
-    """zoompan counts input frames from the layer's first frame; the layer starts at ``start``."""
-    return "in/"+str(fps)
-
 def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,extent,origin,previous_layer=None):
     """Inputs have GLOBAL output timestamps, canvas RGBA; source alpha not clip alpha.
     previous_layer is an already transformed frozen predecessor canvas stream;
@@ -134,7 +130,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         # Content shrinks to 60% at the start and grows to 100%: pad to 1/0.6 of the frame,
         # then zoompan with zoom = z(t)/0.6 (always >= 1) back to the output size.
         pad_w=int(round(w/.6)); pad_h=int(round(h/.6))
-        z="(.6+.4*(1-pow(1-min(1,max(0,("+n(local_zero_clock(start,fps))+")/"+n(dur)+")),3)))"
+        z="(.6+.4*(1-pow(1-min(1,max(0,(in/"+str(fps)+")/"+n(dur)+")),3)))"
         chain.append("pad="+str(pad_w)+":"+str(pad_h)+":"+str((pad_w-w)//2)+":"+str((pad_h-h)//2)+":color=black@0")
         chain.append("zoompan=z='"+z+"/0.6':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s="+str(w)+"x"+str(h)+":fps="+str(fps))
         chain.append("setpts=PTS+"+n(start)+"/TB")
