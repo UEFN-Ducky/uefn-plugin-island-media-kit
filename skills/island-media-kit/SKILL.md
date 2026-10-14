@@ -40,7 +40,11 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
 4. **Sequence**: a new project has `Trailer 1` (mode trailer) and `Gameplay 1`.
    `imk_timeline_get(project_id, sequence_id)` reads clips; `imk_project_get`
    `.item.video.seqs[]` lists sequences (`id`, `name`, `vMode`).
-   `imk_sequence_new(project_id, payload={"mode":"trailer"}, expected_revision)`.
+   `imk_sequence_new(project_id, payload={"mode":"trailer"}, expected_revision)`;
+   `imk_sequence_rename(project_id, payload={"sequence_id":..., "name":...}, expected_revision)`
+   (without `sequence_id` it renames the open sequence).
+   The open panel merges every change you make without reloading and lists it in its
+   History as an "AI:" step; the person can undo it with Ctrl+Z.
 5. **Place and trim** (all take `project_id, sequence_id, payload, expected_revision`):
    - `imk_timeline_place_media(payload={"media_id":..., "append":true})` adds the
      whole source at the end of the main track; `{"media_id":...,"time":12.5,

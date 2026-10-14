@@ -11,7 +11,7 @@ const ctx={console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,clearInte
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(code,ctx);
 const c=new ctx.window.IMKComponent({});
 c.state={...c.state,pid:'p',vCur:'A',saveState:'Saved',src:'data:A',out:{logo:'data:logoA'},ownLogo:null,variants:{B:{src:'data:B',out:{logo:'data:logoB'},ownLogo:'data:ownB',logoPos:'top'}}};
-c.save=async()=>{throw Error('must not save when nothing changed')};
+c.savedSig=c.persistSig();c.save=async()=>{throw Error('must not save when nothing changed')};
 (async()=>{
   await c.switchVariant('B');
   assert.equal(c.state.vCur,'B');assert.equal(c.state.src,'data:B');assert.equal(c.state.out.logo,'data:logoB');assert.equal(c.state.logoPos,'top');
@@ -20,5 +20,14 @@ c.save=async()=>{throw Error('must not save when nothing changed')};
   await c.switchVariant('A');  // a second click right away is not dropped
   assert.equal(c.state.vCur,'A');assert.equal(c.state.src,'data:A');assert.deepEqual(calls[1],['A',false,true]);
   await c.switchVariant('B');await c.switchVariant('A');await c.switchVariant('B');assert.equal(c.state.vCur,'B');assert.equal(calls.length,5);
+  // First click on a variant that is still downloading: it waits for that download, never saves and
+  // never takes the slow server path.
+  const d=new ctx.window.IMKComponent({});let resolve;
+  d.state={...d.state,pid:'q',vCur:'A',saveState:'Saved',src:'data:A',out:{logo:'data:logoA'},variants:{},variantKeys:['B']};
+  d.variantsReady={pid:'q',promise:new Promise(r=>{resolve=r})};d.savedSig=d.persistSig();d.save=async()=>{throw Error('must not save')};
+  const before=calls.length,click=d.switchVariant('B');
+  assert.equal(d.state.variantLoading,'B');resolve({B:{src:'data:B2',out:{logo:'data:logoB2'}}});await click;
+  assert.equal(d.state.vCur,'B');assert.equal(d.state.src,'data:B2');assert.equal(d.state.variantLoading,null);assert.deepEqual(calls[before],['B',false,true]);
+  assert.equal(d.persistSig(),d.savedSig,'a switch is not an unsaved change');
   console.log('PASS variant A/B switch is instant from memory; the server switch is quiet');
 })().catch(e=>{console.error('FAIL',e.message);process.exitCode=1});

@@ -256,8 +256,13 @@ def build(api, core):
         """List saved island media projects without loading media bytes."""
         try:
             rows = core.data.items("project.").values()
+            def summary(r):
+                # What the project menu shows for a row, without loading sequences or media.
+                thumbs, video = r.get("thumbs") or {}, r.get("video") or {}
+                return dict(art=bool(thumbs.get("src") or thumbs.get("ownArt")), previews=sum(1 for k in ("landLogo", "landArt", "portLogo", "portArt", "logo", "lobby") if (thumbs.get("out") or {}).get(k)),
+                            media=len(video.get("media_refs") or []), videos=len(video.get("seq_refs") or []))
             return dict(ok=True, items=[dict(id=r["id"], name=r.get("name", ""), created=r.get("created"),
-                updated=r.get("updated"), revision=r.get("revision"), preview=r.get("preview")) for r in rows if isinstance(r, dict)])
+                updated=r.get("updated"), revision=r.get("revision"), preview=r.get("preview"), summary=summary(r)) for r in rows if isinstance(r, dict)])
         except Exception as exc:
             return core._error(exc)
 

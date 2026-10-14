@@ -242,7 +242,8 @@ def build(api, core):
         if expected_revision != d["revision"]:
             return dict(ok=False,code="revision_conflict",error="Reload before rendering artwork.",revision=d["revision"])
         t = d["thumbs"]
-        if not t.get("src"):
+        # Own artwork plus own logo is a complete set without a source picture to cut them from.
+        if not t.get("src") and not (t.get("ownArt") and t.get("ownLogo")):
             raise ValueError("Upload source artwork first.")
         for key in ("src","ownArt","ownLogo"):
             if t.get(key):

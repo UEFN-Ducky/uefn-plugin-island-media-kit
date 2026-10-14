@@ -499,10 +499,30 @@ def build(api, core):
                 "metadata_origin": "browser_probe_unverified", "decode_verified": False,
                 "scene_origin": "source_or_manual_unverified" if fields.get("scenes") is not None else None}
 
+    def revive(aid):
+        """An undone removal brings the media back: its asset bytes were kept for undo, so the asset
+        record returns to ready instead of refusing the row."""
+        if not isinstance(aid, str) or not aid:
+            return
+        try:
+            aid = sid(aid)
+        except Exception:
+            return
+        item = data.get(key(aid))
+        if not isinstance(item, dict) or item.get("status") != "deleted":
+            return
+        if item.get("storage") == "linked" or len(item.get("chunks") or []) == item.get("chunk_count"):
+            restored = {k: v for k, v in item.items() if k != "deleted"}
+            restored["status"] = "ready"
+            persist("imk_asset_revive", aid, item, restored)
+
     @guard
     def imk_media_put(project_id="", media_id="", fields=None, expected_revision=0, origin_id=""):
         """Persist validated browser-probe fields and source scene rows through the project revision lock."""
         pid, mid = sid(project_id), sid(media_id)
+        if isinstance(fields, dict):
+            for ref in [fields.get("asset_ref"), fields.get("wave_ref"), *(fields.get("frame_refs") or [])]:
+                revive(ref)
         row = metadata_checked(pid, mid, fields)
         def change(doc):
             video = doc.setdefault("video", {})

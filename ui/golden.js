@@ -138,7 +138,7 @@ try{
  // Keep the mounted panel alive for host-driven away/back acceptance.
  }
 }catch(e){if(claimed)await IMK.rpc('imk_golden_finish',{request_id:input.id,panel_instance:IMK.origin,status:'failed',code:'panel_capture_transport_failed'}).catch(()=>{});app?.toast(IMK.errorSummary(e).message)}finally{busy=false}}
-function start(){clearInterval(timer);timer=setInterval(poll,1500);poll()}
+function start(){clearInterval(timer);timer=setInterval(poll,3000);poll()}
 // Explicit capture requests remain serviced while hidden; UI animation/polling pause elsewhere.
 window.addEventListener('message',e=>{if(e.source&&e.source!==parent||e.data?.channel!=='uefn-plugin-ui')return;if(e.data.event?.type==='panel.visibility'&&app)poll()});
 window.IMKGolden={capture,context,exportFlow,attach(c){app=c;start()},detach(c){if(app===c){clearInterval(timer);timer=null;app=null}}};

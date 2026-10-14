@@ -84,14 +84,14 @@ return result;
 let running=false;
 async function capture(c,input){
  if(running||!c||IMK.hidden||c.loading||['Unsaved','Saving…','Save failed'].includes(c.state.saveState)||c.state.playing||c.state.recording||c.state.rendering)fail('Visible saved idle panel is required.');
- const prior={state:{...c.state},pool:c.pool,imgs:c.imgs,hist:c.hist,fut:c.fut,tNow:c.tNow};
+ const prior={state:{...c.state},pool:c.pool,imgs:c.imgs,H:c.H,histBase:c.histBase,savedSig:c.savedSig,tNow:c.tNow};
  running=true;c.referenceCapture=true;clearTimeout(c.st);
  let result;
  try{result=await capturePlayback(c,input);return result;}
  finally{
   c.pause();clearTimeout(c.st);
   for(const e of Object.values(c.pool||{}))if(!Object.values(prior.pool).includes(e)){e.pause();e.removeAttribute('src');e.load();}
-  c.loading=true;c.pool=prior.pool;c.imgs=prior.imgs;c.hist=prior.hist;c.fut=prior.fut;c.tNow=prior.tNow;
+  c.loading=true;c.pool=prior.pool;c.imgs=prior.imgs;c.H=prior.H;c.histBase=prior.histBase;c.savedSig=prior.savedSig;c.tNow=prior.tNow;
   try{await state(c,{...prior.state,playing:false});c.sync(prior.tNow,false);c.draw(prior.tNow);if(result)result.restored_prior_ui=c.state.pid===prior.state.pid&&c.state.seqCur===prior.state.seqCur&&c.state.tab===prior.state.tab;}
   finally{c.loading=false;c.referenceCapture=false;running=false;}
  }

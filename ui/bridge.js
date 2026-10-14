@@ -3,6 +3,9 @@
 'use strict';
 const channel='uefn-plugin-ui',pending=new Map(),origin=IMKBoot.uuid(),revisions=new Map(),assets=new Map(),urls=new Set(),uploads=new Map(),blobUploads=new WeakMap(),uriUploads=new Map();
 let app=null,chain=Promise.resolve(),scopeGeneration=0,mutating=false;
+// The last project record the server confirmed (by revision): a save at that revision needs no fresh read.
+const serverCopies=new Map(),eventRevs=new Map(),pendingPuts=new Map(),hydratedCache=new Map(),previewCache=new Map();
+function remember(item){if(item&&item.id&&item.revision!=null)serverCopies.set(item.id,item)}
 function host(method,params={}){const id=IMKBoot.uuid();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(Error('Ducky bridge did not respond.'))},120000);pending.set(id,{resolve,reject,timer});parent.postMessage({channel,id,method,params},'*')})}
 async function rawRpc(method,params={}){try{const r=await host('plugin.call',{method,params});if(r?.ok===false){const e=Error(r.error||r.message||('Could not complete '+method+(r.code?' ('+r.code+')':'')+'.'));e.code=r.code;e.result=r;throw e}return r}catch(e){e.operation=method;throw e}}
 async function rpc(method,params={}){
@@ -101,7 +104,7 @@ async function linkMedia(c,file){
  if(typeof file.url==='string'&&file.url)pickedPreviews.set(result.item.asset_ref,file.url);
  return hydrate(result.item,pid);
 }
-let refreshTimer=null;
+let refreshTimer=null,lastTheme='';
 function scheduleRefresh(e){clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>refresh(e),250)}
 async function trailerModels(){try{const r=await host('models.list',{});return {models:Array.isArray(r?.models)?r.models:[],default_model:r?.default_model||''}}catch(e){return {models:[],default_model:''}}}
 async function trailerPlan(c,brief,target,seed,media_ids,draft){
@@ -176,27 +179,46 @@ return hydrate(result.item,pid);
 async function hydrate(value,pid='',opts=null){if(Array.isArray(value))return Promise.all(value.map(v=>hydrate(v,pid,opts)));if(value&&typeof value==='object'){if(value.asset_ref&&!value.kind&&(Object.keys(value).length===1||value.mime?.startsWith('image/')))return imageData(value.asset_ref,pid);const o={};for(const[k,v]of Object.entries(value))o[k]=await hydrate(v,pid,opts);if(value.asset_ref&&value.kind){if(value.source_kind==='linked'){const ingest=await rpc('imk_media_ingest_get',{job_id:value.ingest_job_id});if(ingest.item?.status==='completed'&&value.ingest_status!=='ready'){const fresh=await rpc('imk_media_get',{project_id:pid,media_id:value.id});if(fresh.item.asset_ref!==value.asset_ref)throw Error('Linked media identity changed during ingest.');if(fresh.item.ingest_status!=='ready')throw Error('Completed ingest metadata is unavailable.');return hydrate(fresh.item,pid,opts)}const proxy=ingest.proxy_transport,original=ingest.original_transport;o.url=proxy?.ok===true&&proxy.playable===true&&typeof proxy.url==='string'&&proxy.url?proxy.url:(pickedPreviews.get(value.asset_ref)||(original?.ok&&original.url?original.url:null));o.blob=null;o.ingest_status=ingest.item?.status==='failed'?'failed':value.ingest_status;o.ingest_stage=ingest.item?.stage||'queued';o.ingest_progress=ingest.item?.progress||0;o.ingest_error=ingest.item?.status==='failed'?(ingest.item.error||'Media ingest failed.'):null;}else if(opts?.later&&!assets.has(value.asset_ref)){o.blob=null;o.url=null;opts.later.push(value.asset_ref)}else{o.blob=await download(value.asset_ref);o.url=url(o.blob);}if(value.frame_refs)o.frames=await Promise.all(value.frame_refs.map(async id=>blobData(await download(id))));if(value.wave_ref)o.wave=await blobData(await download(value.wave_ref));if(value.source_kind==='linked')watchLinked(o,pid)}return o}return value}
 // Every stored image a project shows (artwork, logos, frame samples, waveforms) comes down in a few
 // batched calls before hydration, instead of two round trips per image.
-function storedRefs(value,out=new Set()){if(Array.isArray(value)){for(const v of value)storedRefs(v,out);return out}if(value&&typeof value==='object'){if(typeof value.asset_ref==='string'&&value.source_kind!=='linked')out.add(value.asset_ref);for(const[k,v]of Object.entries(value)){if(k==='frame_refs'&&Array.isArray(v)){for(const id of v)if(typeof id==='string')out.add(id)}else if(k==='wave_ref'&&typeof v==='string')out.add(v);else if(v&&typeof v==='object')storedRefs(v,out)}}return out}
+function storedRefs(value,out=new Set()){if(Array.isArray(value)){for(const v of value)storedRefs(v,out);return out}if(value&&typeof value==='object'){if(typeof value.asset_ref==='string'&&value.source_kind!=='linked'&&value.kind!=='video'&&value.kind!=='audio')out.add(value.asset_ref);for(const[k,v]of Object.entries(value)){if(k==='frame_refs'&&Array.isArray(v)){for(const id of v)if(typeof id==='string')out.add(id)}else if(k==='wave_ref'&&typeof v==='string')out.add(v);else if(v&&typeof v==='object')storedRefs(v,out)}}return out}
 async function prefetch(ids){let todo=[...ids].filter(id=>!assets.has(id));for(let round=0;todo.length&&round<12;round++){const r=await rpc('imk_asset_bundle',{asset_ids:todo.slice(0,400)});for(const it of r.items||[]){const b=unbase64(it.b64);if(b.byteLength!==it.size||await sha(b)!==it.sha256)continue;assets.set(it.id,Promise.resolve(new Blob([b],{type:it.mime})))}const rest=r.remaining||[];if(!rest.length||rest.length>=todo.length)break;todo=rest}}
-async function get(pid,lazy=false){const p=(await rpc('imk_project_get',{project_id:pid})).item;revisions.set(pid,p.revision);
+async function get(pid,lazy=false){const p=(await rpc('imk_project_get',{project_id:pid})).item;revisions.set(pid,p.revision);remember(p);
  if(!lazy){try{await prefetch(storedRefs(p))}catch(e){/* older backend: hydrate downloads one by one */}return hydrate(p,pid)}
+ // Reopening a project the panel already built at this revision is instant.
+ const hit=hydratedCache.get(pid);if(hit&&hit.revision===p.revision&&hit.generation===scopeGeneration)return hit.h;
  // Project open: the other artwork variant and uploaded video/audio bytes load after the project is on screen.
  const deferred={variants:p.thumbs?.variants||null,top:p.variants||null,media:[]};
  const shown={...p,variants:{},thumbs:p.thumbs?{...p.thumbs,variants:{}}:p.thumbs};
  try{await prefetch(storedRefs(shown))}catch(e){}
  const opts={later:deferred.media},h=await hydrate(shown,pid,opts);
- Object.defineProperty(h,'_deferred',{value:deferred,enumerable:false});h._variantKeys=Object.keys((deferred.variants&&Object.keys(deferred.variants).length?deferred.variants:deferred.top)||{});return h}
+ Object.defineProperty(h,'_deferred',{value:deferred,enumerable:false});h._variantKeys=Object.keys((deferred.variants&&Object.keys(deferred.variants).length?deferred.variants:deferred.top)||{});
+ hydratedCache.delete(pid);hydratedCache.set(pid,{revision:p.revision,generation:scopeGeneration,h});while(hydratedCache.size>6)hydratedCache.delete(hydratedCache.keys().next().value);
+ return h}
 async function later(c,p){const d=p&&p._deferred;if(!d)return;const pid=p.id,generation=scopeGeneration,live=()=>app===c&&c.state.pid===pid&&generation===scopeGeneration;
- try{const raw=d.variants&&Object.keys(d.variants).length?d.variants:d.top;
-  if(raw&&Object.keys(raw).length){try{await prefetch(storedRefs(raw))}catch(e){}const vars=await hydrate(raw,pid);
-   // Only fill when the person has not switched variant meanwhile (a switch brings its own copy).
-   if(live()&&c.state.vCur===(p.thumbs?.vCur||p.vCur||'A')){c.loading=true;c.setState(s=>({variants:{...vars,...(s.variants||{})},variantKeys:[]}),()=>{c.loading=false})}else if(live())c.setState({variantKeys:[]})}
+ const startVariant=p.thumbs?.vCur||p.vCur||'A',raw=d.variants&&Object.keys(d.variants).length?d.variants:d.top;
+ // A click on the other variant before it has loaded waits for this same download instead of starting another.
+ const task=(async()=>{if(!raw||!Object.keys(raw).length)return null;try{await prefetch(storedRefs(raw))}catch(e){}return hydrate(raw,pid)})();
+ c.variantsReady={pid,promise:task.catch(()=>null)};
+ try{const vars=await task;
+  if(vars&&live()&&(c.state.vCur||'A')===startVariant){c.loading=true;c.setState(s=>({variants:{...vars,...(s.variants||{})},variantKeys:[]}),()=>{c.loading=false})}else if(live())c.setState({variantKeys:[]});
   for(const ref of d.media){if(!live())return;const blob=await download(ref);if(!live())return;const u=url(blob);
    c.loading=true;c.setState(s=>({media:s.media.map(m=>m.asset_ref===ref&&!m.url?{...m,blob,url:u}:m)}),()=>{c.loading=false;for(const cl of c.state.clips||[]){const m=c.md(cl.mediaId);if(m&&m.asset_ref===ref&&c.pool[cl.id]&&!c.pool[cl.id].src){try{c.pool[cl.id].pause()}catch(_){}delete c.pool[cl.id]}}c.draw?.(c.tNow||0)})}
- }catch(e){if(live())c.toast(errorSummary(e).message)}}
-async function all(){const rows=(await rpc('imk_project_list')).items;return Promise.all(rows.map(async p=>({...p,preview:await hydrate(p.preview,p.id),_summary:true})))}
+ }catch(e){if(live())c.toast(errorSummary(e).message)}
+ if(live())warmSoon(c)}
+// The panel stays open in a hidden tab, so the images of the other recent projects download while it
+// is idle: switching to them later only reads memory.
+let warmTimer=null;
+function warmSoon(c){clearTimeout(warmTimer);warmTimer=setTimeout(()=>warm(c).catch(()=>{}),2500)}
+async function warm(c){const generation=scopeGeneration,rows=(c.state.projects||[]).filter(p=>p.id!==c.state.pid).sort((a,b)=>(b.updated||0)-(a.updated||0)).slice(0,3);
+ for(const r of rows){if(app!==c||generation!==scopeGeneration||IMK.hidden)return;if(mutating||c.inflight){warmSoon(c);return}
+  try{const p=(await rpc('imk_project_get',{project_id:r.id})).item;remember(p);await prefetch(storedRefs({...p,variants:{},thumbs:p.thumbs?{...p.thumbs,variants:{}}:p.thumbs}))}catch(e){}
+  await new Promise(res=>setTimeout(res,400))}}
+async function previewOf(p){const ref=p.preview&&typeof p.preview==='object'?p.preview.asset_ref:null;if(!ref)return typeof p.preview==='string'?p.preview:null;if(previewCache.has(ref))return previewCache.get(ref);const v=await hydrate(p.preview,p.id);previewCache.set(ref,v);return v}
+async function all(){const rows=(await rpc('imk_project_list')).items;return Promise.all(rows.map(async p=>({...p,preview:await previewOf(p).catch(()=>null),_summary:true})))}
 const artworkKeys=['src','srcName','srcW','srcH','box','keyBg','threshold','ownLogo','ownArt','logoPos','logoScaleL','logoScaleP','focalL','focalP','focalLB','lobbyLogo','adj'];
-const same=(a,b)=>JSON.stringify(a??null)===JSON.stringify(b??null);
+// The server stores objects with sorted keys: compare content, not key order (a plain JSON compare
+// made every save rewrite the artwork adjustments, which also threw away the six rendered exports).
+const canon=v=>JSON.stringify(v??null,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(key=>[key,x[key]])):x);
+const same=(a,b)=>canon(a)===canon(b);
 // File identity is opaque transport data. Never recover an unsafe JSON number by
 // stringifying it: precision was already lost before this adapter received it.
 function sourceIdentity(row){
@@ -219,7 +241,8 @@ async function putNow(p){
  const generation=scopeGeneration;
  let revision=revisions.get(p.id);
  if(revision===undefined){const created=await rpc('imk_project_create',{name:p.name,fields:{id:p.id}});revision=created.revision;revisions.set(p.id,revision)}
- let current=(await rpc('imk_project_get',{project_id:p.id})).item,rebased=false;
+ const cached=serverCopies.get(p.id);
+ let current=cached&&cached.revision===revision&&!((eventRevs.get(p.id)||0)>revision)?cached:(await rpc('imk_project_get',{project_id:p.id})).item,rebased=false;remember(current);
  if(current.revision!==revision){
   // Ducky's tools edited this project while the panel was open (new sequence, trimmed clips, linked media).
   // The sequence being edited here wins; every other sequence and media row comes from the server.
@@ -235,7 +258,7 @@ async function putNow(p){
   if(generation!==scopeGeneration)throw Error('Data scope changed during save.');
   const result=await rpc(method,{project_id:p.id,...params,expected_revision:revision,origin_id:origin});
   revision=result.revision??result.item?.revision??revision;revisions.set(p.id,revision);
-  if(result.item?.id===p.id)current=result.item;
+  if(result.item?.id===p.id){current=result.item;remember(current)}
   return result;
  }
  const raw=p.thumbs||{},target=await encode(subset(raw,artworkKeys),p.id);
@@ -259,7 +282,8 @@ async function putNow(p){
   const confirmed=raw.policy?.[index]===true,previous=current.policy?.[index]===true;
   if(confirmed!==previous)await change('imk_policy_attest',{index,confirmed});
  }
- const sourceVideo=p.video||{},saveMedia=(sourceVideo.media||[]).map(row=>{if(row.source_kind!=='linked')return row;const clean={...row};delete clean.frames;delete clean.wave;delete clean.blob;delete clean.url;return clean;});
+ // A row whose bytes are already stored keeps its asset references; only new local media is uploaded.
+ const sourceVideo=p.video||{},saveMedia=(sourceVideo.media||[]).map(row=>{if(row.source_kind!=='linked'&&!row.asset_ref)return row;const clean={...row};delete clean.frames;delete clean.wave;delete clean.blob;delete clean.url;return clean;});
  const video=await encode({...sourceVideo,media:saveMedia},p.id),wanted=video.media||[];
  for(const row of wanted){
   if(row.demo)continue;
@@ -275,28 +299,29 @@ async function putNow(p){
  const identities=sourceIdentities(video.media);
  video.media=video.media.map(row=>row.source_kind==='linked'?{...row,source_stat:sourceIdentity(row).source_stat}:row);
  const thumbs={...current.thumbs,policy:{...(current.policy||{})},vCur:variant,variants:current.thumbs?.variants||current.variants||{}};
- await change('imk_project_save',{fields:{video,thumbs}});
- const saved=(await rpc('imk_project_get',{project_id:p.id})).item;
+ const savedResult=await change('imk_project_save',{fields:{video,thumbs}});
+ const saved=savedResult.item?.id===p.id?savedResult.item:(await rpc('imk_project_get',{project_id:p.id})).item;remember(saved);
  if(saved.revision!==revision||!same(identities,sourceIdentities(saved.video?.media)))throw Error('Saved linked source identity changed; reopen and verify the original before exporting.');
  p.revision=revision;
- // Only a current artwork job may mark these bytes ready. Local canvas previews are
- // deliberately not persisted as validated exports by the generic project-save action.
- if(target.src&&Object.keys(raw.out||{}).length){
-  const exports=await rpc('imk_artwork_exports',{project_id:p.id,variant});
-  if(exports.count!==6){
-   const request=await rpc('imk_artwork_render',{project_id:p.id,expected_revision:revision,origin_id:origin});
-   // Run the exact source canvas on the immutable request, never a later component state.
-   await artwork(request.executor_event);
-   const latest=(await rpc('imk_project_get',{project_id:p.id})).item;
-   revision=latest.revision;revisions.set(p.id,revision);p.revision=revision;
-  }
- }
+ // Artwork outputs (the six export images) are rendered in the background after artwork edits
+ // (ensureArtwork), never inside a save: a save is a few small writes.
  if(generation!==scopeGeneration)throw Error('Data scope changed during save.');
- if(rebased){app?.toast('Merged changes made outside the panel.');const id=p.id;setTimeout(()=>{if(app?.state.pid===id&&app.state.saveState!=='Unsaved')app.openProject({id,_summary:true})},0)}
+ // Another writer changed other parts meanwhile: their part comes into the open panel without a reload.
+ if(rebased){const id=p.id;setTimeout(()=>{if(app?.state.pid===id)refreshCurrent(true)},0)}
  return p;
 }
+let artworkEnsure=null,ensureTimer=null;
+async function ensureArtwork(c){const pid=c.state.pid;if(!pid||!(c.state.src||(c.state.ownArt&&c.state.ownLogo)))return true;
+ if(artworkEnsure?.pid===pid)return artworkEnsure.promise;
+ const promise=(async()=>{await chain;if(app!==c||c.state.pid!==pid)return false;
+  const variant=c.state.vCur||'A',exports=await rpc('imk_artwork_exports',{project_id:pid,variant});if(exports.count===6)return true;
+  const request=await rpc('imk_artwork_render',{project_id:pid,expected_revision:revisions.get(pid),origin_id:origin});
+  await artwork(request.executor_event,true);return true})();
+ artworkEnsure={pid,promise};try{return await promise}finally{if(artworkEnsure?.promise===promise)artworkEnsure=null}}
+function ensureArtworkSoon(c){clearTimeout(ensureTimer);ensureTimer=setTimeout(()=>{if(app!==c||IMK.hidden||!c.state.pid)return;if(c.inflight||c.persistSig?.()!==c.savedSig){ensureArtworkSoon(c);return}ensureArtwork(c).catch(e=>{if(app===c)c.toast('Artwork exports: '+errorSummary(e).message)})},2500)}
 async function exportArtwork(c,variant,key){
  if(await c.save()!==true)throw Error('Save the project before downloading.');
+ await ensureArtwork(c);
  const result=await rpc('imk_artwork_exports',{project_id:c.state.pid,variant:variant||c.state.vCur||'A'});
  if(result.count!==6)throw Error('Current artwork exports are unavailable; generate and verify all six assets first.');
  const rows=key?result.items.filter(row=>row.key===key):result.items;if(!rows.length)throw Error('Verified artwork asset is unavailable.');
@@ -307,18 +332,18 @@ async function variantAction(c,variant,remove=false,quiet=false){
   // The panel already shows the variant from its own copy; only the server record follows,
   // queued behind any save so the two never interleave.
   const pid=c.state.pid;
-  const next=chain.then(async()=>{mutating=true;try{const result=await rpc('imk_variant_switch',{project_id:pid,variant,expected_revision:revisions.get(pid),origin_id:origin});revisions.set(pid,result.revision);return true}finally{mutating=false}});
+  const next=chain.then(async()=>{mutating=true;try{const result=await rpc('imk_variant_switch',{project_id:pid,variant,expected_revision:revisions.get(pid),origin_id:origin});revisions.set(pid,result.revision);remember(result.item);return true}finally{mutating=false}});
   chain=next.catch(()=>{});return next;
  }
  if(await c.save()!==true)return false;
  await chain;mutating=true;
  try{
   const pid=c.state.pid,result=await rpc(remove?'imk_variant_remove_b':'imk_variant_switch',{project_id:pid,variant,expected_revision:revisions.get(pid),origin_id:origin});
-  revisions.set(pid,result.revision);const project=await hydrate(result.item,pid);
+  revisions.set(pid,result.revision);remember(result.item);const thumbs=await hydrate(result.item.thumbs||{},pid);
   if(c.state.pid!==pid)return false;
   // Rendered previews come back with the variant: only re-render when it has none yet.
-  const rendered=Object.values(project.thumbs?.out||{}).some(Boolean);
-  c.loading=true;c.setState({...project.thumbs,vCur:project.vCur||'A',variants:project.variants||{},policy:project.policy||{},submission:null},()=>{c.loading=false;if(!rendered)c.queue()});
+  const rendered=Object.values(thumbs.out||{}).some(Boolean);
+  c.loading=true;c.setState({...thumbs,vCur:result.item.vCur||'A',variants:thumbs.variants||result.item.variants||{},policy:result.item.policy||{},submission:null},()=>{c.loading=false;c.serverSynced?.();if(!rendered)c.queue()});
   return true;
  }finally{mutating=false}
 }
@@ -329,7 +354,8 @@ async function readiness(c){
  return result;
 }
 
-function put(p){const next=chain.then(async()=>{mutating=true;try{for(let attempt=0;;attempt++){try{return await putNow(p)}catch(e){if(e?.code!=='revision_conflict'||attempt>=3)throw e;if(e.result?.revision!=null)revisions.set(p.id,e.result.revision)}}}finally{mutating=false}});chain=next.catch(()=>{});return next}
+function put(p){pendingPuts.set(p.id,(pendingPuts.get(p.id)||0)+1);const next=chain.then(async()=>{mutating=true;try{for(let attempt=0;;attempt++){try{return await putNow(p)}catch(e){if(e?.code!=='revision_conflict'||attempt>=3)throw e;if(e.result?.revision!=null)revisions.set(p.id,e.result.revision)}}}finally{mutating=false}});chain=next.catch(()=>{});
+ next.catch(()=>{}).finally(()=>{const n=(pendingPuts.get(p.id)||1)-1;if(n>0)pendingPuts.set(p.id,n);else pendingPuts.delete(p.id)});return next}
 async function del(id){await chain;const revision=revisions.get(id)??(await rpc('imk_project_get',{project_id:id})).item.revision;await rpc('imk_project_delete',{project_id:id,expected_revision:revision});revisions.delete(id)}
 const colorProbe=document.createElement('span');colorProbe.style.display='none';document.body.append(colorProbe);
 function color(value){if(typeof value!=='string'||(!value.includes('var(')&&!value.includes('color-mix(')))return value;colorProbe.style.color='';colorProbe.style.color=value;return getComputedStyle(colorProbe).color}
@@ -388,7 +414,7 @@ revisions.set(pid,r.revision);const row=r.item.video.media.find(row=>row.id===m.
 }
 }finally{mutating=false}
 if(!current())throw Error('Export project changed before submission.');
-operation='render-context';const frozenProject=await get(pid),frozenSequence=frozenProject.video.seqs.find(s=>s.id===sequence);if(!frozenSequence)throw Error('Saved export sequence is unavailable.');
+operation='render-context';const frozenProject=(await rpc('imk_project_get',{project_id:pid})).item,frozenSequence=frozenProject.video.seqs.find(s=>s.id===sequence);if(!frozenSequence)throw Error('Saved export sequence is unavailable.');
 const savedMedia=frozenProject.video.media||[],exportable=(frozenSequence.clips||[]).filter(clip=>clip.kind==='text'||savedMedia.some(m=>m.id===clip.mediaId&&m.asset_ref));
 if(!exportable.length)throw Error('Nothing on this sequence can be exported yet. Drop a recording or add demo footage, wait for processing, then export.');
 const render_context=await IMKRenderContext.capture(frozenSequence);
@@ -439,7 +465,8 @@ finally{clearInterval(heartbeat);cancelAnimationFrame(frame);if(rec?.state!=='in
 }
 
 const artworkRunning=new Set();
-async function artwork(event){
+const stable=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?(typeof x.asset_ref==='string'?x.asset_ref:Object.fromEntries(Object.keys(x).sort().map(key=>[key,x[key]]))):x);
+async function artwork(event,background=false){
 if(artworkRunning.has(event.job_id))return;
 artworkRunning.add(event.job_id);const generation=scopeGeneration;
 try{
@@ -447,17 +474,24 @@ await fonts();
 const worker=new IMKComponent({});worker.setState=(update,done)=>{worker.state={...worker.state,...(typeof update==='function'?update(worker.state):update)};done?.()};
 worker.state={...worker.state,...await hydrate(event.request.thumbs,event.project_id)};
 if(worker.state.overlays?.length)throw Error('Artwork overlays require the registered overlay compositor; outputs were not committed.');
-await worker.renderAll();if(worker.state.artworkError)throw Error(worker.state.artworkError);const out=worker.state.out,outputs={};
+let out=null,crops=null,contrast=null;
+// The panel's own previews are the same canvas code: when they were rendered from exactly this
+// artwork, upload them instead of rendering all six images again.
+const local=app&&app.state.pid===event.project_id&&app.outFor&&app.outFor===app.artSig?.(app.state)?app.state:null;
+if(local&&['landLogo','landArt','portLogo','portArt','logo','lobby','preview'].every(k=>typeof local.out?.[k]==='string'&&local.out[k].startsWith('data:image/'))){try{const mine=await encode(subset(local,artworkKeys),event.project_id);if(stable(mine)===stable(subset(event.request.thumbs,artworkKeys))){out=local.out;crops=local.crops;contrast=local.contrast}}catch(_){}}
+if(!out){await worker.renderAll();if(worker.state.artworkError)throw Error(worker.state.artworkError);out=worker.state.out;crops=worker.state.crops;contrast=worker.state.contrast}
+const outputs={};
 for(const key of ['landLogo','landArt','portLogo','portArt','logo','lobby','preview']){
 if(generation!==scopeGeneration)throw Error('Data scope changed during artwork rendering.');
 if(typeof out?.[key]!=='string'||!out[key].startsWith('data:image/'))throw Error('Source artwork canvas did not produce '+key+'.');
 outputs[key]=await upload(event.project_id,dataBlob(out[key]),key);
 }
-const current=(await rpc('imk_project_get',{project_id:event.project_id})).item;
-const result=await rpc('imk_artwork_complete',{job_id:event.job_id,outputs,crops:worker.state.crops,contrast:worker.state.contrast,expected_revision:current.revision,origin_id:origin});
-revisions.set(event.project_id,result.revision);
-if(app?.state.pid===event.project_id&&same(subset(app.state,artworkKeys),subset(worker.state,artworkKeys))){app.loading=true;app.setState({...await hydrate(result.item.thumbs,event.project_id),policy:result.item.policy||app.state.policy},()=>{app.loading=false});app.toast('Artwork outputs saved and checked.')}
-}catch(e){app?.toast(e.message);throw e}
+const known=revisions.get(event.project_id)??(await rpc('imk_project_get',{project_id:event.project_id})).item.revision;
+const result=await rpc('imk_artwork_complete',{job_id:event.job_id,outputs,crops,contrast,expected_revision:known,origin_id:origin});
+revisions.set(event.project_id,result.revision);remember(result.item);
+// The images are already in memory: nothing is downloaded again.
+if(app?.state.pid===event.project_id&&same(subset(app.state,artworkKeys),subset(worker.state,artworkKeys))){app.loading=true;app.setState({out,crops,contrast,policy:result.item.policy||app.state.policy},()=>{app.loading=false});if(!background)app.toast('Artwork outputs saved and checked.')}
+}catch(e){if(!background)app?.toast(e.message);throw e}
 finally{artworkRunning.delete(event.job_id)}
 }
 /* Visual cut detection on the linked originals this sequence uses. ffmpeg's scene filter
@@ -523,11 +557,30 @@ async function analyze(c,mediaIds=null){
 }
 function watchLinkedRow(row,pid){watchLinked(row,pid)}
 async function duplicate(p){const r=await rpc('imk_project_duplicate',{project_id:p.id,name:p.name+' copy'});revisions.set(r.item.id,r.revision);return hydrate(r.item,r.item.id)}
-async function refresh(event){if(!app||(window.IMKAcceptance?.running||window.IMKAudioReference?.running)||event.origin_id===origin)return;if(mutating){scheduleRefresh(event);return}try{const rows=await all();app.setState({projects:rows});const p=rows.find(p=>p.id===app.state.pid);if(p){if(app.state.saveState==='Saving…'){scheduleRefresh(event);return}
- // Live update: keep the playhead and the open panels; only the project data changes.
- const keep={t:app.tNow||0,lTab:app.state.lTab,rTab:app.state.rTab,trEdge:app.state.trEdge};await app.openProject(p);
- if(app.state.pid===p.id){app.tNow=keep.t;app.setState({t:keep.t,lTab:keep.lTab,rTab:keep.rTab,trEdge:keep.trEdge})}}else if(app.state.pid){app.setState({pid:null,tab:'home'})}}catch(e){app.toast(e.message)}}
-window.addEventListener('message',async ev=>{if(ev.source&&ev.source!==parent||ev.data?.channel!==channel)return;const d=ev.data;if(pending.has(d.id)){const p=pending.get(d.id);clearTimeout(p.timer);pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error||'Ducky bridge error'));return}const e=d.event;if(!e)return;if(e.type==='panel.visibility'){if(typeof e.visible!=='boolean')return;IMK.hidden=!e.visible;if(IMK.hidden){stopRenderPoll();app?.pause();cancelAnimationFrame(app?.raf)}else if(app){app.last=performance.now();app.loop();resumeRenderPoll()}}if(e.type==='plugin_scope_changed'){cancelUploads();stopRenderPoll();scopeGeneration++;app?.pause();if(app){app.loading=true;app.setState({pid:null,tab:'home',projects:[],saveState:''});clearTimeout(app.st);app.loading=false}pickedPreviews.clear();revisions.clear();assets.clear();uploads.clear();uriUploads.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();refresh({})}if(e.type==='appearance_theme'){app?.queue();app?.draw(app.tNow||0)}if(e.type==='imk_project_changed')scheduleRefresh(e);if(e.type==='imk_job_changed'&&app&&!IMK.hidden){resumeRenderPoll()}if(e.type==='imk_action'&&(e.action||e.payload?.action)==='artwork.render'){const action=e.action?e:e.payload;const job=await rpc('imk_artwork_job_get',{job_id:action.job_id}).catch(()=>null);if(job?.item?.origin_id!==origin)await artwork(action).catch(error=>app?.toast(error.message));return}if(e.type==='imk_action'&&app){await refresh(e);if(e.payload?.tab)app.setState({tab:e.payload.tab})}});
+let listTimer=null,currentTimer=null,currentRunning=false,currentAgain=false;
+function scheduleList(){clearTimeout(listTimer);listTimer=setTimeout(()=>refreshList().catch(e=>app?.toast(errorSummary(e).message)),400)}
+function scheduleCurrent(force=false,ms=300){clearTimeout(currentTimer);currentTimer=setTimeout(()=>refreshCurrent(force),ms)}
+async function refreshList(){const c=app;if(!c)return;const rows=await all();if(app!==c)return;c.setState({projects:rows});if(c.state.pid&&!rows.some(p=>p.id===c.state.pid)){c.loading=true;c.setState({pid:null,tab:'home'},()=>{c.loading=false})}}
+// Someone else (an AI agent, another window, the ingest worker) changed the open project: the change
+// is merged into what is on screen, the panel keeps its tab, playhead and history, and nothing is saved back.
+async function refreshCurrent(force=false){const c=app;if(!c||!c.state.pid||(window.IMKAcceptance?.running||window.IMKAudioReference?.running))return;
+ if(currentRunning){currentAgain=true;return}
+ if(mutating||c.loading||c.inflight){scheduleCurrent(force,500);return}
+ const pid=c.state.pid,generation=scopeGeneration;
+ if(!force&&!((eventRevs.get(pid)||0)>(revisions.get(pid)||0)))return;
+ currentRunning=true;
+ try{const p=await get(pid,true);if(app!==c||c.state.pid!==pid||generation!==scopeGeneration)return;if(c.inflight||mutating){currentAgain=true;return}c.mergeServer(p);later(c,p)}
+ catch(e){if(app===c)c.toast(errorSummary(e).message)}
+ finally{currentRunning=false;if(currentAgain){currentAgain=false;scheduleCurrent(true,400)}}}
+function onProjectChanged(e){if(!app||(window.IMKAcceptance?.running||window.IMKAudioReference?.running))return;
+ const pid=e.project_id;if(pid&&e.revision!=null)eventRevs.set(pid,Math.max(eventRevs.get(pid)||0,e.revision));
+ if(e.origin_id&&e.origin_id===origin)return;
+ scheduleList();
+ if(!pid||e.deleted||pid!==app.state.pid)return;
+ if(e.revision!=null&&e.revision<=(revisions.get(pid)||0))return;
+ scheduleCurrent()}
+async function refresh(event){if(!app)return;await refreshList();if(app?.state.pid)await refreshCurrent(true)}
+window.addEventListener('message',async ev=>{if(ev.source&&ev.source!==parent||ev.data?.channel!==channel)return;const d=ev.data;if(pending.has(d.id)){const p=pending.get(d.id);clearTimeout(p.timer);pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error||'Ducky bridge error'));return}const e=d.event;if(!e)return;if(e.type==='panel.visibility'){if(typeof e.visible!=='boolean')return;IMK.hidden=!e.visible;if(IMK.hidden){stopRenderPoll();app?.pause();cancelAnimationFrame(app?.raf)}else if(app){app.last=performance.now();app.loop();resumeRenderPoll()}}if(e.type==='plugin_scope_changed'){cancelUploads();stopRenderPoll();scopeGeneration++;app?.pause();if(app){app.loading=true;app.setState({pid:null,tab:'home',projects:[],saveState:''});clearTimeout(app.st);app.loading=false}pickedPreviews.clear();revisions.clear();assets.clear();uploads.clear();uriUploads.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();refresh({})}if(e.type==='appearance_theme'){const vars=JSON.stringify(e.vars||{});if(vars!==lastTheme){const first=!lastTheme;lastTheme=vars;if(!first&&app){app.queue();app.draw(app.tNow||0)}}}if(e.type==='imk_project_changed')onProjectChanged(e);if(e.type==='imk_job_changed'&&app&&!IMK.hidden){resumeRenderPoll()}if(e.type==='imk_action'&&(e.action||e.payload?.action)==='artwork.render'){const action=e.action?e:e.payload;const job=await rpc('imk_artwork_job_get',{job_id:action.job_id}).catch(()=>null);if(job?.item?.origin_id!==origin)await artwork(action).catch(error=>app?.toast(error.message));return}if(e.type==='imk_action'&&app){await refresh(e);if(e.payload?.tab)app.setState({tab:e.payload.tab})}});
 async function fonts(){if(!window.IMKFontsReady)throw Error('Bundled content fonts are unavailable.');await window.IMKFontsReady;if(window.IMKFontError)throw Error(window.IMKFontError);IMK.fontsReady=true;return true}
-window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,later,put,del,duplicate,variant:variantAction,idle:()=>chain},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},trailer:{plan:trailerPlan,build:trailerBuild,models:trailerModels,draft:trailerDraft},media:{demo:demoMedia,pick:pickMedia,watch:watchLinkedRow,dropped:droppedMedia,link:linkMedia},artwork:{download:exportArtwork},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
+window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,later,put,del,duplicate,variant:variantAction,idle:()=>chain,pending:pid=>pendingPuts.has(pid),refresh:refreshCurrent,warm:warmSoon},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},trailer:{plan:trailerPlan,build:trailerBuild,models:trailerModels,draft:trailerDraft},media:{demo:demoMedia,pick:pickMedia,watch:watchLinkedRow,dropped:droppedMedia,link:linkMedia},artwork:{download:exportArtwork,ensure:ensureArtwork,ensureSoon:ensureArtworkSoon},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
 })();
