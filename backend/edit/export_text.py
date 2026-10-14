@@ -88,9 +88,15 @@ def _rgba(value, colors):
             raise ValueError("Text color is absent from frozen Appearance.")
         row = colors[token.group(1)]
         return (*row[:3], round(row[3]*255))
-    if value == "color-mix(in srgb, var(--bg) 45%, transparent)":
-        row = colors["bg"]
-        return (*row[:3], round(row[3]*.45*255))
+    # Any Appearance token faded toward transparent, as the panel's swatches write it
+    # ("Lower third" uses var(--bg) at 75%, the text shadow var(--bg) at 45%).
+    mix = re.fullmatch(r"color-mix\(in srgb, var\(--([a-z-]+)\) ([0-9]+(?:\.[0-9]+)?)%, transparent\)", str(value))
+    if mix:
+        if mix.group(1) not in colors:
+            raise ValueError("Text color is absent from frozen Appearance.")
+        row = colors[mix.group(1)]
+        share = min(100., float(mix.group(2))) / 100
+        return (*row[:3], round(row[3]*share*255))
     try:
         return ImageColor.getcolor(str(value), "RGBA")
     except (ValueError, TypeError):

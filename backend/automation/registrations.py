@@ -1,6 +1,6 @@
 """Literal MCP, RPC and node adapters; signatures copied from domain sources."""
 
-REGISTERED_NAMES = ["imk_shots_start","imk_shots_get","imk_shots_cancel","imk_artwork_materialize","imk_qa_request", "imk_qa_get","imk_export_sequence","imk_golden_get","imk_golden_request","imk_action_catalog","imk_artwork_adjust","imk_artwork_box","imk_artwork_clear","imk_artwork_complete","imk_artwork_execute","imk_artwork_exports","imk_artwork_get","imk_artwork_job_get","imk_artwork_job_restore","imk_artwork_layout","imk_artwork_overlay","imk_artwork_override","imk_artwork_render","imk_artwork_runtime","imk_artwork_source","imk_artwork_specs","imk_artwork_variant","imk_asset_begin","imk_asset_commit","imk_asset_get","imk_asset_list","imk_asset_putchunk","imk_asset_remove","imk_asset_undo","imk_edit_presets","imk_gateway_capabilities","imk_gateway_generate","imk_gateway_operation","imk_media_get","imk_media_ingest_get","imk_media_ingest_retry","imk_media_link","imk_media_list","imk_media_probe","imk_media_put","imk_media_remove","imk_policy_attest","imk_project_create","imk_project_delete","imk_project_duplicate","imk_project_get","imk_project_list","imk_project_rename","imk_project_restore","imk_project_save","imk_render_background_start","imk_render_cancel","imk_render_claim","imk_render_complete","imk_render_config","imk_render_create","imk_render_fail","imk_render_get","imk_render_list","imk_render_native_execute","imk_render_progress","imk_render_recover","imk_render_restore","imk_render_runtime_install","imk_render_runtime_status","imk_render_source_decode","imk_render_source_get","imk_render_source_url","imk_rules_get","imk_selftest","imk_sequence_apply","imk_sequence_delete","imk_sequence_new","imk_sequence_rename","imk_sequence_switch","imk_sequence_tag","imk_submission_readiness","imk_timeline_apply","imk_timeline_aspect","imk_timeline_attest","imk_timeline_clip_patch","imk_timeline_close_gap","imk_timeline_delete","imk_timeline_duplicate","imk_timeline_effect","imk_timeline_filter","imk_timeline_get","imk_timeline_history_clear","imk_timeline_marker_add","imk_timeline_marker_remove","imk_timeline_mode","imk_timeline_move","imk_timeline_navigation","imk_timeline_place_media","imk_timeline_place_text","imk_timeline_preview","imk_timeline_range_clear","imk_timeline_range_in","imk_timeline_range_out","imk_timeline_redo","imk_timeline_remove_media","imk_timeline_selection","imk_timeline_split","imk_timeline_target","imk_timeline_track_toggle","imk_timeline_transition","imk_timeline_trim_left","imk_timeline_trim_right","imk_timeline_undo","imk_variant_get","imk_variant_remove_b","imk_variant_switch"]
+REGISTERED_NAMES = ["imk_shots_start","imk_shots_get","imk_shots_cancel","imk_artwork_materialize","imk_qa_request", "imk_qa_get","imk_export_sequence","imk_golden_get","imk_golden_request","imk_action_catalog","imk_artwork_adjust","imk_artwork_box","imk_artwork_clear","imk_artwork_complete","imk_artwork_execute","imk_artwork_exports","imk_artwork_get","imk_artwork_job_get","imk_artwork_job_restore","imk_artwork_layout","imk_artwork_overlay","imk_artwork_override","imk_artwork_render","imk_artwork_runtime","imk_artwork_source","imk_artwork_specs","imk_artwork_variant","imk_asset_begin","imk_asset_commit","imk_asset_get","imk_asset_list","imk_asset_putchunk","imk_asset_remove","imk_asset_undo","imk_edit_presets","imk_gateway_capabilities","imk_gateway_generate","imk_gateway_operation","imk_media_get","imk_media_ingest_get","imk_media_ingest_retry","imk_media_demo","imk_media_link","imk_trailer_plan","imk_trailer_get","imk_trailer_build","imk_media_list","imk_media_probe","imk_media_put","imk_media_remove","imk_policy_attest","imk_project_create","imk_project_delete","imk_project_duplicate","imk_project_get","imk_project_list","imk_project_rename","imk_project_restore","imk_project_save","imk_render_background_start","imk_render_cancel","imk_render_claim","imk_render_complete","imk_render_config","imk_render_create","imk_render_fail","imk_render_get","imk_render_list","imk_render_native_execute","imk_render_progress","imk_render_recover","imk_render_restore","imk_render_runtime_install","imk_render_runtime_status","imk_render_source_decode","imk_render_source_get","imk_render_source_url","imk_rules_get","imk_selftest","imk_sequence_apply","imk_sequence_delete","imk_sequence_new","imk_sequence_rename","imk_sequence_switch","imk_sequence_tag","imk_submission_readiness","imk_timeline_apply","imk_timeline_aspect","imk_timeline_attest","imk_timeline_clip_patch","imk_timeline_close_gap","imk_timeline_delete","imk_timeline_duplicate","imk_timeline_effect","imk_timeline_filter","imk_timeline_get","imk_timeline_history_clear","imk_timeline_marker_add","imk_timeline_marker_remove","imk_timeline_mode","imk_timeline_move","imk_timeline_navigation","imk_timeline_place_media","imk_timeline_place_text","imk_timeline_preview","imk_timeline_range_clear","imk_timeline_range_in","imk_timeline_range_out","imk_timeline_redo","imk_timeline_remove_media","imk_timeline_selection","imk_timeline_split","imk_timeline_target","imk_timeline_track_toggle","imk_timeline_transition","imk_timeline_trim_left","imk_timeline_trim_right","imk_timeline_undo","imk_variant_get","imk_variant_remove_b","imk_variant_switch"]
 
 
 def install(api, actions, handler):
@@ -55,9 +55,9 @@ def install(api, actions, handler):
         return handler(actions["imk_qa_get"])(ctx)
 
     @api.tool(name="imk_export_sequence", listener=False)
-    def imk_export_sequence(project_id="", sequence_id="", kind="webm", expected_revision=None, render_context=None, job_id="", wait_seconds=0):
+    def imk_export_sequence(project_id="", sequence_id="", kind="webm", expected_revision=None, render_context=None, job_id="", wait_seconds=0, resolution=0):
         return actions["imk_export_sequence"](project_id=project_id, sequence_id=sequence_id, kind=kind,
-            expected_revision=expected_revision, render_context=render_context, job_id=job_id, wait_seconds=wait_seconds)
+            expected_revision=expected_revision, render_context=render_context, job_id=job_id, wait_seconds=wait_seconds, resolution=resolution)
     api.register_panel_rpc("imk_export_sequence", imk_export_sequence)
 
     @api.register_pipeline_node("island-media-kit.imk_export_sequence")
@@ -1065,6 +1065,50 @@ def install(api, actions, handler):
     def node_imk_media_ingest_retry(ctx):
         return handler(actions["imk_media_ingest_retry"])(ctx)
 
+    @api.tool(name="imk_media_demo", listener=False)
+    def imk_media_demo(project_id=""):
+        """Add real demo footage (three rendered clips and a music bed) to a project as linked originals."""
+        return actions["imk_media_demo"](project_id=project_id)
+
+    api.register_panel_rpc("imk_media_demo", imk_media_demo)
+
+    @api.register_pipeline_node("island-media-kit.imk_media_demo")
+    def node_imk_media_demo(ctx):
+        return handler(actions["imk_media_demo"])(ctx)
+
+    @api.tool(name="imk_trailer_plan", listener=False)
+    def imk_trailer_plan(project_id='', sequence_id='', brief=None, target=24, seed=0, media_ids=None, draft=None, origin_id=''):
+        """Plan an Auto Trailer (hook, features, action montage, end card) from analysed footage; pass a draft to validate it."""
+        return actions["imk_trailer_plan"](project_id=project_id, sequence_id=sequence_id, brief=brief, target=target, seed=seed, media_ids=media_ids, draft=draft, origin_id=origin_id)
+
+    api.register_panel_rpc("imk_trailer_plan", imk_trailer_plan)
+
+    @api.register_pipeline_node("island-media-kit.imk_trailer_plan")
+    def node_imk_trailer_plan(ctx):
+        return handler(actions["imk_trailer_plan"])(ctx)
+
+    @api.tool(name="imk_trailer_get", listener=False)
+    def imk_trailer_get(project_id='', sequence_id=''):
+        """Read the Auto Trailer plan stored for a sequence."""
+        return actions["imk_trailer_get"](project_id=project_id, sequence_id=sequence_id)
+
+    api.register_panel_rpc("imk_trailer_get", imk_trailer_get)
+
+    @api.register_pipeline_node("island-media-kit.imk_trailer_get")
+    def node_imk_trailer_get(ctx):
+        return handler(actions["imk_trailer_get"])(ctx)
+
+    @api.tool(name="imk_trailer_build", listener=False)
+    def imk_trailer_build(project_id='', sequence_id='', plan=None, expected_revision=0, origin_id=''):
+        """Lay the Auto Trailer plan on the sequence: shots, text, end card, music; replaces its clips (undoable)."""
+        return actions["imk_trailer_build"](project_id=project_id, sequence_id=sequence_id, plan=plan, expected_revision=expected_revision, origin_id=origin_id)
+
+    api.register_panel_rpc("imk_trailer_build", imk_trailer_build)
+
+    @api.register_pipeline_node("island-media-kit.imk_trailer_build")
+    def node_imk_trailer_build(ctx):
+        return handler(actions["imk_trailer_build"])(ctx)
+
     @api.tool(name="imk_render_source_decode", listener=False)
     def imk_render_source_decode(job_id="", executor="", attempt_token="", media_id="", kind="prepare", start=0, duration=0):
         return actions["imk_render_source_decode"](job_id=job_id, executor=executor, attempt_token=attempt_token, media_id=media_id, kind=kind, start=start, duration=duration)
@@ -1131,6 +1175,10 @@ def install(api, actions, handler):
         "imk_render_source_get": imk_render_source_get,
         "imk_render_source_url": imk_render_source_url,
         "imk_media_link": imk_media_link,
+        "imk_media_demo": imk_media_demo,
+        "imk_trailer_plan": imk_trailer_plan,
+        "imk_trailer_get": imk_trailer_get,
+        "imk_trailer_build": imk_trailer_build,
         "imk_media_ingest_get": imk_media_ingest_get,
         "imk_artwork_specs": imk_artwork_specs,
         "imk_artwork_get": imk_artwork_get,

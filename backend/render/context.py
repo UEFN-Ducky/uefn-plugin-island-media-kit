@@ -26,9 +26,63 @@ def _finite(value, low, high):
         raise RenderContextError("Render context number is outside its bounds.")
     return value
 
+def complete(value, sequence):
+    """Fill the bundled font rows and per-line text metrics when the caller sent colors only.
+
+    The panel captures metrics from its canvas; an MCP agent cannot, so the same FreeType
+    faces the renderer draws with measure each line here. Metrics follow the canvas
+    convention the panel uses (centre-aligned measureText): width is the advance, the
+    bounding box is relative to the alignment point.
+    """
+    if not isinstance(value,dict) or not isinstance(sequence,dict):
+        return value
+    value=dict(value)
+    value.setdefault("fonts",[])
+    value.setdefault("text_metrics",[])
+    clips=[c for c in sequence.get("clips",[]) if isinstance(c,dict) and c.get("kind")=="text"]
+    if not clips or value["fonts"] or value["text_metrics"]:
+        return value
+    from ..edit.export_fonts import decode_faces, line_runs, load_font
+    faces=[f for bundle in font_bundles().values() for f in bundle["faces"]]
+    fonts=[]; seen=set()
+    for c in clips:
+        identity=(c.get("font") or "Geist",int(c.get("weight") or 800),"normal")
+        if identity in seen:
+            continue
+        ids=sorted(f["id"] for f in faces if (f["family"],int(f["weight"]),f["style"])==identity)
+        if not ids:
+            raise RenderContextError("A text clip uses a font weight that is not bundled.")
+        seen.add(identity)
+        fonts.append(dict(family=identity[0],weight=identity[1],style="normal",resource_ids=ids))
+    draft=dict(value,fonts=fonts,text_metrics=[])
+    metrics=[]
+    for c in clips:
+        decoded=decode_faces(draft,c)
+        size=float(c.get("size") or 56)*float(c.get("scale") or 1)
+        rows=[]
+        for line in str(c.get("text") or "").split("\n"):
+            if not line:
+                rows.append(dict(width=0.,actualBoundingBoxLeft=0.,actualBoundingBoxRight=0.,
+                                 actualBoundingBoxAscent=0.,actualBoundingBoxDescent=0.))
+                continue
+            x=0.; left=None; right=None; top=None; bottom=None
+            for text,face in line_runs(line,decoded):
+                font=load_font(face,size)
+                l,t,r,b=font.getbbox(text,anchor="ls")
+                left=x+l if left is None else min(left,x+l)
+                right=x+r if right is None else max(right,x+r)
+                top=t if top is None else min(top,t)
+                bottom=b if bottom is None else max(bottom,b)
+                x+=float(font.getlength(text))
+            rows.append(dict(width=round(x,3),actualBoundingBoxLeft=round(x/2-left,3),actualBoundingBoxRight=round(right-x/2,3),
+                             actualBoundingBoxAscent=round(-top,3),actualBoundingBoxDescent=round(bottom,3)))
+        metrics.append(dict(clip_id=c["id"],lines=rows))
+    return dict(value,fonts=fonts,text_metrics=metrics)
+
 def _canonicalize(value, sequence):
     if value is None:
         return None
+    value=complete(value,sequence)
     _fields(value,("version","colors","fonts","text_metrics"))
     if type(value["version"]) is not int or value["version"]!=1:
         raise RenderContextError("Unsupported render context version.")

@@ -386,7 +386,12 @@ def build(api, core):
         forbidden = ("blob", "url", "frames", "wave")
         if any(fields.get(k) is not None for k in forbidden):
             raise ValueError("Transport media bytes as assets, not inline blobs, URLs or data URIs.")
-        aid = sid(fields.get("asset_ref", ""))
+        aid = fields.get("asset_ref") or ""
+        if not aid:
+            # Scene rows and renames keep the row's own asset: look it up instead of refusing.
+            current = next((m for m in project(pid).get("video", {}).get("media", []) if m.get("id") == mid), None)
+            aid = (current or {}).get("asset_ref") or ""
+        aid = sid(aid)
         source = asset(aid, states=("ready", "processing"))
         if source.get("storage") == "linked":
             # Autosave edits an existing linked row; background ingest owns timing,

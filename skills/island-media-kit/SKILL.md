@@ -1,6 +1,6 @@
 ---
 name: island-media-kit
-description: "Make Fortnite island trailers, gameplay videos and Discover artwork from the user's own recordings with the imk_* tools: link a video in place, wait for processing, cut a 15–30 s trailer, analyse scenes, export MP4 / WebM / ProRes MOV, and hand back a real file."
+description: "Make Fortnite island trailers, gameplay videos and Discover artwork from the user's own recordings with the imk_* tools: link a video in place, wait for processing, cut a 15–30 s trailer by hand or with the Auto Trailer planner (brief + footage → hook, features, montage, end card → built timeline), analyse scenes, export MP4 / WebM / ProRes MOV, and hand back a real file."
 ---
 
 # Island Media Kit
@@ -29,6 +29,7 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    `imk_media_link(project_id=pid, path="C:\\...\\capture.mp4")` → `item.id`
    (`media_id`), `item.ingest_job_id`. Extensions: mp4 mov webm avi wav mp3 flac
    ogg m4a png jpg jpeg webp. Local scope only.
+   No recording yet? `imk_media_demo(project_id=pid)` links three rendered 1080p demo clips and a music bed (real files, same processing and export path).
 3. **Wait for processing**: poll `imk_media_ingest_get(job_id)` every 1–2 s until
    `item.status == "completed"` (stages: hash → metadata → thumbnails → waveform →
    proxy; `progress` is 0..1). A multi-hour 1080p60 capture hashes in ~1–2 min and
@@ -51,7 +52,10 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
      {"clip_ids":[...],"ripple":true})`, `imk_timeline_move(payload={"clip_ids":[...],
      "delta":-2})`, `imk_timeline_trim_left/right(payload={"clip_id":...,"delta":1.5})`.
    - `imk_timeline_effect / _transition / _filter(payload={"clip_id":...,"preset_id":...})`;
-     presets via `imk_edit_presets`.
+     presets via `imk_edit_presets`. Transitions (`trans`, blend length `transDur` 0.1–2 s)
+     belong to the clip they lead INTO; on the first clip they are the intro from black.
+     Pixelate is a pixel dissolve. Outros: `imk_timeline_clip_patch(patch={"transOut":
+     "dipBlack|dipWhite|cross|pixelate","transOutDur":0.8})` on the last clip.
    - `imk_timeline_place_text(payload={"preset_id":"title","time":0})` (text is
      allowed for MP4/WebM shares; Epic's Discover trailer forbids text overlays).
    - Export range: `imk_timeline_range_in(payload={"time":a})`,
@@ -62,16 +66,35 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
 6. **Scene analysis** (optional, bounded): `imk_shots_start(project_id, media_id,
    threshold=0.3, start=in_seconds, end=out_seconds)` on the used window of a long
    capture; poll `imk_shots_get(job_id)` until `completed`; `result.cuts[]` gives
-   `seconds`/`score`. Save derived scene rows with `imk_media_put(fields={"asset_ref":
-   media.asset_ref, "name":..., "scenes":[{"id":0,"start":a,"end":b,"tag":"Scene",
-   "score":50,"flag":null}, ...]})`. Only rows with a `flag` block a ProRes master.
+   `seconds`/`score`. Save derived scene rows with `imk_media_put(fields={"scenes":
+   [{"id":0,"start":a,"end":b,"tag":"Scene","score":50,"flag":null}, ...]},
+   expected_revision)` (the row keeps its asset). Only rows with a `flag` block a
+   ProRes master. Continuous gameplay with no hard cuts yields one scene per clip;
+   the Auto Trailer planner slices long scenes into 3 s moments by itself.
+6b. **Auto Trailer** (the walkthrough's engine; one call to plan, one to build):
+   `imk_trailer_plan(project_id, sequence_id, brief, target=24, seed=1, media_ids=[...])`
+   with `brief={"title":..,"idea":..,"island_code":"1234-5678-9012","style":{"type":
+   "gameplay|cinematic|short","mood":"hype|chill|epic|funny","look":"vibrant|cinema|
+   warm|night|noir|dream|original"},"logo_media_id":<image media or null>,
+   "music_media_id":<audio media or null>}` returns `item.sections[]` (hook, f1..f3,
+   montage, end) each with `length`, `cut_every`, `energy`, `transition`, `text` and
+   `shots[]` `{media_id,in,out,use}` picked from the scene rows (flagged and lobby/
+   idle scenes skipped; `item.unanalysed` lists media that still need step 6). Edit
+   anything and pass it back as `draft` to validate; another `seed` re-picks; the
+   plan is stored per sequence (`imk_trailer_get`). `imk_trailer_build(project_id,
+   sequence_id, expected_revision)` lays it out: shots on the main track with the
+   look and energy effects, section text on an overlay lane, the end card (title,
+   island code, logo), music with a fade. It replaces the sequence's clips in one
+   undo step; then export as in step 8.
 7. **Attest** (ProRes master only): trailer rules 0..4, gameplay rules 0..3:
    `imk_timeline_attest(payload={"index":i,"value":true})` for every index, only
    after the user confirmed them. `imk_render_config(project_id, sequence_id, kind)`
    returns `readiness.checks` (`length_15_30`, `project_16_9`, `sources_16_9`,
    `no_ga_flagged_moments`, `manual_rules`).
 8. **Export**: `imk_export_sequence(project_id, sequence_id, kind, expected_revision,
-   wait_seconds=240)` creates the frozen job, starts the background ffmpeg render on
+   wait_seconds=240, resolution=1080)` (`resolution` = short side in lines: 480, 720,
+   1080, 1440 or 2160; 0 = the format default, 1080 for mp4/prores, 720 for webm; Epic's
+   Discover master is 1920×1080) creates the frozen job, starts the background ffmpeg render on
    the original file and waits at most 240 s per call. While `status` is `running`,
    call it again with `job_id` (and the same `wait_seconds`) until it is terminal.
    `status=="succeeded"` → `files[0].manifest.
@@ -84,8 +107,9 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    pass a colors-only context for a text-free sequence:
    `{"version":1,"colors":{"bg":[10,10,12,1],"fg-inverse":[255,255,255,1],"amber":[255,176,0,1],
    "blue":[60,140,255,1],"green":[60,200,120,1],"red":[230,70,70,1],"border-light":[60,60,70,1]},
-   "fonts":[],"text_metrics":[]}`. Text clips need the panel's captured font metrics,
-   so export those from the panel's Export button.
+   "fonts":[],"text_metrics":[]}`. With text clips the backend fills the bundled font
+   rows and measures every line itself, so the same colors-only context exports a
+   built Auto Trailer from tools.
 9. **Report** the output path, duration, codec and the checks that are still
    manual. Never say a trailer passed GA review; the user confirms the rules.
 
@@ -121,7 +145,7 @@ every mutation with an inverse changeset and emits `imk_project_changed` /
 `imk_job_changed`. `imk_timeline_*` actions also accept `context`
 (`{"tNow","selection","snap","ripple","pps"}`) mirroring panel state.
 
-## Registered actions (117)
+## Registered actions (121)
 
 `imk_action_catalog` is authoritative. Names: imk_action_catalog, imk_artwork_adjust,
 imk_artwork_box, imk_artwork_clear, imk_artwork_complete, imk_artwork_execute,
@@ -132,7 +156,7 @@ imk_artwork_variant, imk_asset_begin, imk_asset_commit, imk_asset_get, imk_asset
 imk_asset_putchunk, imk_asset_remove, imk_asset_undo, imk_edit_presets,
 imk_export_sequence, imk_gateway_capabilities, imk_gateway_generate,
 imk_gateway_operation, imk_golden_get, imk_golden_request, imk_media_get,
-imk_media_ingest_get, imk_media_ingest_retry, imk_media_link, imk_media_list,
+imk_media_demo, imk_media_ingest_get, imk_media_ingest_retry, imk_media_link, imk_media_list,
 imk_media_probe, imk_media_put, imk_media_remove, imk_policy_attest,
 imk_project_create, imk_project_delete, imk_project_duplicate, imk_project_get,
 imk_project_list, imk_project_rename, imk_project_restore, imk_project_save,
@@ -154,5 +178,5 @@ imk_timeline_place_text, imk_timeline_preview, imk_timeline_range_clear,
 imk_timeline_range_in, imk_timeline_range_out, imk_timeline_redo,
 imk_timeline_remove_media, imk_timeline_selection, imk_timeline_split,
 imk_timeline_target, imk_timeline_track_toggle, imk_timeline_transition,
-imk_timeline_trim_left, imk_timeline_trim_right, imk_timeline_undo,
+imk_timeline_trim_left, imk_timeline_trim_right, imk_timeline_undo, imk_trailer_build, imk_trailer_get, imk_trailer_plan,
 imk_variant_get, imk_variant_remove_b, imk_variant_switch.

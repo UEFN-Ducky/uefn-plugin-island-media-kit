@@ -84,7 +84,7 @@ class TransitionsPack(unittest.TestCase):
             a = Path(folder) / "a.nut"; b = Path(folder) / "b.nut"
             subprocess.run([EXE, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x48:r=30:d=3,format=rgb24", "-c:v", "rawvideo", str(a)], check=True)
             subprocess.run([EXE, "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x48:r=30:d=3,format=rgb24", "-c:v", "rawvideo", str(b)], check=True)
-            for name in ("iris", "wipeDown", "push", "wipe", "slide", "zoom"):
+            for name in ("iris", "wipeDown", "push", "wipe", "slide", "zoom", "pixelate"):
                 with self.subTest(trans=name):
                     clips = [dict(id="c1", mediaId="a", track="v", start=0, **{"in": 0, "out": 1}, speed=1),
                              dict(id="c2", mediaId="b", track="v", start=1, **{"in": 0, "out": 1}, speed=1, trans=name, transDur=1)]
@@ -118,15 +118,51 @@ class TransitionsPack(unittest.TestCase):
                     elif name == "slide":
                         self.assertEqual(px(mid, 62, 24)[2], 255)   # incoming slid in from the right
                         self.assertEqual(px(mid, 1, 24)[0], 255)    # held red on the left
+                    elif name == "pixelate":
+                        # Pixel dissolve: half way the blocks show a red/blue mix everywhere.
+                        self.assertGreater(px(mid, 32, 24)[2], 90)
+                        self.assertGreater(px(mid, 32, 24)[0], 60)
+                        self.assertGreater(px(mid, 1, 1)[2], 90)
                     else:
                         # zoom: the incoming layer is scaled about the centre and also dissolves in,
                         # so the centre is a blue/red mix and the corner is still the held red.
                         self.assertGreater(px(mid, 32, 24)[2], 90)
                         self.assertGreater(px(mid, 32, 24)[0], 90)
                         self.assertGreaterEqual(px(mid, 1, 1)[0], 250)  # bicubic edge bleed of the scaled layer
+                    if name == "pixelate":
+                        self.assertGreaterEqual(px(59, 32, 24)[2], 240)
+                        continue
                     # The zoom's last window frame is still resampled (z = 1 through bicubic).
                     self.assertGreaterEqual(px(59, 32, 24)[2], 240 if name == "zoom" else 255)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OutroPack(unittest.TestCase):
+    def test_outros_fade_the_last_seconds(self):
+        with tempfile.TemporaryDirectory() as folder:
+            a = Path(folder) / "a.nut"
+            subprocess.run([EXE, "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=64x48:r=30:d=3,format=rgb24", "-c:v", "rawvideo", str(a)], check=True)
+            for outro in ("dipBlack", "dipWhite", "cross", "pixelate"):
+                with self.subTest(outro=outro):
+                    clips = [dict(id="c1", mediaId="a", track="v", start=0, **{"in": 0, "out": 2}, speed=1, transOut=outro, transOutDur=1)]
+                    request = dict(output=dict(width=64, height=48, fps="30", container="webm"),
+                        range=dict(start=0, duration=2), render_context=dict(colors=COLORS),
+                        media=[dict(id="a", kind="video", w=64, h=48, has_audio=False)],
+                        sequence=dict(lanes=[dict(id="v")], clips=clips))
+                    plan = graphmod.compile_graph(request, {"a": str(a)})
+                    graph = plan["filter_complex"].rsplit(";", 1)[0] + ";[aout]anullsink;[mix0]trim=end_frame=60,format=rgb24[vout]"
+                    raw = subprocess.run([EXE, "-v", "error", "-filter_complex_threads", "1", *plan["input_arguments"],
+                        "-filter_complex", graph, "-map", "[vout]", "-frames:v", "60", "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
+                        capture_output=True, check=True).stdout
+                    def px(frame, x=32, y=24):
+                        i = (frame * 64 * 48 + y * 64 + x) * 3
+                        return tuple(raw[i:i + 3])
+                    self.assertEqual(px(15)[0], 255)                 # before the outro: untouched red
+                    if outro == "dipWhite":
+                        self.assertGreater(px(58)[1], 200)           # nearly white at the end
+                    else:
+                        self.assertLess(px(58)[0], 60)               # nearly the background at the end
+                    self.assertTrue(40 < px(45)[0] < 250 or outro == "dipWhite")  # half way: a blend

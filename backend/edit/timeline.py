@@ -7,7 +7,7 @@ from copy import deepcopy
 import math
 import re
 import uuid
-from .presets import CLIP0, SK, CLIP_KEYS, EFFECTS, TRANS, FILTERS, TEXTP, ASPECTS, FONTS, BLENDS, lanes0, sequence0
+from .presets import CLIP0, SK, CLIP_KEYS, EFFECTS, TRANS, FILTERS, TEXTP, ASPECTS, FONTS, BLENDS, lanes0, sequence0, OUTROS
 
 def uid():
     return uuid.uuid4().hex[:12]
@@ -133,7 +133,7 @@ def clip_patch(state, ident, patch):
     clips = unlocked(state, [ident])
     if not isinstance(patch, dict) or set(patch)-CLIP_KEYS or set(patch)&{'id','mediaId','track','kind'}:
         raise ValueError('Unsupported clip patch')
-    for k in ('text','font','color','outlineColor','align','fit','blend','effect','trans'):
+    for k in ('text','font','color','outlineColor','align','fit','blend','effect','trans','transOut'):
         if k in patch and not isinstance(patch[k],str):
             raise ValueError(k+' must be text')
     if 'bg' in patch and patch['bg'] is not None and not isinstance(patch['bg'],str):
@@ -145,12 +145,14 @@ def clip_patch(state, ident, patch):
         raise ValueError('Unknown text alignment')
     for k, value in patch.items():
         if k in ('speed','volume','fadeIn','fadeOut','opacity','scale','x','y','rot','exp','con','sat','temp',
-                 'transDur','size','outline','ty','weight','start','in','out'):
+                 'transDur','transOutDur','size','outline','ty','weight','start','in','out'):
             number(value, k)
     if 'effect' in patch and patch['effect'] not in {x[0] for x in EFFECTS}:
         raise ValueError('Unknown effect')
     if 'trans' in patch and patch['trans'] not in {x[0] for x in TRANS}:
         raise ValueError('Unknown transition')
+    if 'transOut' in patch and patch['transOut'] not in {x[0] for x in OUTROS}:
+        raise ValueError('Unknown outro')
     if 'fit' in patch and patch['fit'] not in ('contain','cover'):
         raise ValueError('Unknown fit')
     if 'blend' in patch and patch['blend'] not in {x[0] for x in BLENDS}:

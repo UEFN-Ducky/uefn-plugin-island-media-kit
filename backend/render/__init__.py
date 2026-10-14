@@ -50,7 +50,12 @@ def build(api, core):
                 return dict(ok=False, code="scope_locked", error=str(exc))
             except RenderContextError as exc:
                 return dict(ok=False, code="render_context_invalid", error=str(exc))
-            except (ValueError, TypeError, KeyError, OverflowError):
+            except ValueError as exc:
+                # Request validation speaks plain sentences ("Export range must lie within the
+                # timeline."); show them instead of a generic refusal.
+                return dict(ok=False, code="invalid_input",
+                    error=str(exc) or "Give valid job ids, revisions, render options and persisted media references.")
+            except (TypeError, KeyError, OverflowError):
                 return dict(ok=False, code="invalid_input",
                     error="Give valid job ids, revisions, render options and persisted media references.")
             except Exception:
@@ -120,19 +125,20 @@ def build(api, core):
         return None
 
     @guard
-    def imk_render_config(project_id="", sequence_id="", kind="webm", render_context=None):
+    def imk_render_config(project_id="", sequence_id="", kind="webm", render_context=None, resolution=0):
         """Get the exact immutable source-canvas configuration and current encoder capabilities."""
         if kind not in KINDS:
             raise ValueError("Unsupported export kind.")
         project = core.get_project(project_id)
         if not project:
             return dict(ok=False, code="not_found", error="Project not found.")
-        request = make_request(project, core.safe_id(sequence_id), kind, render_context)
+        request = make_request(project, core.safe_id(sequence_id), kind, render_context, resolution)
         return dict(ok=True, request=request, capabilities=capabilities(), readiness=video_readiness(request))
 
     @guard
-    def imk_render_create(project_id="", sequence_id="", kind="webm", expected_revision=None, origin_id="", render_context=None):
-        """Queue an immutable sequence revision (webm, mp4 or prores). An unavailable encoder becomes an explicit failed job."""
+    def imk_render_create(project_id="", sequence_id="", kind="webm", expected_revision=None, origin_id="", render_context=None, resolution=0):
+        """Queue an immutable sequence revision (webm, mp4 or prores) at 480/720/1080/1440/2160 lines
+        (0 = the format's default). An unavailable encoder becomes an explicit failed job."""
         if kind not in KINDS:
             raise ValueError("Unsupported export kind.")
         pid, sid = core.safe_id(project_id), core.safe_id(sequence_id)
@@ -142,7 +148,7 @@ def build(api, core):
         if expected_revision is None or int(expected_revision) != project["revision"]:
             return dict(ok=False, code="revision_conflict", error="Reload the project before rendering.",
                 revision=project["revision"])
-        request = make_request(project, sid, kind, render_context)
+        request = make_request(project, sid, kind, render_context, resolution)
         readiness = video_readiness(request)
         if kind == "prores" and not readiness["ready"]:
             return dict(ok=False, code="readiness_failed", error="Fix submission checks and confirm every rule before master export.", readiness=readiness)

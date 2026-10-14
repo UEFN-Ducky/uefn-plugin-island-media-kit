@@ -1,0 +1,355 @@
+"""Auto Trailer: a reviewed section plan built from scene rows, laid onto a sequence.
+
+A plan is plain data the panel, an MCP agent or an LLM draft can edit before it is
+built: ordered sections (hook, features, action montage, end card) with a length, a
+cut cadence, an energy target, a transition into the section, a text line and the
+picked shots. ``plan`` makes or repairs one from the sequence's media rows; ``apply``
+lays it on the sequence state. Both are pure functions over the video state dict.
+"""
+from __future__ import annotations
+from copy import deepcopy
+import math
+import random
+from .presets import CLIP0, EFFECTS, FILTERS, TEXTP
+from .export_transitions import TRANSITIONS
+from .timeline import clamp, main_id, new_lane, uid
+
+STRUCTURES = {
+    "gameplay": (("hook", "Hook", .105), ("f1", "Feature 1", .115), ("f2", "Feature 2", .115),
+                 ("f3", "Feature 3", .115), ("montage", "Action montage", .40), ("end", "End card", .15)),
+    "cinematic": (("hook", "Hook", .13), ("f1", "Feature 1", .14), ("f2", "Feature 2", .14),
+                  ("f3", "Feature 3", .14), ("montage", "Montage", .29), ("end", "End card", .16)),
+    "short": (("hook", "Hook", .18), ("f1", "Feature", .24), ("montage", "Action montage", .40), ("end", "End card", .18)),
+}
+ROLES = {"hook": "hook", "f1": "feature", "f2": "feature", "f3": "feature", "montage": "montage", "end": "end"}
+ROLE_DEFAULTS = {
+    "hook": dict(cut_every=.85, energy=.9),
+    "feature": dict(cut_every=1.4, energy=.55),
+    "montage": dict(cut_every=.7, energy=.95),
+    "end": dict(cut_every=0., energy=0.),
+}
+MOOD_TRANSITIONS = {
+    "hype": ("none", "wipe", "zoom", "push", "none", "dipBlack"),
+    "chill": ("cross", "cross", "dipBlack", "cross", "cross", "dipBlack"),
+    "epic": ("dipBlack", "zoom", "iris", "cross", "none", "dipBlack"),
+    "funny": ("push", "wipeDown", "slide", "zoom", "none", "dipWhite"),
+}
+LOOK_FILTERS = {"vibrant": "vivid", "cinema": "cinema", "warm": "warm", "night": "cool", "punchy": "punch",
+                "faded": "fade", "mono": "mono", "bleach": "bleach", "noir": "noir", "dream": "dream", "original": "orig"}
+HIGH_ENERGY_EFFECTS = ("crash", "shake", "pulse", "crash", "panLeft", "crash", "panRight")
+MID_ENERGY_EFFECTS = ("panRight", "slow", "panLeft", "none", "panUp", "slow")
+SKIP_TAGS = ("Lobby", "Idle / menus")
+EFFECT_IDS = {row[0] for row in EFFECTS}
+FILTER_BY_ID = {row[0]: row[2] for row in FILTERS}
+TEXT_BY_ID = {row["id"]: row for row in TEXTP}
+MIN_SHOT = .4
+MAX_SHOTS_PER_SECTION = 12
+SPREAD_SECONDS = 20.
+SLICE_SECONDS = 2.
+SLICE_ABOVE = 3.
+
+
+def number(value, default, low, high):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(v):
+        return default
+    return clamp(v, low, high)
+
+
+def structure(target, kind="gameplay"):
+    """Section skeleton for a target length; lengths are tenths of a second summing to the target."""
+    rows = STRUCTURES.get(kind) or STRUCTURES["gameplay"]
+    total = round(float(target), 1)
+    lengths = [round(total * share, 1) for _, _, share in rows]
+    lengths[-2] = round(total - sum(lengths) + lengths[-2], 1)  # the montage absorbs rounding
+    return [dict(id=ident, name=name, length=max(.5, length)) for (ident, name, _), length in zip(rows, lengths)]
+
+
+def candidates(state, media_ids=None):
+    """Usable shots from the scene rows of analysed video media; GA-flagged and lobby/idle rows are skipped."""
+    rows = []
+    skipped = dict(flagged=0, idle=0, unanalysed=[])
+    wanted = set(media_ids or [])
+    for m in state.get("media", []):
+        if m.get("kind") != "video" or (wanted and m["id"] not in wanted):
+            continue
+        scenes = m.get("scenes")
+        if not scenes:
+            skipped["unanalysed"].append(m["id"])
+            continue
+        duration = float(m.get("duration") or 0)
+        for sc in scenes:
+            try:
+                a = float(sc["start"]); b = float(sc["end"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if duration:
+                a = clamp(a, 0, duration); b = clamp(b, 0, duration)
+            if b - a < MIN_SHOT:
+                continue
+            if sc.get("flag"):
+                skipped["flagged"] += 1; continue
+            if sc.get("tag") in SKIP_TAGS:
+                skipped["idle"] += 1; continue
+            score = sc.get("score", 50)
+            score = float(score) / 100 if isinstance(score, (int, float)) and score > 1 else float(score or 0)
+            tag = sc.get("tag") or "Scene"
+            # Gameplay recordings rarely have hard cuts: a long scene is offered as 3 s slices
+            # so a trailer can draw several moments from it instead of one.
+            if b - a > SLICE_ABOVE:
+                count = int(math.ceil((b - a) / SLICE_SECONDS))
+                step = (b - a) / count
+                for i in range(count):
+                    rows.append(dict(media_id=m["id"], start=round(a + i * step, 3), end=round(a + (i + 1) * step, 3),
+                                     score=clamp(score, 0, 1), tag=tag))
+            else:
+                rows.append(dict(media_id=m["id"], start=a, end=b, score=clamp(score, 0, 1), tag=tag))
+    rows.sort(key=lambda r: (r["media_id"], r["start"]))
+    return rows, skipped
+
+
+def shot_window(row, length):
+    span = row["end"] - row["start"]
+    take = min(length, span)
+    mid = (row["start"] + row["end"]) / 2
+    a = clamp(mid - take / 2, row["start"], row["end"] - take)
+    return round(a, 3), round(a + take, 3)
+
+
+def pick_shots(rows, section, used, rng, last_media=None):
+    """Greedy pick: closest energy first, penalising shots near ones already used and the same source twice in a row."""
+    length = float(section["length"]); cadence = float(section.get("cut_every") or 0)
+    if length <= 0 or cadence <= 0 or not rows:
+        return []
+    count = int(clamp(round(length / cadence), 1, MAX_SHOTS_PER_SECTION))
+    each = length / count
+    energy = float(section.get("energy", .5))
+    picks = []
+    for _ in range(count):
+        best = None; best_cost = None
+        for row in rows:
+            key = (row["media_id"], round(row["start"], 2))
+            if key in used:
+                continue
+            cost = abs(row["score"] - energy)
+            for u_media, u_start in used:
+                if u_media == row["media_id"] and abs(u_start - row["start"]) < SPREAD_SECONDS:
+                    cost += .35
+            if last_media == row["media_id"]:
+                cost += .08
+            cost += rng.random() * .05
+            if best_cost is None or cost < best_cost:
+                best, best_cost = row, cost
+        if best is None:
+            break
+        picks.append(best)
+        used.add((best["media_id"], round(best["start"], 2)))
+        last_media = best["media_id"]
+    # Fewer moments than cuts: each picked shot stays on screen longer so the section keeps its length.
+    each = length / max(1, len(picks))
+    result = []
+    for row in picks:
+        a, b = shot_window(row, each)
+        result.append(dict(media_id=row["media_id"], **{"in": a, "out": b}, use=True, score=round(row["score"], 3), tag=row["tag"]))
+    return result
+
+
+def default_text(section, brief):
+    role = ROLES.get(section["id"], "feature")
+    title = (brief.get("title") or "").strip()
+    if role == "hook":
+        return title
+    if role == "end":
+        return (brief.get("island_code") or "").strip()
+    if role == "montage":
+        return ""
+    return section["name"].upper()
+
+
+def normalize_brief(brief):
+    brief = dict(brief or {})
+    style = dict(brief.get("style") or {})
+    out = dict(
+        title=str(brief.get("title") or "")[:80],
+        idea=str(brief.get("idea") or "")[:600],
+        island_code=str(brief.get("island_code") or "")[:20],
+        style=dict(type=style.get("type") if style.get("type") in STRUCTURES else "gameplay",
+                   mood=style.get("mood") if style.get("mood") in MOOD_TRANSITIONS else "hype",
+                   look=style.get("look") if style.get("look") in LOOK_FILTERS else "vibrant"),
+        logo_media_id=brief.get("logo_media_id") or None,
+        music_media_id=brief.get("music_media_id") or None,
+    )
+    return out
+
+
+def plan(state, brief=None, target=24., seed=0, media_ids=None, draft=None):
+    """Make a plan (or repair ``draft``) for the sequence state. Never raises on bad draft data."""
+    brief = normalize_brief(brief)
+    target = number(target, 24., 5., 90.)
+    rng = random.Random(int(seed or 0))
+    rows, skipped = candidates(state, media_ids)
+    kind = brief["style"]["type"]
+    sections = structure(target, kind)
+    moods = MOOD_TRANSITIONS[brief["style"]["mood"]]
+    media_by_id = {m["id"]: m for m in state.get("media", [])}
+    row_index = {}
+    for row in rows:
+        row_index.setdefault(row["media_id"], []).append(row)
+    draft_sections = {}
+    if isinstance(draft, dict):
+        for d in draft.get("sections") or []:
+            if isinstance(d, dict) and d.get("id"):
+                draft_sections[str(d["id"])] = d
+    used = set(); result = []; last_media = None
+    for index, section in enumerate(sections):
+        role = ROLES.get(section["id"], "feature")
+        defaults = ROLE_DEFAULTS[role]
+        d = draft_sections.get(section["id"], {})
+        row = dict(
+            id=section["id"], name=str(d.get("name") or section["name"])[:40], role=role,
+            length=number(d.get("length"), section["length"], .5, 60.),
+            cut_every=number(d.get("cut_every"), defaults["cut_every"], 0., 20.) if role != "end" else 0.,
+            energy=number(d.get("energy"), defaults["energy"], 0., 1.),
+            transition=d.get("transition") if d.get("transition") in TRANSITIONS else moods[min(index, len(moods) - 1)],
+            text=str(d.get("text") if d.get("text") is not None else default_text(section, brief))[:120],
+            shots=[],
+        )
+        if role != "end":
+            kept = []
+            for s in (d.get("shots") or []) if isinstance(d.get("shots"), list) else []:
+                if not isinstance(s, dict) or s.get("media_id") not in media_by_id:
+                    continue
+                m = media_by_id[s["media_id"]]
+                duration = float(m.get("duration") or 0)
+                a = number(s.get("in"), None, 0., duration or 1e9); b = number(s.get("out"), None, 0., duration or 1e9)
+                if a is None or b is None or b - a < MIN_SHOT:
+                    continue
+                # A shot inside a flagged or skipped scene is dropped even when the draft asks for it.
+                scene = next((r for r in row_index.get(m["id"], []) if r["start"] <= a and b <= r["end"] + 1e-6), None)
+                flagged = any(sc.get("flag") and float(sc.get("start", 0)) < b and float(sc.get("end", 0)) > a for sc in m.get("scenes") or [])
+                if flagged:
+                    continue
+                kept.append(dict(media_id=m["id"], **{"in": round(a, 3), "out": round(b, 3)}, use=bool(s.get("use", True)),
+                                 score=round(scene["score"], 3) if scene else None, tag=(scene or {}).get("tag") or "Scene"))
+                used.add((m["id"], round(scene["start"], 2) if scene else round(a, 2)))
+            row["shots"] = kept
+            if not any(s["use"] for s in kept):
+                row["shots"] = kept + pick_shots(rows, row, used, rng, last_media)
+            if row["shots"]:
+                last_media = row["shots"][-1]["media_id"]
+        result.append(row)
+    total = sum(float(s["length"]) for s in result)
+    return dict(version=1, brief=brief, target=round(total, 1), seed=int(seed or 0), kind=kind,
+                planner=str((draft or {}).get("planner") or "built-in")[:60] if isinstance(draft, dict) else "built-in",
+                sections=result, skipped=dict(flagged=skipped["flagged"], idle=skipped["idle"]),
+                unanalysed=skipped["unanalysed"], candidates=len(rows))
+
+
+def text_clip(preset_id, text, start, length, make_id, ty=None, size=None):
+    q = deepcopy(TEXT_BY_ID.get(preset_id) or TEXTP[0])
+    c = deepcopy(CLIP0)
+    c.update({"id": make_id(), "mediaId": None, "kind": "text", "text": text, "font": q.get("font") or "Geist",
+              "weight": q.get("weight") or 800, "size": size or q.get("size") or 56, "color": q.get("color") or TEXTP[0]["color"],
+              "outline": q.get("outline") or 0, "outlineColor": q.get("outlineColor") or TEXTP[6]["color"],
+              "bg": q.get("bg"), "align": q.get("align") or "center", "ty": q.get("ty", .5) if ty is None else ty,
+              "glow": bool(q.get("glow")), "start": round(start, 3), "in": 0, "out": round(length, 3), "track": None,
+              "fadeIn": min(.3, length / 3), "fadeOut": min(.3, length / 3)})
+    return c
+
+
+def apply(state, plan_doc, make_id=uid):
+    """Lay the plan on the sequence state: shots on the main track, text on an overlay lane,
+    music on a bottom lane, end card last. Replaces the sequence's clips."""
+    state = deepcopy(state)
+    brief = normalize_brief(plan_doc.get("brief"))
+    look = FILTER_BY_ID.get(LOOK_FILTERS.get(brief["style"]["look"], "orig"), FILTER_BY_ID["orig"])
+    media_by_id = {m["id"]: m for m in state.get("media", [])}
+    lanes = [l for l in state.get("lanes", []) if l.get("main")] or [dict(id="V1", main=True, hide=False, mute=False, lock=False)]
+    main = main_id(dict(lanes=lanes))
+    overlay = new_lane(make_id); overlay["id"] = make_id()
+    clips = []
+    t = 0.
+    shot_count = 0
+    sections = plan_doc.get("sections") or []
+    for index, section in enumerate(sections):
+        role = section.get("role") or ROLES.get(section.get("id"), "feature")
+        length = number(section.get("length"), 3., .5, 60.)
+        transition = section.get("transition") if section.get("transition") in TRANSITIONS else "none"
+        energy = number(section.get("energy"), .5, 0., 1.)
+        section_start = t
+        if role == "end":
+            title = brief["title"] or "Play now"
+            code = (brief["island_code"] or "").strip()
+            logo = media_by_id.get(brief.get("logo_media_id"))
+            if logo and logo.get("kind") == "image":
+                c = deepcopy(CLIP0)
+                c.update({"id": make_id(), "mediaId": logo["id"], "track": main, "start": round(t, 3), "in": 0, "out": round(length, 3),
+                          "scale": .55, "y": -14, "fit": "contain", "trans": transition, "transDur": .5, "fadeOut": .4})
+                clips.append(c)
+                clips.append(text_clip("code" if code else "sub", code or title, t + .2, length - .2, make_id, ty=.82))
+            else:
+                clips.append(text_clip("title", title, t + .1, length - .1, make_id, ty=.42, size=88))
+                clips[-1].update(transOut="dipBlack", transOutDur=min(.8, length / 3))
+                if code:
+                    clips.append(text_clip("code", code, t + .4, length - .4, make_id, ty=.68))
+            t += length
+            continue
+        shots = [s for s in section.get("shots") or [] if s.get("use", True) and s.get("media_id") in media_by_id]
+        if not shots:
+            t += 0
+            continue
+        each = length / len(shots)
+        for i, s in enumerate(shots):
+            m = media_by_id[s["media_id"]]
+            duration = float(m.get("duration") or 0)
+            a = number(s.get("in"), 0., 0., duration or 1e9); b = number(s.get("out"), a + each, 0., duration or 1e9)
+            if b - a < MIN_SHOT:
+                b = min(duration or (a + each), a + max(MIN_SHOT, each))
+            # Every shot on screen for the planned slice; faster source when the shot is longer than its slice.
+            speed = clamp((b - a) / each, .5, 4.) if each > 0 else 1.
+            c = deepcopy(CLIP0)
+            c.update({"id": make_id(), "mediaId": m["id"], "track": main, "start": round(t, 3), "in": round(a, 3), "out": round(b, 3),
+                      "speed": round(speed, 3), "trans": transition if i == 0 else "none", "transDur": .35 if i == 0 else .5})
+            c.update(look)
+            if energy >= .85:
+                c["effect"] = HIGH_ENERGY_EFFECTS[shot_count % len(HIGH_ENERGY_EFFECTS)]
+            elif energy >= .5:
+                c["effect"] = MID_ENERGY_EFFECTS[shot_count % len(MID_ENERGY_EFFECTS)]
+            if c["effect"] not in EFFECT_IDS:
+                c["effect"] = "none"
+            if index == 0 and i == 0 and transition == "none":
+                c["trans"] = "dipBlack"; c["transDur"] = .4
+            clips.append(c)
+            t += (b - a) / speed
+            shot_count += 1
+        text = (section.get("text") or "").strip()
+        if text:
+            preset = "title" if role == "hook" else "lower"
+            visible = min(length, 2.6 if role == "hook" else 2.2)
+            tc = text_clip(preset, text, section_start + .15, visible, make_id)
+            tc["track"] = overlay["id"]
+            clips.append(tc)
+    total = t
+    music = media_by_id.get(brief.get("music_media_id"))
+    if music and music.get("kind") == "audio" and total > 0:
+        lane = new_lane(make_id)
+        duration = float(music.get("duration") or total)
+        c = deepcopy(CLIP0)
+        c.update({"id": make_id(), "mediaId": music["id"], "track": lane["id"], "start": 0, "in": 0, "out": round(min(duration, total), 3),
+                  "volume": .9, "fadeIn": .4, "fadeOut": min(1.5, total / 4)})
+        clips.append(c)
+        lanes = lanes + [lane]
+    for c in clips:
+        if c.get("kind") == "text" and not c.get("track"):
+            c["track"] = overlay["id"]
+    if any(c["track"] == overlay["id"] for c in clips):
+        lanes = [overlay] + lanes
+    state["lanes"] = lanes
+    state["clips"] = clips
+    state["inPt"] = None; state["outPt"] = None
+    state["vMode"] = "trailer"
+    state["target"] = round(total, 1) or state.get("target", 24)
+    return state

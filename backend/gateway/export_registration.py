@@ -18,8 +18,8 @@ def install(api, actions, handler):
     actions = wrap_export_actions(actions)
 
     @api.tool(name="imk_render_config", listener=False)
-    def imk_render_config(project_id="", sequence_id="", kind="webm", render_context=None):
-        return actions["imk_render_config"](project_id=project_id, sequence_id=sequence_id, kind=kind, render_context=render_context)
+    def imk_render_config(project_id="", sequence_id="", kind="webm", render_context=None, resolution=0):
+        return actions["imk_render_config"](project_id=project_id, sequence_id=sequence_id, kind=kind, render_context=render_context, resolution=resolution)
 
     api.register_panel_rpc("imk_render_config", imk_render_config)
 
@@ -28,8 +28,8 @@ def install(api, actions, handler):
         return handler(actions["imk_render_config"])(ctx)
 
     @api.tool(name="imk_render_create", listener=False)
-    def imk_render_create(project_id="", sequence_id="", kind="webm", expected_revision=None, origin_id="", render_context=None):
-        return actions["imk_render_create"](project_id=project_id, sequence_id=sequence_id, kind=kind, expected_revision=expected_revision, origin_id=origin_id, render_context=render_context)
+    def imk_render_create(project_id="", sequence_id="", kind="webm", expected_revision=None, origin_id="", render_context=None, resolution=0):
+        return actions["imk_render_create"](project_id=project_id, sequence_id=sequence_id, kind=kind, expected_revision=expected_revision, origin_id=origin_id, render_context=render_context, resolution=resolution)
 
     api.register_panel_rpc("imk_render_create", imk_render_create)
 

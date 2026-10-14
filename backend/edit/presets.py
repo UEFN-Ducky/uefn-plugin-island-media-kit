@@ -5,7 +5,8 @@ VK = ['media','clips','markers','inPt','outPt','vMode','target','ga','exports','
 SK = ['clips','markers','inPt','outPt','vMode','target','ga','lanes','aspect']
 CLIP0 = dict(speed=1, volume=1, muted=False, fadeIn=0, fadeOut=0, opacity=1,
              scale=1, x=0, y=0, rot=0, flip=False, fit='contain', exp=1, con=1,
-             sat=1, temp=0, blend='source-over', effect='none', trans='none', transDur=.5)
+             sat=1, temp=0, blend='source-over', effect='none', trans='none', transDur=.5,
+             transOut='none', transOutDur=.5)
 ASPECTS = {'16:9':[1280,720], '9:16':[720,1280], '1:1':[960,960], '4:5':[864,1080]}
 EFFECTS = [['none','None',''],['flash','Flash','brightness(1.6)'],['pulse','Pulse','brightness(1.25)'],
  ['vhs','VHS','contrast(1.2) saturate(1.4)'],['vapor','Vaporwave','hue-rotate(280deg) saturate(1.6)'],
@@ -18,7 +19,10 @@ EFFECTS = [['none','None',''],['flash','Flash','brightness(1.6)'],['pulse','Puls
  ['pixelate','Pixelate',''],['glow','Glow','brightness(1.15)']]
 TRANS = [['none','None','⌀'],['cross','Crossfade','⇄'],['dipBlack','Dip to black','◐'],
  ['dipWhite','Dip to white','◑'],['wipe','Wipe','▤'],['wipeDown','Wipe down','▥'],['iris','Iris','◯'],
- ['slide','Slide','⇥'],['push','Push','⇉'],['zoom','Zoom in','⤢']]
+ ['slide','Slide','⇥'],['push','Push','⇉'],['zoom','Zoom in','⤢'],['pixelate','Pixelate','▦']]
+# Outros: how a clip leaves at its end (the last shot of a trailer, or into a gap).
+OUTROS = [['none','None','⌀'],['cross','Fade out','⇄'],['dipBlack','Fade to black','◐'],
+ ['dipWhite','Fade to white','◑'],['pixelate','Pixelate out','▦']]
 FILTERS = [
  ['orig','Original',dict(exp=1,con=1,sat=1,temp=0)],
  ['vivid','Vivid',dict(exp=1.05,con=1.15,sat=1.45,temp=0)],
@@ -64,10 +68,10 @@ def sequence0(mode, number, ident):
 # Source inspector slider limits; values below are stored units (UI percentages converted).
 PROPERTY_RANGES = {
  'exp':[.5,1.5,.01], 'con':[.5,1.5,.01], 'sat':[0,2,.01], 'temp':[-100,100,1],
- 'opacity':[0,1,.01], 'fadeIn':[0,3,.1], 'fadeOut':[0,3,.1], 'transDur':[.1,2,.05],
+ 'opacity':[0,1,.01], 'fadeIn':[0,3,.1], 'fadeOut':[0,3,.1], 'transDur':[.1,2,.05], 'transOutDur':[.1,3,.05],
  'speed':[.25,4,.05], 'volume':[0,1,.01], 'scale':[.25,3,.01], 'x':[-50,50,.5],
  'y':[-50,50,.5], 'rot':[-180,180,1], 'size':[16,220,1], 'outline':[0,16,1], 'ty':[.05,.95,.01]}
 SPEED_PRESETS = [.5,1,1.5,2,4]
 def presets():
     return deepcopy(dict(VK=VK,SK=SK,CLIP0=CLIP0,ASPECTS=ASPECTS,EFFECTS=EFFECTS,TRANS=TRANS,
-                         FILTERS=FILTERS,TEXTP=TEXTP,FONTS=FONTS,BLENDS=BLENDS,COLORS=COLORS,GA=GA,GP=GP,HUES=HUES,PROPERTY_RANGES=PROPERTY_RANGES,SPEED_PRESETS=SPEED_PRESETS))
+                         FILTERS=FILTERS,OUTROS=OUTROS,TEXTP=TEXTP,FONTS=FONTS,BLENDS=BLENDS,COLORS=COLORS,GA=GA,GP=GP,HUES=HUES,PROPERTY_RANGES=PROPERTY_RANGES,SPEED_PRESETS=SPEED_PRESETS))

@@ -11,10 +11,25 @@ ASPECTS = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960), "4:5": (
 # Delivery kinds (ProRes master, MP4 share) render at 1080 lines; the panel preview and
 # the WebM review copy keep the 720 base the editor composes on.
 DELIVERY_ASPECTS = {"16:9": (1920, 1080), "9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350)}
+RESOLUTIONS = (480, 720, 1080, 1440, 2160)
+
+
+def output_size(aspect, kind, resolution=0):
+    """Frame size for an aspect; ``resolution`` is the short side in lines (480 … 2160, 0 = default)."""
+    width, height = (DELIVERY_ASPECTS if kind in DELIVERY_KINDS else ASPECTS)[aspect]
+    if not resolution:
+        return width, height
+    if isinstance(resolution, str) and resolution.isdigit():
+        resolution = int(resolution)
+    if resolution not in RESOLUTIONS:
+        raise ValueError("Choose an export resolution of 480, 720, 1080, 1440 or 2160 lines.")
+    factor = resolution / min(width, height)
+    even = lambda v: max(2, int(round(v * factor / 2)) * 2)
+    return even(width), even(height)
 DELIVERY_KINDS = ("prores", "mp4")
 CLIP_DEFAULTS = dict(speed=1, volume=1, muted=False, fadeIn=0, fadeOut=0, opacity=1,
     scale=1, x=0, y=0, rot=0, flip=False, fit="contain", exp=1, con=1, sat=1, temp=0,
-    blend="source-over", effect="none", trans="none", transDur=.5)
+    blend="source-over", effect="none", trans="none", transDur=.5, transOut="none", transOutDur=.5)
 SK = ("clips", "markers", "inPt", "outPt", "vMode", "target", "ga", "lanes", "aspect")
 
 def digest(value):
@@ -29,7 +44,7 @@ def number(value, label, minimum=None):
         raise ValueError(label + " is outside its supported range.")
     return n
 
-def make_request(project, sequence_id, kind, render_context=None):
+def make_request(project, sequence_id, kind, render_context=None, resolution=0):
     video = project.get("video") or {}
     seqs = video.get("seqs") or []
     seq = next((s for s in seqs if isinstance(s, dict) and s.get("id") == sequence_id), None)
@@ -90,9 +105,13 @@ def make_request(project, sequence_id, kind, render_context=None):
     b = number(seq["outPt"], "Range out", 0) if seq.get("outPt") is not None else max(ends)
     if b <= a or b > max(ends) + .000001:
         raise ValueError("Export range must lie within the timeline.")
+    if kind in ("prores", "mp4") and not native:
+        # Stills, text and music only: there is no source rate to keep, so deliver at 30 fps.
+        native.add("30")
     if kind in ("prores", "mp4") and len(native) != 1:
-        raise ValueError("Native-FPS export requires one explicit source FPS; mixed FPS needs a policy.")
-    width, height = (DELIVERY_ASPECTS if kind in DELIVERY_KINDS else ASPECTS)[aspect]
+        raise ValueError("These clips were recorded at different frame rates (" + ", ".join(sorted(native)) +
+            " fps). Use recordings with one frame rate in a sequence, or export WebM.")
+    width, height = output_size(aspect, kind, resolution)
     output = dict(container="webm", fps="30", width=width, height=height,
         video_bitrate=8000000, chunk_ms=250,
         mime_candidates=["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"])

@@ -10,7 +10,7 @@ def build(api, core, actions):
 
     def imk_export_sequence(project_id="", sequence_id="", kind="webm",
                             expected_revision=None, render_context=None,
-                            job_id="", wait_seconds=0):
+                            job_id="", wait_seconds=0, resolution=0):
         """Create/start a background export or resume a job; return verified artifact files when complete."""
         if isinstance(wait_seconds, str) and wait_seconds.isascii() and wait_seconds.isdecimal():
             wait_seconds = int(wait_seconds)
@@ -26,7 +26,7 @@ def build(api, core, actions):
             if expected_revision is None:
                 return dict(ok=False, code="missing_arguments", error="Supply the saved project, sequence and revision.")
             created = lifecycle["imk_render_create"](project_id=project_id, sequence_id=sequence_id,
-                kind=kind, expected_revision=expected_revision, render_context=render_context)
+                kind=kind, expected_revision=expected_revision, render_context=render_context, resolution=resolution)
             if created.get("ok") is not True:
                 return created
             job_id = created["item"]["id"]

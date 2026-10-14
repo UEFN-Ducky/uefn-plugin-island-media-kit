@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -1542,6 +1542,13 @@
               "type": "number",
               "required": false,
               "description": "Optional action argument."
+            },
+            {
+              "id": "resolution",
+              "label": "Resolution",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
             }
           ],
           "outputs": [
@@ -1804,6 +1811,45 @@
             {
               "id": "action",
               "label": "Action",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_media_demo",
+          "label": "Media demo",
+          "group": "Island Media Kit",
+          "description": "Add real demo footage (three rendered clips and a music bed) to a project as linked originals.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
               "type": "text",
               "required": false,
               "description": "Optional action argument."
@@ -3016,6 +3062,13 @@
               "type": "json",
               "required": false,
               "description": "Optional action argument."
+            },
+            {
+              "id": "resolution",
+              "label": "Resolution",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
             }
           ],
           "outputs": [
@@ -3041,7 +3094,7 @@
           "id": "island-media-kit.imk_render_create",
           "label": "Render create",
           "group": "Island Media Kit",
-          "description": "Queue an immutable sequence revision (webm, mp4 or prores). An unavailable encoder becomes an explicit failed job.",
+          "description": "Queue an immutable sequence revision (webm, mp4 or prores) at 480/720/1080/1440/2160 lines\n(0 = the format's default). An unavailable encoder becomes an explicit failed job.",
           "inputs": [
             {
               "id": "arguments",
@@ -3088,6 +3141,13 @@
               "id": "render_context",
               "label": "Render context",
               "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "resolution",
+              "label": "Resolution",
+              "type": "number",
               "required": false,
               "description": "Optional action argument."
             }
@@ -6640,6 +6700,207 @@
           "config_fields": []
         },
         {
+          "id": "island-media-kit.imk_trailer_build",
+          "label": "Trailer build",
+          "group": "Island Media Kit",
+          "description": "Lay an Auto Trailer plan on a sequence: shots on the main track with the look, effects and\ntransitions, section text on an overlay lane, the end card (title, island code, logo) and the\nmusic bed. Replaces the sequence's clips in one undoable step. ``plan`` defaults to the stored plan.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "sequence_id",
+              "label": "Sequence id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "plan",
+              "label": "Plan",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "expected_revision",
+              "label": "Expected revision",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "origin_id",
+              "label": "Origin id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_trailer_get",
+          "label": "Trailer get",
+          "group": "Island Media Kit",
+          "description": "Read the Auto Trailer plan last stored for a sequence (null when none was planned).",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "sequence_id",
+              "label": "Sequence id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_trailer_plan",
+          "label": "Trailer plan",
+          "group": "Island Media Kit",
+          "description": "Plan an Auto Trailer from a sequence's analysed footage: sections (hook, features, action\nmontage, end card) with length, cut cadence, energy, transition, text and the picked shots.\nbrief = {title, idea, island_code, style:{type,mood,look}, logo_media_id, music_media_id}.\nPass ``draft`` (your own or an LLM's plan) to have it validated and completed; a new seed\nre-picks the shots. The stored plan is returned; nothing is placed until imk_trailer_build.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "sequence_id",
+              "label": "Sequence id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "brief",
+              "label": "Brief",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "target",
+              "label": "Target",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "seed",
+              "label": "Seed",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "media_ids",
+              "label": "Media ids",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "draft",
+              "label": "Draft",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "origin_id",
+              "label": "Origin id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
           "id": "island-media-kit.imk_variant_get",
           "label": "Variant get",
           "group": "Island Media Kit",
@@ -9228,6 +9489,81 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_golden_request",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_media_demo",
+          "label": "Media demo",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_media_demo parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_media_demo",
                 "x": 480,
                 "y": 0,
                 "config": {}
@@ -15303,6 +15639,231 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_timeline_undo",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_trailer_build",
+          "label": "Trailer build",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_trailer_build parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_trailer_build",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_trailer_get",
+          "label": "Trailer get",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_trailer_get parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_trailer_get",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_trailer_plan",
+          "label": "Trailer plan",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_trailer_plan parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_trailer_plan",
                 "x": 480,
                 "y": 0,
                 "config": {}

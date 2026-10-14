@@ -7,6 +7,7 @@ from copy import deepcopy
 from threading import RLock
 import time
 from . import timeline as tl
+from . import trailer as trailer_module
 from .presets import SK, presets
 
 ACTIONS = ('clip_patch','trim_left','trim_right','move','split','delete','duplicate','close_gap',
@@ -268,7 +269,91 @@ def build(api, core):
         except (ValueError,KeyError,TypeError,PermissionError,ZeroDivisionError) as exc:
             return failure(exc)
 
+    def trailer_key(project_id, sequence_id):
+        return 'trailer.'+project_id+'.'+(sequence_id or 'current')
+
+    def imk_trailer_plan(project_id='', sequence_id='', brief=None, target=24, seed=0, media_ids=None, draft=None, origin_id=''):
+        """Plan an Auto Trailer from a sequence's analysed footage: sections (hook, features, action
+        montage, end card) with length, cut cadence, energy, transition, text and the picked shots.
+        brief = {title, idea, island_code, style:{type,mood,look}, logo_media_id, music_media_id}.
+        Pass ``draft`` (your own or an LLM's plan) to have it validated and completed; a new seed
+        re-picks the shots. The stored plan is returned; nothing is placed until imk_trailer_build.
+        """
+        try:
+            project_id=core.safe_id(project_id)
+            if not isinstance(brief or {},dict) or not isinstance(draft or {},dict) or not isinstance(media_ids or [],list):
+                raise ValueError('brief and draft must be objects, media_ids a list')
+            with mutex:
+                doc=core.get_project(project_id)
+                if doc is None:
+                    return dict(ok=False,error='Project unavailable',code='not_found')
+                v,_=select_video(doc,sequence_id)
+                result=trailer_module.plan(v,brief,target,seed,media_ids,draft)
+                result['sequence_id']=v.get('seqCur')
+                if not api.data.scope().get('readOnly'):
+                    api.data.put(trailer_key(project_id,v.get('seqCur')),result)
+                return dict(ok=True,item=result,revision=doc.get('revision'))
+        except (ValueError,KeyError,TypeError,PermissionError,ZeroDivisionError) as exc:
+            return failure(exc)
+
+    def imk_trailer_get(project_id='', sequence_id=''):
+        """Read the Auto Trailer plan last stored for a sequence (null when none was planned)."""
+        try:
+            project_id=core.safe_id(project_id)
+            with mutex:
+                doc=core.get_project(project_id)
+                if doc is None:
+                    return dict(ok=False,error='Project unavailable',code='not_found')
+                v,_=select_video(doc,sequence_id)
+                return dict(ok=True,item=api.data.get(trailer_key(project_id,v.get('seqCur'))),revision=doc.get('revision'))
+        except (ValueError,KeyError,TypeError,PermissionError,ZeroDivisionError) as exc:
+            return failure(exc)
+
+    def imk_trailer_build(project_id='', sequence_id='', plan=None, expected_revision=0, origin_id=''):
+        """Lay an Auto Trailer plan on a sequence: shots on the main track with the look, effects and
+        transitions, section text on an overlay lane, the end card (title, island code, logo) and the
+        music bed. Replaces the sequence's clips in one undoable step. ``plan`` defaults to the stored plan.
+        """
+        try:
+            project_id=core.safe_id(project_id)
+            if plan is not None and not isinstance(plan,dict):
+                raise ValueError('plan must be an object')
+            with mutex:
+                key=scope_key(project_id,origin_id)
+                capture={}
+                def mutate(doc):
+                    v,active=select_video(doc,sequence_id)
+                    stored=plan if isinstance(plan,dict) else api.data.get(trailer_key(project_id,v.get('seqCur')))
+                    if not isinstance(stored,dict) or not stored.get('sections'):
+                        raise ValueError('No trailer plan for this sequence: call imk_trailer_plan first')
+                    # Re-validated against the media rows as they are now, then laid out.
+                    checked=trailer_module.plan(v,stored.get('brief'),stored.get('target',24),stored.get('seed',0),None,stored)
+                    checked['sequence_id']=v.get('seqCur')
+                    h=get_history(key,v.get('seqCur'))
+                    old=tl.snapshot(v)
+                    new=trailer_module.apply(v,checked,tl.uid)
+                    tl.validate(new)
+                    invalidate(new)
+                    proposed=deepcopy(h)
+                    proposed['hist'].append(old)
+                    if len(proposed['hist'])>150:
+                        proposed['hist'].pop(0)
+                    proposed['fut']=[]
+                    proposed['burst_until']=0
+                    capture.update(history=proposed,plan=checked,clips=len(new['clips']),duration=tl.duration(new))
+                    api.data.put(trailer_key(project_id,v.get('seqCur')),checked)
+                    return merge_video(doc,new,active)
+                response=core.mutate(project_id,expected_revision,'imk_trailer_build',mutate,origin_id=origin_id)
+                if response.get('ok') and capture:
+                    histories[key]=capture['history']
+                    response.update(plan=capture['plan'],clips=capture['clips'],duration=capture['duration'],
+                                    undo_count=len(capture['history']['hist']),redo_count=len(capture['history']['fut']))
+                return response
+        except (ValueError,KeyError,TypeError,PermissionError,ZeroDivisionError) as exc:
+            return failure(exc)
+
     registry = {
+        'imk_trailer_plan':imk_trailer_plan,'imk_trailer_get':imk_trailer_get,'imk_trailer_build':imk_trailer_build,
         'imk_timeline_selection':imk_timeline_selection,'imk_timeline_navigation':imk_timeline_navigation,
         'imk_edit_presets':imk_edit_presets,'imk_timeline_get':imk_timeline_get,
         'imk_timeline_apply':imk_timeline_apply,'imk_timeline_preview':imk_timeline_preview,

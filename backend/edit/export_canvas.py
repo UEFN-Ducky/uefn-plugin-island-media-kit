@@ -87,10 +87,15 @@ def edge_runtime():
         if path.is_file():return path
     raise ValueError("Installed Microsoft Edge Canvas runtime is unavailable.")
 
+_last_stderr=[b""]
+
 def _run(argv,cancel,timeout=45):
     """Bound both pipes and terminate the isolated process on cancellation."""
+    # Windows can run the host app under a compatibility shim (__COMPAT_LAYER=DetectorsAppHealth);
+    # inherited by Edge it makes --dump-dom write nothing, so the child starts without it.
+    env={k:v for k,v in os.environ.items() if k.upper()!="__COMPAT_LAYER"}
     proc=subprocess.Popen(argv,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        stderr=subprocess.PIPE,env=env,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
     buffers=[bytearray(),bytearray()]
     fault=threading.Event()
     def drain(stream,target,limit):
@@ -114,8 +119,9 @@ def _run(argv,cancel,timeout=45):
             if fault.is_set():raise ValueError("Canvas text runtime exceeded its output budget.")
             time.sleep(.025)
         for t in threads:t.join(3)
+        _last_stderr[:]=[bytes(buffers[1][-600:])]
         if fault.is_set() or proc.returncode or any(t.is_alive() for t in threads):
-            raise ValueError("Canvas text runtime did not complete.")
+            raise ValueError("Canvas text runtime did not complete (exit "+str(proc.returncode)+").")
         return bytes(buffers[0])
     finally:
         if proc.poll() is None:proc.kill()
@@ -141,7 +147,9 @@ def raster_canvas(clip, context, width, height, zoom=1., cancel=None):
             "--user-data-dir="+str(root/"profile"),"--virtual-time-budget=5000",
             "--dump-dom",page.as_uri()],cancel)
         match=re.search(rb'<pre id="result">(.*?)</pre>',raw,re.S)
-        if not match:raise ValueError("Canvas text result is missing.")
+        if not match:
+            tail=(_last_stderr[0] or b"").decode("utf-8","replace").strip().splitlines()[-2:]
+            raise ValueError("Canvas text result is missing (Edge wrote "+str(len(raw))+" bytes; "+" / ".join(tail)[:160]+").")
         result=json.loads(html.unescape(match[1].decode("utf-8")))
         if "error" in result:raise ValueError("Bundled Canvas text preparation failed.")
         png=base64.b64decode(result["png"],validate=True)

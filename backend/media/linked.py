@@ -624,4 +624,76 @@ def build(api, core):
             return dict(ok=True,item=job,revision=result.get("item",{}).get("revision"),changed=True)
         except Exception as exc:
             return dict(ok=False,code="retry_unavailable",error=str(exc) if isinstance(exc,ValueError) else "Ingest could not be retried.")
-    return {fn.__name__:fn for fn in (imk_media_link,imk_media_ingest_get,imk_media_ingest_retry)}
+    DEMO_CLIPS=(
+        ("demo_lobby_round1.mp4","testsrc2=s=1920x1080:r=30",12),
+        ("demo_combat_zone.mp4","gradients=s=1920x1080:r=30:speed=0.08:n=4",16),
+        ("demo_drone_flythrough.mp4","life=s=480x270:r=30:ratio=0.25:mold=12:life_color=#2ee6a0:death_color=#141028,scale=1920:1080:flags=neighbor",10),
+    )
+    DEMO_AUDIO=("demo_lobby_music.wav",
+        "aevalsrc=0.22*sin(220*2*PI*t)+0.16*sin(277.18*2*PI*t)+0.12*sin(329.63*2*PI*t)+0.08*sin(440*2*PI*t)*sin(0.5*2*PI*t):s=48000,tremolo=f=2:d=0.3",20)
+    def demo_files():
+        """Render the demo clips once into the plugin's local folder; every later call reuses them."""
+        local_dir=getattr(api,"local_dir",None)
+        if not callable(local_dir): raise ValueError("Local media folder is unavailable.")
+        folder=Path(local_dir("demo")).resolve(strict=True)
+        if not runtime_status().get("available"): raise ValueError("Managed ffmpeg runtime is unavailable.")
+        binaries,_=_helper();ffmpeg=str(binaries()[0])
+        encoders=None;made=[]
+        for name,graph,seconds in DEMO_CLIPS:
+            target=folder/name
+            if target.exists() and target.stat().st_size>0:
+                made.append(target);continue
+            if encoders is None:
+                probe=_probe([ffmpeg,"-hide_banner","-encoders"])
+                if not probe.get("ok"): raise ValueError("Demo encoder probe failed.")
+                encoders=[row for row in proxy_encoders(_names(probe["text"])) if row[1]=="mp4"]
+                if not encoders: raise ValueError("No H.264 encoder is available for demo footage.")
+            temp=target.with_name(name+".part.mp4");last=None
+            for label,_extension,video_args in encoders:
+                argv=[ffmpeg,"-nostdin","-hide_banner","-v","error","-y","-f","lavfi","-i",graph,
+                    "-f","lavfi","-i","anullsrc=r=48000:cl=stereo","-t",str(seconds)]+video_args+[
+                    "-c:a","aac","-b:a","64k","-shortest","-g","60","-movflags","+faststart",str(temp)]
+                try:
+                    done=subprocess.run(argv,stdin=subprocess.DEVNULL,capture_output=True,timeout=240,creationflags=_NO_WINDOW)
+                except subprocess.TimeoutExpired:
+                    last=label+" timed out";continue
+                if done.returncode==0 and temp.exists() and temp.stat().st_size>0:
+                    temp.replace(target);break
+                last=label+": "+done.stderr.decode("utf-8","replace")[-200:].strip()
+            else:
+                raise ValueError("Demo clip could not be encoded ("+(last or "unknown")+").")
+            made.append(target)
+        name,graph,seconds=DEMO_AUDIO
+        target=folder/name
+        if not (target.exists() and target.stat().st_size>0):
+            temp=target.with_name(name+".part.wav")
+            done=subprocess.run([ffmpeg,"-nostdin","-hide_banner","-v","error","-y","-f","lavfi","-i",graph,"-t",str(seconds),
+                "-c:a","pcm_s16le","-ac","2","-ar","48000",str(temp)],stdin=subprocess.DEVNULL,capture_output=True,timeout=120,creationflags=_NO_WINDOW)
+            if done.returncode!=0 or not temp.exists():
+                raise ValueError("Demo music could not be rendered ("+done.stderr.decode("utf-8","replace")[-200:].strip()+").")
+            temp.replace(target)
+        made.append(target)
+        return made
+    def imk_media_demo(project_id=""):
+        """Add real demo footage (three rendered clips and a music bed) to a project as linked originals."""
+        try:
+            if data.scope().get("kind") not in ("personal","local") or data.scope().get("readOnly"):
+                raise ValueError("Demo footage needs writable Local scope.")
+            pid=core.safe_id(project_id)
+            if not core.get_project(pid): raise ValueError("Project is unavailable.")
+            items=[];jobs=[];revision=None
+            for path in demo_files():
+                doc=core.get_project(pid) or {}
+                present=False
+                for m in doc.get("video",{}).get("media",[]):
+                    if m.get("source_kind")=="linked" and (data.get("link."+str(m.get("asset_ref"))) or {}).get("path")==str(path):
+                        present=True;break
+                if present: continue
+                result=imk_media_link(project_id=pid,path=str(path))
+                if not result.get("ok"): return result
+                items.append(result["item"]);jobs.append(result["job"]);revision=result.get("revision")
+            if revision is None: revision=(core.get_project(pid) or {}).get("revision")
+            return dict(ok=True,items=items,jobs=jobs,revision=revision,changed=bool(items))
+        except Exception as exc:
+            return dict(ok=False,code="demo_unavailable",error=str(exc) if isinstance(exc,ValueError) else "Demo footage could not be added.")
+    return {fn.__name__:fn for fn in (imk_media_link,imk_media_demo,imk_media_ingest_get,imk_media_ingest_retry)}

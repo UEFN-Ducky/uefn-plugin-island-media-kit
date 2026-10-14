@@ -1,6 +1,11 @@
 """Frame-local transition descriptors; apply AFTER rendering transformed full layers."""
 from .export_timing import length, end, opacity, ordered_clips
-TRANSITIONS=("none","cross","dipBlack","dipWhite","wipe","slide","zoom","iris","wipeDown","push")
+TRANSITIONS=("none","cross","dipBlack","dipWhite","wipe","slide","zoom","iris","wipeDown","push","pixelate")
+OUTROS=("none","cross","dipBlack","dipWhite","pixelate")
+
+def pixel_block(width, height):
+    """Pixelate transition block: ~1/24 of the short side (45 px at 1080p); shrinks to a third at 60%."""
+    return max(4, int(round(min(width, height) / 24)))
 
 def transition(clip, local, width, height):
     name=clip.get("trans") or "none"
@@ -12,7 +17,7 @@ def transition(clip, local, width, height):
     name=name if enabled else "none"
     ease=1-(1-k)**3
     return dict(name=name,progress=k,ease=ease,
-        alpha=k if name in ("cross","zoom") else 1.,
+        alpha=k if name in ("cross","zoom","pixelate") else 1.,
         clip_rect=(0.,0.,width*ease,float(height)) if name=="wipe" else (0.,0.,float(width),height*ease) if name=="wipeDown" else None,
         clip_radius=ease*(width**2+height**2)**.5/2 if name=="iris" else None,
         translate_x=(1-ease)*width if name in ("slide","push") else 0.,
@@ -20,7 +25,8 @@ def transition(clip, local, width, height):
         scale=.6+.4*ease if name=="zoom" else 1.,
         scale_center=(width/2,height/2),
         dip_color="bg" if name=="dipBlack" else "fg-inverse" if name=="dipWhite" else None,
-        dip_alpha=1-k if name in ("dipBlack","dipWhite") else 0.)
+        dip_alpha=1-k if name in ("dipBlack","dipWhite") else 0.,
+        pixel_block=(pixel_block(width,height) if k < .6 else max(2,pixel_block(width,height)//3)) if name=="pixelate" else 0)
 
 def previous_hold(sequence, clip, local):
     tr=transition(clip,local,1,1)
@@ -76,6 +82,13 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         held=prefix+"held"
         # A push carries the frozen predecessor out to the left as the incoming layer slides in.
         held_x="0" if name!="push" else "-(1-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),3))*"+n(w)
+        if name=="pixelate":
+            # The outgoing frame breaks into the same blocks while the incoming one dissolves in.
+            block=pixel_block(w,h); split=start+dur*.6
+            pixel_prev=prefix+"heldpx"
+            graph.append("["+previous_layer+"]pixelize=w="+str(block)+":h="+str(block)+":enable='between(t,"+n(max(0,start))+","+n(split)+")',"
+                "pixelize=w="+str(max(2,block//3))+":h="+str(max(2,block//3))+":enable='between(t,"+n(split)+","+n(start+dur)+")'["+pixel_prev+"]")
+            previous_layer=pixel_prev
         graph.append("["+current+"]["+previous_layer+"]overlay=x='"+held_x+"':y=0:format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,start))+")*lt(t,"+n(min(start+dur,start+span))+")'["+held+"]")
         current=held
     opacity_value=float(clip.get("opacity",1))
@@ -95,8 +108,24 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(fi)+":alpha=1")
     if fo>0:
         alpha_chain.append("fade=t=out:st="+n(start+span-fo)+":d="+n(fo)+":alpha=1")
-    if name in ("cross","zoom") and dur>0:
+    if name in ("cross","zoom","pixelate") and dur>0:
         alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(dur)+":alpha=1")
+    if name=="pixelate" and dur>0:
+        block=pixel_block(w,h); split=start+dur*.6
+        alpha_chain.append("pixelize=w="+str(block)+":h="+str(block)+":enable='between(t,"+n(max(0,start))+","+n(split)+")'")
+        alpha_chain.append("pixelize=w="+str(max(2,block//3))+":h="+str(max(2,block//3))+":enable='between(t,"+n(split)+","+n(start+dur)+")'")
+    # Outro: how the clip leaves over its last transOutDur seconds.
+    outro=clip.get("transOut") or "none"
+    if outro not in OUTROS:
+        raise ValueError("Unknown outro.")
+    out_dur=min(float(clip.get("transOutDur",.5)),span) if outro!="none" else 0.
+    out_start=start+span-out_dur
+    if outro in ("cross","pixelate") and out_dur>0:
+        alpha_chain.append("fade=t=out:st="+n(out_start)+":d="+n(out_dur)+":alpha=1")
+    if outro=="pixelate" and out_dur>0:
+        block=pixel_block(w,h); split=out_start+out_dur*.4
+        alpha_chain.append("pixelize=w="+str(max(2,block//3))+":h="+str(max(2,block//3))+":enable='between(t,"+n(out_start)+","+n(split)+")'")
+        alpha_chain.append("pixelize=w="+str(block)+":h="+str(block)+":enable='between(t,"+n(split)+","+n(start+span)+")'")
     layer=prefix+"incoming"
     geometric=name in ("wipe","wipeDown","iris","slide","push","zoom") and dur>0
     chain=list(alpha_chain)
@@ -147,7 +176,9 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         graph.append("["+zoomed+"]["+rest+"]concat=n=2:v=1:a=0["+layer+"]")
     else:
         graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
-    mixed=prefix+"mixed" if name in ("dipBlack","dipWhite") else output
+    outro_dip=outro in ("dipBlack","dipWhite") and out_dur>0
+    after_in=prefix+"outpre" if outro_dip else output
+    mixed=prefix+"mixed" if name in ("dipBlack","dipWhite") else after_in
     composite(graph,current,layer,mixed,prefix,dict(blend=clip.get("blend","source-over"),x=position_x,y="0",enable=enable),w,h,fps,n(extent))
     if name in ("dipBlack","dipWhite"):
         # Exact immutable resolved dip RGBA is supplied by the graph orchestrator.
@@ -160,5 +191,14 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         # 2x2 source and scale up, instead of a per-pixel expression over the frame.
         graph.append("color=c="+color_literal(rgba)+":s=2x2:r="+str(fps)+":d="+n(extent)+",format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(1-("+k+"))'["+dip+"]")
         graph.append("["+dip+"]scale="+str(w)+":"+str(h)+":flags=neighbor["+faded+"]")
-        graph.append("["+mixed+"]["+faded+"]overlay=0:0:format=auto:eof_action=pass:repeatlast=0:enable='"+enable+"'["+output+"]")
+        graph.append("["+mixed+"]["+faded+"]overlay=0:0:format=auto:eof_action=pass:repeatlast=0:enable='"+enable+"'["+after_in+"]")
+    if outro_dip:
+        rgba=clip.get("_outro_rgba")
+        if rgba is None:
+            raise ValueError("Resolved frozen outro color is required.")
+        ko="min(1,max(0,(T-"+n(out_start)+")/"+n(out_dur)+"))"
+        dip=prefix+"odip"; faded=prefix+"odipfade"
+        graph.append("color=c="+color_literal(rgba)+":s=2x2:r="+str(fps)+":d="+n(extent)+",format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*("+ko+")'["+dip+"]")
+        graph.append("["+dip+"]scale="+str(w)+":"+str(h)+":flags=neighbor["+faded+"]")
+        graph.append("["+after_in+"]["+faded+"]overlay=0:0:format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,out_start))+")*lt(t,"+n(start+span)+")'["+output+"]")
     return output

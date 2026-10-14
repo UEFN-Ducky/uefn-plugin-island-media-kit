@@ -508,7 +508,10 @@ def build(api,core,actions):
                 # Store code locations, never private paths, command arguments or media data.
                 frames=traceback.extract_tb(exc.__traceback__)
                 current=data.get("job."+job["id"])
-                current["renderer_failure"]=dict(exception_type=type(exc).__name__,missing_module=missing_dependency(exc),
+                # The plugin's own sentence (no paths: they are scrubbed) says what to fix.
+                import re as _re
+                detail=_re.sub(r"[A-Za-z]:[\/][^\s]*","[path]",str(exc))[:240] if isinstance(exc,(ValueError,InterruptedError)) else ""
+                current["renderer_failure"]=dict(exception_type=type(exc).__name__,missing_module=missing_dependency(exc),detail=detail,
                     frames=[dict(module=Path(f.filename).name,function=f.name,line=f.lineno) for f in frames[-8:]],
                     phase=state["phase"],encoder=encoder_diagnostic(bytes(diagnostics),proc.returncode if proc else None))
                 data.put("job."+job["id"],current)

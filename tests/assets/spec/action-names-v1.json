@@ -34,6 +34,7 @@
     "imk_gateway_operation",
     "imk_golden_get",
     "imk_golden_request",
+    "imk_media_demo",
     "imk_media_get",
     "imk_media_ingest_get",
     "imk_media_ingest_retry",
@@ -115,6 +116,9 @@
     "imk_timeline_trim_left",
     "imk_timeline_trim_right",
     "imk_timeline_undo",
+    "imk_trailer_build",
+    "imk_trailer_get",
+    "imk_trailer_plan",
     "imk_variant_get",
     "imk_variant_remove_b",
     "imk_variant_switch"

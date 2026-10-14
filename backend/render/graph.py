@@ -33,7 +33,7 @@ def num(value):
 
 def static_composite(graph,current,layer,output,c,index,w,h,fps,extent,origin):
     """An unmodified transition samples integer pixels and preserves alpha."""
-    if c.get("trans","none")!="none" or c.get("fadeIn",0) or c.get("fadeOut",0):
+    if c.get("trans","none")!="none" or c.get("transOut","none")!="none" or c.get("fadeIn",0) or c.get("fadeOut",0):
         return False
     opacity=float(c.get("opacity",1))
     alpha=min(1,max(0,opacity)) if opacity>.001 else 0
@@ -321,6 +321,8 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
                 hold_duration=min(float(c.get("transDur",.5)),incoming_length))
         if c.get("trans") in ("dipBlack","dipWhite"):
             c={**c,"_transition_rgba":colors["bg" if c["trans"]=="dipBlack" else "fg-inverse"]}
+        if c.get("transOut") in ("dipBlack","dipWhite"):
+            c={**c,"_outro_rgba":colors["bg" if c["transOut"]=="dipBlack" else "fg-inverse"]}
         output="mix"+str(index)
         if not static_composite(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin):
             compile_transition(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin,previous_layer=predecessor)

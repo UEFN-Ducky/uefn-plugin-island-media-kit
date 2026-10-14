@@ -5,7 +5,20 @@ const channel='uefn-plugin-ui',pending=new Map(),origin=IMKBoot.uuid(),revisions
 let app=null,chain=Promise.resolve(),scopeGeneration=0,mutating=false;
 function host(method,params={}){const id=IMKBoot.uuid();return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{pending.delete(id);reject(Error('Ducky bridge did not respond.'))},120000);pending.set(id,{resolve,reject,timer});parent.postMessage({channel,id,method,params},'*')})}
 async function rawRpc(method,params={}){try{const r=await host('plugin.call',{method,params});if(r?.ok===false){const e=Error(r.error||r.message||('Could not complete '+method+(r.code?' ('+r.code+')':'')+'.'));e.code=r.code;e.result=r;throw e}return r}catch(e){e.operation=method;throw e}}
-async function rpc(method,params={}){return rawRpc(method,params)}
+async function rpc(method,params={}){
+ for(let attempt=0;;attempt++){
+  try{return await rawRpc(method,params)}
+  catch(e){
+   // Another writer (an agent, the ingest worker, another panel) moved the project on: the command
+   // is re-applied to the newest revision instead of asking the person to reload. A whole-project
+   // save is retried by put(), which rebases its snapshot first.
+   const fresh=e?.result?.revision;
+   if(e?.code!=='revision_conflict'||attempt>=3||method==='imk_project_save'||!params||typeof params!=='object'||!('expected_revision' in params)||fresh==null)throw e;
+   if(params.project_id)revisions.set(params.project_id,fresh);
+   params={...params,expected_revision:fresh};
+  }
+ }
+}
 function errorSummary(e){return {code:String(e.code||e.name||'save_error').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,64),operation:String(e.operation||'panel-save').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,80),message:String(e.message||'Save request failed.').replace(/(?:https?:\/\/|file:\/\/)[^\s]+/gi,'[location]').replace(/[a-z]:[\\/][^\s]+/gi,'[location]').replace(/[\r\n\x00-\x1f]/g,' ').slice(0,200)}}
 const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
 const base64=bytes=>{let s='';for(let p=0;p<bytes.length;p+=32768)s+=String.fromCharCode(...bytes.subarray(p,p+32768));return btoa(s)};
@@ -87,6 +100,53 @@ async function linkMedia(c,file){
  revisions.set(pid,result.revision);
  if(typeof file.url==='string'&&file.url)pickedPreviews.set(result.item.asset_ref,file.url);
  return hydrate(result.item,pid);
+}
+let refreshTimer=null;
+function scheduleRefresh(e){clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>refresh(e),250)}
+async function trailerModels(){try{const r=await host('models.list',{});return {models:Array.isArray(r?.models)?r.models:[],default_model:r?.default_model||''}}catch(e){return {models:[],default_model:''}}}
+async function trailerPlan(c,brief,target,seed,media_ids,draft){
+ const pid=c.state.pid,generation=scopeGeneration;
+ if(!pid)throw Error('Open a project before planning a trailer.');
+ if(await c.save()!==true)throw Error('Project save failed. Retry save before planning.');
+ if(c!==app||c.state.pid!==pid||generation!==scopeGeneration)throw Error('Project changed while planning.');
+ const r=await rpc('imk_trailer_plan',{project_id:pid,sequence_id:c.state.seqCur,brief,target,seed,media_ids,draft:draft||null});
+ if(r.revision!=null)revisions.set(pid,r.revision);
+ return r.item;
+}
+async function trailerBuild(c,plan){
+ const pid=c.state.pid,generation=scopeGeneration;
+ if(!pid)throw Error('Open a project before building a trailer.');
+ if(await c.save()!==true)throw Error('Project save failed. Retry save before building.');
+ if(c!==app||c.state.pid!==pid||generation!==scopeGeneration)throw Error('Project changed while building.');
+ const r=await rpc('imk_trailer_build',{project_id:pid,sequence_id:c.state.seqCur,plan,expected_revision:revisions.get(pid),origin_id:origin});
+ if(r.revision!=null)revisions.set(pid,r.revision);
+ // The timeline now lives on the server: reopen it so the panel shows the built cut.
+ const rows=await all();const p=rows.find(x=>x.id===pid);
+ if(p&&c===app&&generation===scopeGeneration){c.setState({projects:rows});await c.openProject(p)}
+ return r;
+}
+async function trailerDraft(c,brief,target,media_ids,model){
+ const media=c.state.media.filter(m=>media_ids.includes(m.id)).map(m=>({id:m.id,name:m.name,duration:+(m.duration||0).toFixed(1),
+  scenes:(m.scenes||[]).filter(sc=>!sc.flag).slice(0,400).map(sc=>({start:+(+sc.start).toFixed(1),end:+(+sc.end).toFixed(1),energy:+((sc.score>1?sc.score/100:sc.score)||0).toFixed(2),tag:sc.tag||'Scene'}))}));
+ const system='You plan short Fortnite island trailers for UEFN creators. Reply with JSON only, no prose: {"sections":[{"id":"hook|f1|f2|f3|montage|end","name":string,"length":seconds,"cut_every":seconds,"energy":0..1,"transition":"none|cross|dipBlack|dipWhite|wipe|wipeDown|iris|slide|push|zoom","text":string,"shots":[{"media_id":string,"in":seconds,"out":seconds}]}]}. Every shot must lie inside one of the given scenes of that media; never reuse a scene; the end card has no shots; section lengths must sum to the target. energy is how intense the shot should feel (scene energy values are given). Text lines are punchy: hook = the island title, features = two to four word benefits, montage = empty, end = the island code.';
+ const user=JSON.stringify({brief,target,structure:['hook','f1','f2','f3','montage','end'],media});
+ const r=await host('llm.complete',{system,user,model:model||''});
+ if(!r?.ok||!r.text)throw Error(r?.error||'The model returned nothing.');
+ const text=String(r.text),start=text.indexOf('{'),end=text.lastIndexOf('}');
+ if(start<0||end<=start)throw Error('The model did not return a JSON plan.');
+ const draft=JSON.parse(text.slice(start,end+1));
+ draft.planner='ai:'+(r.model||model||'default');
+ return draft;
+}
+async function demoMedia(c){
+ const pid=c.state.pid,generation=scopeGeneration;
+ if(!pid)throw Error('Open a project before adding demo footage.');
+ if(await c.save()!==true)throw Error('Save the project before adding demo footage.');
+ if(c!==app||c.state.pid!==pid||generation!==scopeGeneration)throw Error('Media scope changed.');
+ const result=await rpc('imk_media_demo',{project_id:pid});
+ if(c.state.pid!==pid||generation!==scopeGeneration)throw Error('Media scope changed.');
+ if(result.revision!=null)revisions.set(pid,result.revision);
+ return hydrate(result.items||[],pid);
 }
 async function pickMedia(c){
 const pid=c.state.pid,generation=scopeGeneration;
@@ -216,14 +276,23 @@ async function exportArtwork(c,variant,key){
  const rows=key?result.items.filter(row=>row.key===key):result.items;if(!rows.length)throw Error('Verified artwork asset is unavailable.');
  for(const row of rows){const blob=await download(row.asset_ref),link=document.createElement('a');link.href=url(blob);link.download=row.filename;document.body.appendChild(link);link.click();link.remove();await new Promise(resolve=>setTimeout(resolve,250))}
 }
-async function variantAction(c,variant,remove=false){
+async function variantAction(c,variant,remove=false,quiet=false){
+ if(quiet){
+  // The panel already shows the variant from its own copy; only the server record follows,
+  // queued behind any save so the two never interleave.
+  const pid=c.state.pid;
+  const next=chain.then(async()=>{mutating=true;try{const result=await rpc('imk_variant_switch',{project_id:pid,variant,expected_revision:revisions.get(pid),origin_id:origin});revisions.set(pid,result.revision);return true}finally{mutating=false}});
+  chain=next.catch(()=>{});return next;
+ }
  if(await c.save()!==true)return false;
  await chain;mutating=true;
  try{
   const pid=c.state.pid,result=await rpc(remove?'imk_variant_remove_b':'imk_variant_switch',{project_id:pid,variant,expected_revision:revisions.get(pid),origin_id:origin});
   revisions.set(pid,result.revision);const project=await hydrate(result.item,pid);
   if(c.state.pid!==pid)return false;
-  c.loading=true;c.setState({...project.thumbs,vCur:project.vCur||'A',variants:project.variants||{},policy:project.policy||{},submission:null},()=>{c.loading=false;c.queue()});
+  // Rendered previews come back with the variant: only re-render when it has none yet.
+  const rendered=Object.values(project.thumbs?.out||{}).some(Boolean);
+  c.loading=true;c.setState({...project.thumbs,vCur:project.vCur||'A',variants:project.variants||{},policy:project.policy||{},submission:null},()=>{c.loading=false;if(!rendered)c.queue()});
   return true;
  }finally{mutating=false}
 }
@@ -234,7 +303,7 @@ async function readiness(c){
  return result;
 }
 
-function put(p){const next=chain.then(async()=>{mutating=true;try{return await putNow(p)}finally{mutating=false}});chain=next.catch(()=>{});return next}
+function put(p){const next=chain.then(async()=>{mutating=true;try{for(let attempt=0;;attempt++){try{return await putNow(p)}catch(e){if(e?.code!=='revision_conflict'||attempt>=3)throw e;if(e.result?.revision!=null)revisions.set(p.id,e.result.revision)}}}finally{mutating=false}});chain=next.catch(()=>{});return next}
 async function del(id){await chain;const revision=revisions.get(id)??(await rpc('imk_project_get',{project_id:id})).item.revision;await rpc('imk_project_delete',{project_id:id,expected_revision:revision});revisions.delete(id)}
 const colorProbe=document.createElement('span');colorProbe.style.display='none';document.body.append(colorProbe);
 function color(value){if(typeof value!=='string'||(!value.includes('var(')&&!value.includes('color-mix(')))return value;colorProbe.style.color='';colorProbe.style.color=value;return getComputedStyle(colorProbe).color}
@@ -244,7 +313,7 @@ const tokens=['amber','blue','purple','green','red','yellow'];
 function alpha(token,a){return color('color-mix(in srgb, var(--'+token+') '+Math.max(0,Math.min(100,a*100))+'%, transparent)')}
 function hue(h,dark=false){const v='var(--'+tokens[Math.round((Number(h)||0)/60)%tokens.length]+')';return dark?color('color-mix(in srgb, '+v+' 24%, var(--bg))'):color(v)}
 const renderTasks=new WeakMap();
-function render(c,kind='prores'){if(c.state.rendering||renderTasks.has(c))return {started:false};const task=renderWork(c,kind);renderTasks.set(c,task);task.finally(()=>renderTasks.delete(c)).catch(()=>{});return {started:true,completion:task};}
+function render(c,kind='prores',resolution=0){if(c.state.rendering||renderTasks.has(c))return {started:false};const task=renderWork(c,kind,resolution);renderTasks.set(c,task);task.finally(()=>renderTasks.delete(c)).catch(()=>{});return {started:true,completion:task};}
 const backgroundActive=job=>['queued','running'].includes(job?.status);
 let renderPoll=null,renderPollBusy=false,restoredRenderKey=null,renderPollFailure=null;
 function stopRenderPoll(){clearTimeout(renderPoll);renderPoll=null;restoredRenderKey=null}
@@ -272,11 +341,13 @@ finally{renderPollBusy=false;if(app&&!IMK.hidden)renderPoll=setTimeout(pollRende
 }
 async function cancelRender(c){const job=c.state.renderJob;if(!backgroundActive(job))return false;try{const result=await rpc('imk_render_cancel',{job_id:job.id});applyRenderJob(c,result.item||(await rpc('imk_render_get',{job_id:job.id})).item);resumeRenderPoll();return true}catch(e){c.toast(errorSummary(e).message);return false}}
 function resumeRenderPoll(){clearTimeout(renderPoll);renderPoll=setTimeout(pollRender,0)}
-async function renderWork(c,kind='prores'){
+async function renderWork(c,kind='prores',resolution=0){
 if(!RENDER_KINDS.includes(kind))throw Error('Unsupported background export format.');
 let job=null,operation='native-preflight';const generation=scopeGeneration,pid=c.state.pid,sequence=c.state.seqCur;
 const current=()=>app===c&&generation===scopeGeneration&&c.state.pid===pid&&c.state.seqCur===sequence;
 c.setState({rendering:true,rProg:0,renderError:'',renderFailure:null,renderJob:null});
+// The button never stays on "Rendering 0%": if no persisted job exists after the preflight budget, the attempt is over.
+const preflight=setTimeout(()=>{if(current()&&!job){const message='Export did not start within 90 s (save, probe or render context). Try again.';c.setState({rendering:false,renderError:message});c.toast(message)}},90000);
 try{
 operation='native-save';if(await c.save()!==true){const e=Error('Project save failed. Retry save before exporting.');Object.assign(e,c.lastSaveError||c.state.saveError||{});throw e}
 // Persisted export creation/start owns runtime readiness; do not gate it on a separate probe.
@@ -289,15 +360,18 @@ revisions.set(pid,r.revision);const row=r.item.video.media.find(row=>row.id===m.
 }
 }finally{mutating=false}
 if(!current())throw Error('Export project changed before submission.');
-operation='render-context';const frozenProject=await get(pid),frozenSequence=frozenProject.video.seqs.find(s=>s.id===sequence);if(!frozenSequence)throw Error('Saved export sequence is unavailable.');const render_context=await IMKRenderContext.capture(frozenSequence);
+operation='render-context';const frozenProject=await get(pid),frozenSequence=frozenProject.video.seqs.find(s=>s.id===sequence);if(!frozenSequence)throw Error('Saved export sequence is unavailable.');
+const savedMedia=frozenProject.video.media||[],exportable=(frozenSequence.clips||[]).filter(clip=>clip.kind==='text'||savedMedia.some(m=>m.id===clip.mediaId&&m.asset_ref));
+if(!exportable.length)throw Error('Nothing on this sequence can be exported yet. Drop a recording or add demo footage, wait for processing, then export.');
+const render_context=await IMKRenderContext.capture(frozenSequence);
 if(!current())throw Error('Export project changed before submission.');
-operation='imk_render_create';job=(await rpc(operation,{project_id:pid,sequence_id:sequence,kind,expected_revision:revisions.get(pid),origin_id:origin,render_context})).item;
+operation='imk_render_create';job=(await rpc(operation,{project_id:pid,sequence_id:sequence,kind,expected_revision:revisions.get(pid),origin_id:origin,render_context,resolution:Number(resolution)||0})).item;clearTimeout(preflight);
 if(current())c.setState({renderJob:job});
 operation='imk_render_background_start';const result=await rpc(operation,{job_id:job.id});
 job=result.item;if(result.background!==true||!job?.id)throw Error('Background export did not return a persisted job.');
 if(current()){applyRenderJob(c,job);restoredRenderKey=pid+':'+sequence;resumeRenderPoll();c.toast(backgroundActive(job)?(kind==='webm'?'WebM':kind==='mp4'?'MP4':'MOV')+' export started in the background.':job.status==='succeeded'?'Export rendered and verified.':'Export '+job.status+'.')}
 return job;
-}catch(e){if(!e.operation)e.operation=operation;const failure=errorSummary(e);if(current()){c.setState({rendering:backgroundActive(job),renderError:failure.message,renderFailure:failure,renderJob:job});c.toast(failure.message);resumeRenderPoll()}throw e}
+}catch(e){clearTimeout(preflight);if(!e.operation)e.operation=operation;const failure=errorSummary(e);if(current()){c.setState({rendering:backgroundActive(job),renderError:failure.message,renderFailure:failure,renderJob:job});c.toast(failure.message);resumeRenderPoll()}throw e}
 }
 
 async function record(c){
@@ -357,7 +431,7 @@ finally{artworkRunning.delete(event.job_id)}
 }
 /* Visual cut detection on the linked originals this sequence uses. ffmpeg's scene filter
    finds frame changes; it never judges content, so GA safety stays a manual attestation. */
-async function analyze(c){
+async function analyze(c,mediaIds=null){
  const pid=c.state.pid,generation=scopeGeneration;
  if(!pid||c.state.analyzing)return false;
  if(await c.save()!==true){c.toast('Save the project before analysing.');return false}
@@ -367,7 +441,7 @@ async function analyze(c){
  // A long recording with nothing on the timeline yet is sampled in twelve 90 s windows
  // spread across its length; the strongest cuts become the shot pool for the AI cut.
  const longUnused=ready.filter(m=>!used.includes(m)&&m.duration>1200);
- const targets=used.length?used:longUnused.length?longUnused:ready.filter(m=>m.duration<=1200);
+ const targets=Array.isArray(mediaIds)?ready.filter(m=>mediaIds.includes(m.id)):used.length?used:longUnused.length?longUnused:ready.filter(m=>m.duration<=1200);
  if(!targets.length){c.toast('Add a processed video first.');return false}
  c.setState({analyzing:true,aProg:0,aStage:'Analyzing footage'});
  const analyse=async(m,start,end,label,base,weight)=>{
@@ -418,8 +492,14 @@ async function analyze(c){
 }
 function watchLinkedRow(row,pid){watchLinked(row,pid)}
 async function duplicate(p){const r=await rpc('imk_project_duplicate',{project_id:p.id,name:p.name+' copy'});revisions.set(r.item.id,r.revision);return hydrate(r.item,r.item.id)}
-async function refresh(event){if(!app||mutating||(window.IMKAcceptance?.running||window.IMKAudioReference?.running)||event.origin_id===origin)return;try{const rows=await all();app.setState({projects:rows});const p=rows.find(p=>p.id===app.state.pid);if(p){if(app.state.saveState==='Saving…')return;await app.openProject(p)}else if(app.state.pid){app.setState({pid:null,tab:'home'})}}catch(e){app.toast(e.message)}}
-window.addEventListener('message',async ev=>{if(ev.source&&ev.source!==parent||ev.data?.channel!==channel)return;const d=ev.data;if(pending.has(d.id)){const p=pending.get(d.id);clearTimeout(p.timer);pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error||'Ducky bridge error'));return}const e=d.event;if(!e)return;if(e.type==='panel.visibility'){if(typeof e.visible!=='boolean')return;IMK.hidden=!e.visible;if(IMK.hidden){stopRenderPoll();app?.pause();cancelAnimationFrame(app?.raf)}else if(app){app.last=performance.now();app.loop();resumeRenderPoll()}}if(e.type==='plugin_scope_changed'){cancelUploads();stopRenderPoll();scopeGeneration++;app?.pause();if(app){app.loading=true;app.setState({pid:null,tab:'home',projects:[],saveState:''});clearTimeout(app.st);app.loading=false}pickedPreviews.clear();revisions.clear();assets.clear();uploads.clear();uriUploads.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();refresh({})}if(e.type==='appearance_theme'){app?.queue();app?.draw(app.tNow||0)}if(e.type==='imk_project_changed')refresh(e);if(e.type==='imk_job_changed'&&app&&!IMK.hidden){resumeRenderPoll()}if(e.type==='imk_action'&&(e.action||e.payload?.action)==='artwork.render'){const action=e.action?e:e.payload;const job=await rpc('imk_artwork_job_get',{job_id:action.job_id}).catch(()=>null);if(job?.item?.origin_id!==origin)await artwork(action).catch(error=>app?.toast(error.message));return}if(e.type==='imk_action'&&app){await refresh(e);if(e.payload?.tab)app.setState({tab:e.payload.tab})}});
+async function refresh(event){if(!app||(window.IMKAcceptance?.running||window.IMKAudioReference?.running)||event.origin_id===origin)return;if(mutating){scheduleRefresh(event);return}try{const rows=await all();app.setState({projects:rows});const p=rows.find(p=>p.id===app.state.pid);if(p){if(app.state.saveState==='Saving…'){scheduleRefresh(event);return}
+ // Live update: keep the playhead and the open panels; only the project data changes.
+ const keep={t:app.tNow||0,lTab:app.state.lTab,rTab:app.state.rTab,trEdge:app.state.trEdge};await app.openProject(p);
+ if(app.state.pid===p.id){app.tNow=keep.t;app.setState({t:keep.t,lTab:keep.lTab,rTab:keep.rTab,trEdge:keep.trEdge})}}else if(app.state.pid){app.setState({pid:null,tab:'home'})}}catch(e){app.toast(e.message)}}
+window.addEventListener('message',async ev=>{if(ev.source&&ev.source!==parent||ev.data?.channel!==channel)return;const d=ev.data;if(pending.has(d.id)){const p=pending.get(d.id);clearTimeout(p.timer);pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error||'Ducky bridge error'));return}const e=d.event;if(!e)return;if(e.type==='panel.visibility'){if(typeof e.visible!=='boolean')return;IMK.hidden=!e.visible;if(IMK.hidden){stopRenderPoll();app?.pause();cancelAnimationFrame(app?.raf)}else if(app){app.last=performance.now();app.loop();resumeRenderPoll()}}if(e.type==='plugin_scope_changed'){cancelUploads();stopRenderPoll();scopeGeneration++;app?.pause();if(app){app.loading=true;app.setState({pid:null,tab:'home',projects:[],saveState:''});clearTimeout(app.st);app.loading=false}pickedPreviews.clear();revisions.clear();assets.clear();uploads.clear();uriUploads.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();refresh({})}if(e.type==='appearance_theme'){app?.queue();app?.draw(app.tNow||0)}if(e.type==='imk_project_changed')scheduleRefresh(e);if(e.type==='imk_job_changed'&&app&&!IMK.hidden){resumeRenderPoll()}if(e.type==='imk_action'&&(e.action||e.payload?.action)==='artwork.render'){const action=e.action?e:e.payload;const job=await rpc('imk_artwork_job_get',{job_id:action.job_id}).catch(()=>null);if(job?.item?.origin_id!==origin)await artwork(action).catch(error=>app?.toast(error.message));return}if(e.type==='imk_action'&&app){await refresh(e);if(e.payload?.tab)app.setState({tab:e.payload.tab})}});
 async function fonts(){if(!window.IMKFontsReady)throw Error('Bundled content fonts are unavailable.');await window.IMKFontsReady;if(window.IMKFontError)throw Error(window.IMKFontError);IMK.fontsReady=true;return true}
-window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,put,del,duplicate,variant:variantAction,idle:()=>chain},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},media:{pick:pickMedia,watch:watchLinkedRow,dropped:droppedMedia,link:linkMedia},artwork:{download:exportArtwork},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
+window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,put,del,duplicate,variant:variantAction,idle:()=>chain},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},media:{demo:demoMedia,pick:pickMedia,watch:watchLinkedRow,dropped:droppedMedia,link:linkMedia},artwork:{download:exportArtwork},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
 })();
+IMK.trailer={plan:trailerPlan,build:trailerBuild,models:trailerModels,draft:trailerDraft};
+// Subscribe to every push event of this plugin: project changes made by tools or other panels refresh the view live.
+host('plugin.subscribe',{types:[]}).catch(()=>{});
