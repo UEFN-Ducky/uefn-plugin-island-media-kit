@@ -17,6 +17,29 @@ from .spec import digest
 from .identity import frozen_stat_matches
 from .verifier import _scope
 from ..media.linked import resolve_linked_source, linked_input
+from ..media import read_chunk_bytes
+import os
+import shutil
+
+_EXTENSIONS={"image/png":".png","image/jpeg":".jpg","image/webp":".webp","audio/wav":".wav","audio/x-wav":".wav",
+    "audio/mpeg":".mp3","audio/ogg":".ogg","audio/flac":".flac","audio/mp4":".m4a","video/mp4":".mp4",
+    "video/quicktime":".mov","video/webm":".webm"}
+
+def stored_source_ready(data, media):
+    """A clip's file kept inside the project (an uploaded logo, still or music) rather than linked from disk."""
+    asset=data.get("asset."+str(media.get("asset_ref"))) or {}
+    return (media.get("source_kind")!="linked" and asset.get("storage")!="linked" and asset.get("status")=="ready"
+        and media.get("kind") in ("image","audio","video") and isinstance(asset.get("chunks"),list) and bool(asset["chunks"])
+        and asset.get("sha256")==media.get("sha256"))
+
+def safe_name(text, fallback="export"):
+    cleaned=re.sub(r'[<>:"/\\|?*\x00-\x1f]+'," ",str(text or "")).strip().strip(".")
+    return re.sub(r"\s+"," ",cleaned)[:120] or fallback
+
+def default_export_folder():
+    home=Path(os.environ.get("USERPROFILE") or Path.home())
+    videos=home/"Videos"
+    return (videos if videos.is_dir() else home)/"Island Media Kit"
 
 _CHUNK=8*1024*1024
 _SLOT=threading.BoundedSemaphore(1)
@@ -153,11 +176,15 @@ def build(api,core,actions):
                 return dict(ok=True,item=job,background=True,unchanged=True)
             if job["status"] not in ("queued","interrupted"):
                 return dict(ok=False,code="not_claimable")
-            if not job["request"]["media"] or any(m.get("source_kind")!="linked"
-                    or m.get("ingest_status")!="ready" or m.get("metadata_verified") is not True
-                    for m in job["request"]["media"]):
+            def startable(m):
+                if m.get("source_kind")=="linked":
+                    return m.get("ingest_status")=="ready" and m.get("metadata_verified") is True
+                return stored_source_ready(data,m)
+            waiting=[m.get("name") or m.get("id") for m in job["request"]["media"] if not startable(m)]
+            if not job["request"]["media"] or waiting:
                 return dict(ok=False,code="linked_originals_required",
-                    error="Background export requires ready verified linked originals.")
+                    error=("Still processing or missing: "+", ".join(str(n) for n in waiting[:4])+
+                           ". Wait for every media tile to finish, then export again.") if waiting else "Add clips before exporting.")
             # Graph validation is pure and intentionally runs before acquiring a lease.
             compile_graph(job["request"],{m["id"]:"original" for m in job["request"]["media"]},defer_text_resources=True)
             scope=_scope(data)
@@ -262,6 +289,28 @@ def build(api,core,actions):
         heartbeat=threading.Thread(target=beat,daemon=True)
         heartbeat.start()
         sources=[]
+        stored_dir=[None]
+        def stored_file(media,asset):
+            """Decrypt a stored asset's chunks into this job's cache folder, verifying every chunk and the whole."""
+            if stored_dir[0] is None:
+                stored_dir[0]=Path(api.local_dir("render-cache"))/("src-"+job["id"])
+                stored_dir[0].mkdir(parents=True,exist_ok=True)
+            target=stored_dir[0]/(asset["id"]+_EXTENSIONS.get(str(asset.get("mime") or media.get("mime") or ""),".bin"))
+            if target.exists() and target.stat().st_size==int(asset.get("size") or -1):
+                return target
+            whole=hashlib.sha256(); total=0; part=target.with_suffix(target.suffix+".part")
+            with part.open("wb") as out:
+                for row in asset["chunks"]:
+                    check()
+                    raw=read_chunk_bytes(data,row)
+                    if not isinstance(raw,bytes) or len(raw)!=row["size"] or hashlib.sha256(raw).hexdigest()!=row["sha256"]:
+                        raise ValueError("A stored media file failed its integrity check.")
+                    out.write(raw); whole.update(raw); total+=len(raw)
+            if total!=int(asset.get("size") or -1) or whole.hexdigest()!=asset["sha256"]:
+                part.unlink(missing_ok=True)
+                raise ValueError("A stored media file changed.")
+            part.replace(target)
+            return target
         def verified_sources(final=False):
             paths={}
             total_bytes=sum(int((data.get("asset."+m["asset_ref"]) or {}).get("size") or 0) for m in job["request"]["media"])
@@ -269,6 +318,15 @@ def build(api,core,actions):
             for media in job["request"]["media"]:
                 check()
                 asset=data.get("asset."+media["asset_ref"])
+                if stored_source_ready(data,media):
+                    path=stored_file(media,asset)
+                    paths[media["id"]]=path
+                    if not final:
+                        sources.append(dict(media_id=media["id"],asset_ref=asset["id"],sha256=asset["sha256"],
+                            size=int(asset.get("size") or 0),source_stat=None,width=media.get("w"),height=media.get("h"),
+                            input_kind="stored-asset",proxy_asset_ref=None,original_path=None,
+                            hash_source="stored-chunks",verified_before=int(time.time()*1000)))
+                    continue
                 if (not isinstance(asset,dict) or asset.get("id")!=media["asset_ref"]
                         or asset.get("status")!="ready" or asset.get("sha256")!=media.get("sha256")
                         or asset.get("id")==media.get("proxy_asset_ref")):
@@ -533,7 +591,94 @@ def build(api,core,actions):
                     graph_context.__exit__(None,None,None)
                 except OSError:
                     pass
+            if stored_dir[0] is not None:
+                shutil.rmtree(stored_dir[0],ignore_errors=True)
             with _LOCK:
                 _ACTIVE.discard(job["id"])
             _SLOT.release()
-    return {"imk_render_background_start":imk_render_background_start}
+
+    def saved_record():
+        record=data.get("export.saved")
+        return record if isinstance(record,dict) else {}
+
+    def imk_export_folder(folder=""):
+        """Read or set the folder finished exports are copied to (default: Videos\\Island Media Kit)."""
+        try:
+            if folder:
+                path=Path(str(folder)).expanduser()
+                if not path.is_absolute():
+                    raise ValueError("Give a full folder path, for example C:\\Users\\you\\Videos.")
+                path.mkdir(parents=True,exist_ok=True)
+                data.put("export.folder",dict(path=str(path),updated=int(time.time()*1000)))
+            stored=(data.get("export.folder") or {}).get("path")
+            current=Path(stored) if stored else default_export_folder()
+            return dict(ok=True,folder=str(current),default=str(default_export_folder()),custom=bool(stored))
+        except (OSError,ValueError) as exc:
+            return dict(ok=False,code="folder_unavailable",error=str(exc) if isinstance(exc,ValueError) else "That folder cannot be created or written.")
+
+    def imk_export_save(job_id="", folder="", filename=""):
+        """Copy a finished, verified export into a folder (default: the chosen export folder) and return its path.
+        Saving the same job to the same folder again returns the existing copy."""
+        try:
+            got=actions["imk_render_get"](job_id)
+            if not got.get("ok"):
+                return got
+            job=got["item"]
+            if job["status"]!="succeeded" or not job.get("outputs"):
+                return dict(ok=False,code="not_finished",error="This export has not finished yet.")
+            output=job["outputs"][0]
+            asset=data.get("asset."+str(output.get("asset_ref"))) or {}
+            local=asset.get("local_output_path")
+            if not local or not Path(local).is_file() or Path(local).stat().st_size!=int(asset.get("size") or -1):
+                return dict(ok=False,code="output_missing",error="The finished file is no longer in the render cache; export it again.")
+            if folder:
+                # A one-off destination; the remembered export folder stays as it is.
+                target_dir=Path(str(folder)).expanduser()
+                if not target_dir.is_absolute():
+                    return dict(ok=False,code="folder_unavailable",error="Give a full folder path, for example C:\\Users\\you\\Videos.")
+            else:
+                chosen=imk_export_folder()
+                if not chosen.get("ok"):
+                    return chosen
+                target_dir=Path(chosen["folder"])
+            target_dir.mkdir(parents=True,exist_ok=True)
+            record=saved_record(); previous=record.get(job["id"])
+            if previous and Path(previous).is_file() and Path(previous).parent==target_dir and Path(previous).stat().st_size==asset["size"]:
+                return dict(ok=True,path=previous,folder=str(target_dir),size=asset["size"],already=True)
+            project=core.get_project(job["project_id"]) or {}
+            sequence=next((q for q in (project.get("video") or {}).get("seqs",[]) if q.get("id")==job["sequence_id"]),{})
+            out=job["request"]["output"]
+            ext={"mov":".mov","mp4":".mp4"}.get(out.get("container"),".webm")
+            base=safe_name(filename) if filename else safe_name(" - ".join(x for x in (project.get("name"),sequence.get("name"),str(min(int(out["width"]),int(out["height"])))+"p") if x))
+            if base.lower().endswith(ext):
+                base=base[:-len(ext)]
+            target=target_dir/(base+ext); n=2
+            while target.exists():
+                target=target_dir/(base+" ("+str(n)+")"+ext); n+=1
+            part=target.with_name(target.name+".part")
+            shutil.copyfile(local,part)
+            if part.stat().st_size!=asset["size"]:
+                part.unlink(missing_ok=True)
+                return dict(ok=False,code="copy_failed",error="The copy came out a different size; try again.")
+            part.replace(target)
+            record[job["id"]]=str(target)
+            if len(record)>200:
+                for key in list(record)[:len(record)-200]:
+                    record.pop(key,None)
+            data.put("export.saved",record)
+            return dict(ok=True,path=str(target),folder=str(target_dir),size=asset["size"],already=False)
+        except OSError:
+            return dict(ok=False,code="copy_failed",error="The export could not be written to that folder. Pick another folder.")
+
+    def imk_export_reveal(path=""):
+        """Open File Explorer at a file this plugin saved (only paths returned by imk_export_save)."""
+        if not path or str(path) not in saved_record().values() or not Path(str(path)).is_file():
+            return dict(ok=False,code="unknown_file",error="Only files saved by an export can be shown.")
+        try:
+            subprocess.Popen(["explorer","/select,",str(Path(str(path)))],creationflags=_NO_WINDOW)
+            return dict(ok=True)
+        except OSError:
+            return dict(ok=False,code="explorer_unavailable",error="File Explorer could not be opened.")
+
+    return {"imk_render_background_start":imk_render_background_start,"imk_export_folder":imk_export_folder,
+            "imk_export_save":imk_export_save,"imk_export_reveal":imk_export_reveal}

@@ -92,7 +92,10 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    returns `readiness.checks` (`length_15_30`, `project_16_9`, `sources_16_9`,
    `no_ga_flagged_moments`, `manual_rules`).
 8. **Export**: `imk_export_sequence(project_id, sequence_id, kind, expected_revision,
-   wait_seconds=240, resolution=1080)` (`resolution` = short side in lines: 480, 720,
+   wait_seconds=240, resolution=1080, save_to="default")` (`save_to`: "default" copies the
+   finished file into the export folder, a full path copies it there, "" keeps it in the cache;
+   `imk_export_folder(folder)` reads or sets the export folder, `imk_export_save(job_id, folder)`
+   copies a finished job, `imk_export_reveal(path)` opens Explorer at it) (`resolution` = short side in lines: 480, 720,
    1080, 1440 or 2160; 0 = the format default, 1080 for mp4/prores, 720 for webm; Epic's
    Discover master is 1920×1080) creates the frozen job, starts the background ffmpeg render on
    the original file and waits at most 240 s per call. While `status` is `running`,
@@ -145,7 +148,7 @@ every mutation with an inverse changeset and emits `imk_project_changed` /
 `imk_job_changed`. `imk_timeline_*` actions also accept `context`
 (`{"tNow","selection","snap","ripple","pps"}`) mirroring panel state.
 
-## Registered actions (121)
+## Registered actions (124)
 
 `imk_action_catalog` is authoritative. Names: imk_action_catalog, imk_artwork_adjust,
 imk_artwork_box, imk_artwork_clear, imk_artwork_complete, imk_artwork_execute,
@@ -154,7 +157,7 @@ imk_artwork_layout, imk_artwork_materialize, imk_artwork_overlay, imk_artwork_ov
 imk_artwork_render, imk_artwork_runtime, imk_artwork_source, imk_artwork_specs,
 imk_artwork_variant, imk_asset_begin, imk_asset_commit, imk_asset_get, imk_asset_list,
 imk_asset_putchunk, imk_asset_remove, imk_asset_undo, imk_edit_presets,
-imk_export_sequence, imk_gateway_capabilities, imk_gateway_generate,
+imk_export_folder, imk_export_reveal, imk_export_save, imk_export_sequence, imk_gateway_capabilities, imk_gateway_generate,
 imk_gateway_operation, imk_golden_get, imk_golden_request, imk_media_get,
 imk_media_demo, imk_media_ingest_get, imk_media_ingest_retry, imk_media_link, imk_media_list,
 imk_media_probe, imk_media_put, imk_media_remove, imk_policy_attest,

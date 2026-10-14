@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -1483,6 +1483,137 @@
           "config_fields": []
         },
         {
+          "id": "island-media-kit.imk_export_folder",
+          "label": "Export folder",
+          "group": "Island Media Kit",
+          "description": "Read or set the folder finished exports are copied to (default: Videos\\Island Media Kit).",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "folder",
+              "label": "Folder",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_export_reveal",
+          "label": "Export reveal",
+          "group": "Island Media Kit",
+          "description": "Open File Explorer at a file this plugin saved (only paths returned by imk_export_save).",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "path",
+              "label": "Path",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_export_save",
+          "label": "Export save",
+          "group": "Island Media Kit",
+          "description": "Copy a finished, verified export into a folder (default: the chosen export folder) and return its path.\nSaving the same job to the same folder again returns the existing copy.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "job_id",
+              "label": "Job id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "folder",
+              "label": "Folder",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "filename",
+              "label": "Filename",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
           "id": "island-media-kit.imk_export_sequence",
           "label": "Export sequence",
           "group": "Island Media Kit",
@@ -1547,6 +1678,13 @@
               "id": "resolution",
               "label": "Resolution",
               "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "save_to",
+              "label": "Save to",
+              "type": "text",
               "required": false,
               "description": "Optional action argument."
             }
@@ -9039,6 +9177,231 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_edit_presets",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_export_folder",
+          "label": "Export folder",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_export_folder parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_export_folder",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_export_reveal",
+          "label": "Export reveal",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_export_reveal parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_export_reveal",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_export_save",
+          "label": "Export save",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_export_save parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_export_save",
                 "x": 480,
                 "y": 0,
                 "config": {}

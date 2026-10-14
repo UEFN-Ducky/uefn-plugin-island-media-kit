@@ -10,7 +10,7 @@ def build(api, core, actions):
 
     def imk_export_sequence(project_id="", sequence_id="", kind="webm",
                             expected_revision=None, render_context=None,
-                            job_id="", wait_seconds=0, resolution=0):
+                            job_id="", wait_seconds=0, resolution=0, save_to=""):
         """Create/start a background export or resume a job; return verified artifact files when complete."""
         if isinstance(wait_seconds, str) and wait_seconds.isascii() and wait_seconds.isdecimal():
             wait_seconds = int(wait_seconds)
@@ -41,6 +41,12 @@ def build(api, core, actions):
         if job["status"] in ("queued", "interrupted"):
             started = lifecycle["imk_render_background_start"](job_id=job_id)
             if started.get("ok") is not True:
+                # A job that can never start must not sit in the queue looking busy.
+                if actions.get("imk_render_cancel"):
+                    try:
+                        actions["imk_render_cancel"](job_id=job_id)
+                    except Exception:
+                        pass
                 return dict(started, job_id=job_id, status_tool="imk_render_get", cancel_tool="imk_render_cancel")
         deadline = time.monotonic() + wait_seconds
         while True:
@@ -75,6 +81,11 @@ def build(api, core, actions):
                 + job_id + " (each call waits at most " + str(MAX_WAIT_SECONDS) + " s).")
         else:
             result["text"] = "Export " + job["status"] + "; " + str(len(result["files"])) + " verified file references."
+        if job["status"] == "succeeded" and save_to and actions.get("imk_export_save"):
+            saved = actions["imk_export_save"](job_id=job_id, folder="" if save_to == "default" else save_to)
+            result["saved"] = saved
+            if saved.get("ok"):
+                result["text"] += " Saved to " + saved["path"] + "."
         return result
 
     return {"imk_export_sequence": imk_export_sequence}

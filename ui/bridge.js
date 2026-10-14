@@ -319,7 +319,9 @@ let renderPoll=null,renderPollBusy=false,restoredRenderKey=null,renderPollFailur
 function stopRenderPoll(){clearTimeout(renderPoll);renderPoll=null;restoredRenderKey=null}
 window.addEventListener('pagehide',stopRenderPoll);
 const RENDER_KINDS=['prores','webm','mp4'];
-function applyRenderJob(c,job){if(app!==c||job?.project_id!==c.state.pid||job.sequence_id!==c.state.seqCur||!RENDER_KINDS.includes(job.kind))return;c.setState({renderJob:job,rendering:backgroundActive(job),rProg:job.progress||0,renderError:job.error?.message||'',renderFailure:job.error||null})}
+const startedHere=new Set();
+function autoSave(c,job){startedHere.delete(job.id);rpc('imk_export_save',{job_id:job.id}).then(r=>{if(app===c){c.setState({savedPath:r.path,savedJob:job.id});c.toast('Saved to '+r.path)}}).catch(e=>{if(app===c){const m=errorSummary(e).message;c.setState({renderError:'Rendered, but not copied to your folder: '+m});c.toast(m)}})}
+function applyRenderJob(c,job){if(app!==c||job?.project_id!==c.state.pid||job.sequence_id!==c.state.seqCur||!RENDER_KINDS.includes(job.kind))return;c.setState({renderJob:job,rendering:backgroundActive(job),rProg:job.progress||0,renderError:job.error?.message||(job.status==='failed'?'The export failed. Check the clips and try again.':''),renderFailure:job.error||null});if(job.status==='succeeded'&&startedHere.has(job.id))autoSave(c,job)}
 async function pollRender(){
 renderPoll=null;if(!app||IMK.hidden)return;
 if(renderPollBusy){renderPoll=setTimeout(pollRender,1000);return}
@@ -367,11 +369,14 @@ const render_context=await IMKRenderContext.capture(frozenSequence);
 if(!current())throw Error('Export project changed before submission.');
 operation='imk_render_create';job=(await rpc(operation,{project_id:pid,sequence_id:sequence,kind,expected_revision:revisions.get(pid),origin_id:origin,render_context,resolution:Number(resolution)||0})).item;clearTimeout(preflight);
 if(current())c.setState({renderJob:job});
-operation='imk_render_background_start';const result=await rpc(operation,{job_id:job.id});
+startedHere.add(job.id);operation='imk_render_background_start';const result=await rpc(operation,{job_id:job.id});
 job=result.item;if(result.background!==true||!job?.id)throw Error('Background export did not return a persisted job.');
 if(current()){applyRenderJob(c,job);restoredRenderKey=pid+':'+sequence;resumeRenderPoll();c.toast(backgroundActive(job)?(kind==='webm'?'WebM':kind==='mp4'?'MP4':'MOV')+' export started in the background.':job.status==='succeeded'?'Export rendered and verified.':'Export '+job.status+'.')}
 return job;
-}catch(e){clearTimeout(preflight);if(!e.operation)e.operation=operation;const failure=errorSummary(e);if(current()){c.setState({rendering:backgroundActive(job),renderError:failure.message,renderFailure:failure,renderJob:job});c.toast(failure.message);resumeRenderPoll()}throw e}
+}catch(e){clearTimeout(preflight);if(!e.operation)e.operation=operation;
+ // A job the renderer refused must not sit in the queue as "Rendering 0%".
+ if(job&&operation==='imk_render_background_start'&&['queued','interrupted'].includes(job.status)){startedHere.delete(job.id);try{job=(await rpc('imk_render_cancel',{job_id:job.id})).item||job}catch(_){}}
+ const failure=errorSummary(e);if(current()){c.setState({rendering:backgroundActive(job),renderError:failure.message,renderFailure:failure,renderJob:job});c.toast(failure.message);resumeRenderPoll()}throw e}
 }
 
 async function record(c){
