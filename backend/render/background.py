@@ -237,11 +237,13 @@ def build(api,core,actions):
             if acquired:
                 _SLOT.release()
             return dict(ok=False,code="background_composition_unsupported",error=str(exc))
-        except Exception:
+        except Exception as exc:
             if acquired:
                 _SLOT.release()
+            reason=re.sub(r"[A-Za-z]:[\\/][^\s]*","[path]",str(exc))[:200]
             return dict(ok=False,code="background_start_failed",
-                error="The original-source background worker could not start.")
+                error="The export could not start"+(": "+reason if isinstance(exc,(ValueError,KeyError,TypeError)) and reason else "."),
+                detail=type(exc).__name__)
 
     def wait_job(job_id):
         try:

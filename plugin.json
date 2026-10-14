@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -6929,6 +6929,20 @@
               "type": "text",
               "required": false,
               "description": "Optional action argument."
+            },
+            {
+              "id": "new_sequence",
+              "label": "New sequence",
+              "type": "boolean",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
             }
           ],
           "outputs": [
@@ -7215,6 +7229,158 @@
               "type": "text",
               "required": false,
               "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_voiceover_generate",
+          "label": "Voiceover generate",
+          "group": "Island Media Kit",
+          "description": "Speak a voice-over script with a Ducky voice and add it to the project as an audio clip\n(returns the media row; place it with imk_timeline_place_media or use it in imk_trailer_plan's brief.voice_media_id).",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "text",
+              "label": "Text",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "voice",
+              "label": "Voice",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_voiceover_save",
+          "label": "Voiceover save",
+          "group": "Island Media Kit",
+          "description": "Store a recorded voice-over take (base64 audio) in the project as an audio clip.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "b64",
+              "label": "B64",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "mime",
+              "label": "Mime",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_voices",
+          "label": "Voices",
+          "group": "Island Media Kit",
+          "description": "Voices that can speak a voice-over: the Windows voices on this PC and every plugin voice\nDucky's AI can speak with (for example an ElevenLabs account). Pass an id to imk_voiceover_generate.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
             }
           ],
           "outputs": [
@@ -16573,6 +16739,231 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_variant_switch",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_voiceover_generate",
+          "label": "Voiceover generate",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_voiceover_generate parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_voiceover_generate",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_voiceover_save",
+          "label": "Voiceover save",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_voiceover_save parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_voiceover_save",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_voices",
+          "label": "Voices",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_voices parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{\"__invoke__\": false}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_voices",
                 "x": 480,
                 "y": 0,
                 "config": {}

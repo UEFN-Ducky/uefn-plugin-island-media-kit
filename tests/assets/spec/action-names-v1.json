@@ -125,6 +125,9 @@
     "imk_trailer_plan",
     "imk_variant_get",
     "imk_variant_remove_b",
-    "imk_variant_switch"
+    "imk_variant_switch",
+    "imk_voiceover_generate",
+    "imk_voiceover_save",
+    "imk_voices"
   ]
 }

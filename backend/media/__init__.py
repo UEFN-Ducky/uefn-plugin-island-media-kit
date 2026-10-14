@@ -46,6 +46,28 @@ def read_chunk_bytes(data, row):
         return None
 
 
+def same_file_identity(row_stat, asset_stat):
+    """True when a media row names the asset's file: exactly, or through a copy whose large integers
+    were rounded to binary64 by an older browser save (each field equal as a double, size exact)."""
+    try:
+        exact = lossless_source_stat(asset_stat)
+    except ValueError:
+        return False
+    try:
+        if lossless_source_stat(row_stat) == exact:
+            return True
+    except ValueError:
+        pass
+    if not isinstance(row_stat, dict) or set(row_stat) != set(exact):
+        return False
+    try:
+        if str(int(row_stat["size"])) != exact["size"]:
+            return False
+        return all(float(int(row_stat[k])) == float(int(exact[k])) for k in ("mtime_ns", "device", "inode"))
+    except (TypeError, ValueError):
+        return False
+
+
 def build(api, core):
     """Return callables for root registration; all actions use the current scope."""
     data = api.data
@@ -431,9 +453,12 @@ def build(api, core):
             doc = project(pid)
             previous = next((m for m in doc.get("video", {}).get("media", [])
                 if m.get("id") == mid and m.get("asset_ref") == aid), None)
-            if not previous or previous.get("linked_source_id") != source.get("linked_source_id") or lossless_source_stat(previous.get("source_stat")) != lossless_source_stat(source.get("source_stat")):
+            if not previous or previous.get("linked_source_id") != source.get("linked_source_id") or not same_file_identity(previous.get("source_stat"), source.get("source_stat")):
                 raise ValueError("Linked media identity is unavailable.")
             row = copy.deepcopy(previous)
+            # A row copied through an older panel can carry the identity rounded to binary64
+            # (device 9256038997414537000 for ...536686): the asset record is authoritative.
+            row["source_stat"] = lossless_source_stat(source.get("source_stat"))
             row["name"] = text(fields.get("name", previous.get("name", source["name"])), "media name")
             row["hue"] = integer(fields.get("hue", previous.get("hue", HUES[0])), "Media hue", 0, 359)
             duration = previous.get("duration")
@@ -484,7 +509,9 @@ def build(api, core):
             rows = video.get("media", [])
             previous = next((m for m in rows if m.get("id") == mid), None)
             if previous and previous.get("asset_ref") == row.get("asset_ref"):
-                linked_keys = ("source_kind", "linked_source_id", "source_stat", "ingest_job_id", "ingest_status", "proxy_asset_ref")
+                # source_stat is not carried over: metadata_checked set it from the asset record
+                # (repairing rows whose identity was rounded by an older browser save).
+                linked_keys = ("source_kind", "linked_source_id", "ingest_job_id", "ingest_status", "proxy_asset_ref")
                 row.update({k: previous[k] for k in linked_keys if k in previous})
             if previous and previous.get("asset_ref") == row.get("asset_ref") and previous.get("metadata_verified") is True and previous.get("metadata_sha256") == row.get("sha256"):
                 native_keys = ("metadata_verified", "metadata_origin", "decode_verified", "metadata_sha256",
@@ -672,6 +699,8 @@ def build(api, core):
         imk_media_get, imk_media_list, imk_media_remove, imk_media_probe)}
     from .linked import build as build_linked
     actions.update(build_linked(api, core))
+    from .voiceover import build as build_voiceover
+    actions.update(build_voiceover(api, core, actions))
     from .shots import build as build_shots
     actions.update(build_shots(api, core))
     return actions

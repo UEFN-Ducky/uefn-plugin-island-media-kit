@@ -71,7 +71,17 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    expected_revision)` (the row keeps its asset). Only rows with a `flag` block a
    ProRes master. Continuous gameplay with no hard cuts yields one scene per clip;
    the Auto Trailer planner slices long scenes into 3 s moments by itself.
-6b. **Auto Trailer** (the walkthrough's engine; one call to plan, one to build):
+6a. **Voice-over**: `imk_voices()` lists the voices Ducky's AI speaks with (Windows voices on
+   this PC and plugin voices such as ElevenLabs; ids like `windows:Microsoft David` or
+   `plugin:<plugin>:<voice>`). `imk_voiceover_generate(project_id, text, voice)` speaks the script
+   and adds it as an audio media row (`item.id`); pass it as `brief.voice_media_id` and the
+   trailer plays it on its own lane with the music ducked under it.
+6b. **Generate video** (the wizard's engine; one call to plan, one to build). For a Discover
+   gameplay video set `brief.video_type="gameplay_video"` (and optionally `gameplay_media_id`,
+   `gameplay_start`): the plan is one unedited take from the lobby, no text or added sound.
+   `imk_trailer_build(..., new_sequence=true, name=...)` creates the trailer or gameplay video
+   first and builds into it, so nothing is created before the plan is accepted.
+   Trailer details:
    `imk_trailer_plan(project_id, sequence_id, brief, target=24, seed=1, media_ids=[...])`
    with `brief={"title":..,"idea":..,"island_code":"1234-5678-9012","style":{"type":
    "gameplay|cinematic|short","mood":"hype|chill|epic|funny","look":"vibrant|cinema|
@@ -148,7 +158,7 @@ every mutation with an inverse changeset and emits `imk_project_changed` /
 `imk_job_changed`. `imk_timeline_*` actions also accept `context`
 (`{"tNow","selection","snap","ripple","pps"}`) mirroring panel state.
 
-## Registered actions (124)
+## Registered actions (128)
 
 `imk_action_catalog` is authoritative. Names: imk_action_catalog, imk_artwork_adjust,
 imk_artwork_box, imk_artwork_clear, imk_artwork_complete, imk_artwork_execute,

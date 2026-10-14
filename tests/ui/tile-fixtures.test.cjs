@@ -5,7 +5,7 @@ const bridge=fs.readFileSync(root+'/ui/bridge.js','utf8'),logic=fs.readFileSync(
 const timers=[],c={state:{pid:'p',media:[proof.initial]},setState(f){Object.assign(this.state,typeof f==='function'?f(this.state):f)},toast(){}};
 let response={item:{status:'queued',stage:'queued',progress:0}};
 const ctx={app:c,scopeGeneration:0,IMK:{hidden:false},chain:Promise.resolve(),revisions:new Map(),pickedPreviews:new Map(),setTimeout:f=>(timers.push(f),timers.length),clearTimeout(){},errorSummary:e=>({message:e.message}),download:async id=>proof.frames[id],blobData:async x=>x,imageData:async id=>proof.frames[id],rpc:async n=>n==='imk_media_ingest_get'?response:proof.ready};
-vm.runInNewContext(bridge.slice(bridge.indexOf('const linkedWatches='),bridge.indexOf('async function pickMedia(c)'))+bridge.slice(bridge.indexOf('async function hydrate('),bridge.indexOf('async function get(pid)'))+';globalThis.hydrateMedia=hydrate;',ctx);
+vm.runInNewContext(bridge.slice(bridge.indexOf('const linkedWatches='),bridge.indexOf('async function pickMedia(c'))+bridge.slice(bridge.indexOf('async function hydrate('),bridge.indexOf('async function get(pid)'))+';globalThis.hydrateMedia=hydrate;',ctx);
 const tileCode=logic.slice(logic.indexOf('const mdTiles=media.map('),logic.indexOf("const lt=s.lTab"));
 function tile(row){const t={media:[row],TI:x=>x,BAD:'var(--red)',IMK:{hue:()=>''},clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),fmtS:n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0')};vm.runInNewContext(tileCode+';globalThis.result=mdTiles[0];',t);return t.result;}
 (async()=>{

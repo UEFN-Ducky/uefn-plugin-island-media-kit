@@ -25,6 +25,19 @@ def build(api, core, actions):
             # Require a saved revision; never export an implicit mutable current target.
             if expected_revision is None:
                 return dict(ok=False, code="missing_arguments", error="Supply the saved project, sequence and revision.")
+            # Clips whose audio details were never verified (uploaded music, voice-overs) are probed
+            # first, as the panel's Export button does; the revision moves with each probe.
+            probe = actions.get("imk_media_probe")
+            project = core.get_project(project_id) if probe else None
+            if project and project.get("revision") == expected_revision:
+                video = project.get("video") or {}
+                seq = next((q for q in video.get("seqs", []) if q.get("id") == sequence_id), None) or {}
+                used = {c.get("mediaId") for c in (seq.get("clips") if seq.get("id") != video.get("seqCur") else video.get("clips")) or [] if c.get("mediaId")}
+                for m in video.get("media", []):
+                    if m.get("id") in used and m.get("kind") in ("video", "audio") and not isinstance(m.get("has_audio"), bool):
+                        probed = probe(project_id=project_id, media_id=m["id"], expected_revision=expected_revision)
+                        if probed.get("ok") and probed.get("revision") is not None:
+                            expected_revision = probed["revision"]
             created = lifecycle["imk_render_create"](project_id=project_id, sequence_id=sequence_id,
                 kind=kind, expected_revision=expected_revision, render_context=render_context, resolution=resolution)
             if created.get("ok") is not True:

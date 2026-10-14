@@ -309,7 +309,7 @@ def build(api, core):
         except (ValueError,KeyError,TypeError,PermissionError,ZeroDivisionError) as exc:
             return failure(exc)
 
-    def imk_trailer_build(project_id='', sequence_id='', plan=None, expected_revision=0, origin_id=''):
+    def imk_trailer_build(project_id='', sequence_id='', plan=None, expected_revision=0, origin_id='', new_sequence=False, name=''):
         """Lay an Auto Trailer plan on a sequence: shots on the main track with the look, effects and
         transitions, section text on an overlay lane, the end card (title, island code, logo) and the
         music bed. Replaces the sequence's clips in one undoable step. ``plan`` defaults to the stored plan.
@@ -322,7 +322,21 @@ def build(api, core):
                 key=scope_key(project_id,origin_id)
                 capture={}
                 def mutate(doc):
-                    v,active=select_video(doc,sequence_id)
+                    if new_sequence:
+                        # The video is created only now, when the person presses Create: never earlier.
+                        mode='gameplay' if ((plan or {}).get('kind')=='gameplay_video' or ((plan or {}).get('brief') or {}).get('video_type')=='gameplay_video') else 'trailer'
+                        base=deepcopy(doc.get('video') or {})
+                        if not base.get('seqs'):
+                            base=tl.normalize_video(base)
+                        created=tl.sequence_action(base,'new',dict(mode=mode))['state']
+                        if name:
+                            for q in created.get('seqs',[]):
+                                if q.get('id')==created.get('seqCur'):
+                                    q['name']=str(name)[:60]
+                        doc['video']=created
+                        v,active=select_video(doc,created.get('seqCur'))
+                    else:
+                        v,active=select_video(doc,sequence_id)
                     stored=plan if isinstance(plan,dict) else api.data.get(trailer_key(project_id,v.get('seqCur')))
                     if not isinstance(stored,dict) or not stored.get('sections'):
                         raise ValueError('No trailer plan for this sequence: call imk_trailer_plan first')
@@ -340,13 +354,13 @@ def build(api, core):
                         proposed['hist'].pop(0)
                     proposed['fut']=[]
                     proposed['burst_until']=0
-                    capture.update(history=proposed,plan=checked,clips=len(new['clips']),duration=tl.duration(new))
+                    capture.update(history=proposed,plan=checked,clips=len(new['clips']),duration=tl.duration(new),sequence_id=v.get('seqCur'))
                     api.data.put(trailer_key(project_id,v.get('seqCur')),checked)
                     return merge_video(doc,new,active)
                 response=core.mutate(project_id,expected_revision,'imk_trailer_build',mutate,origin_id=origin_id)
                 if response.get('ok') and capture:
                     histories[key]=capture['history']
-                    response.update(plan=capture['plan'],clips=capture['clips'],duration=capture['duration'],
+                    response.update(plan=capture['plan'],clips=capture['clips'],duration=capture['duration'],sequence_id=capture['sequence_id'],
                                     undo_count=len(capture['history']['hist']),redo_count=len(capture['history']['fut']))
                 return response
         except (ValueError,KeyError,TypeError,PermissionError,ZeroDivisionError) as exc:

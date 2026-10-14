@@ -113,12 +113,12 @@ async function trailerPlan(c,brief,target,seed,media_ids,draft){
  if(r.revision!=null)revisions.set(pid,r.revision);
  return r.item;
 }
-async function trailerBuild(c,plan){
+async function trailerBuild(c,plan,opts={}){
  const pid=c.state.pid,generation=scopeGeneration;
  if(!pid)throw Error('Open a project before building a trailer.');
  if(await c.save()!==true)throw Error('Project save failed. Retry save before building.');
  if(c!==app||c.state.pid!==pid||generation!==scopeGeneration)throw Error('Project changed while building.');
- const r=await rpc('imk_trailer_build',{project_id:pid,sequence_id:c.state.seqCur,plan,expected_revision:revisions.get(pid),origin_id:origin});
+ const r=await rpc('imk_trailer_build',{project_id:pid,sequence_id:c.state.seqCur,plan,expected_revision:revisions.get(pid),origin_id:origin,new_sequence:!!opts.newSequence,name:opts.name||''});
  if(r.revision!=null)revisions.set(pid,r.revision);
  // The timeline now lives on the server: reopen it so the panel shows the built cut.
  const rows=await all();const p=rows.find(x=>x.id===pid);
@@ -126,6 +126,13 @@ async function trailerBuild(c,plan){
  return r;
 }
 async function trailerDraft(c,brief,target,media_ids,model){
+ if(brief.video_type==='gameplay_video'){
+  const media=c.state.media.filter(m=>media_ids.includes(m.id)).map(m=>({id:m.id,name:m.name,duration:+(m.duration||0).toFixed(1)}));
+  const system='You choose the take for a Fortnite Discover gameplay video: one unedited take of real gameplay with in-game UI, opening at the start of the capture (the lobby) unless the brief says otherwise. Reply with JSON only: {"take":{"media_id":string,"in":seconds}}. The take lasts the target length from "in".';
+  const r=await host('llm.complete',{system,user:JSON.stringify({brief,target,media}),model:model||''});
+  if(!r?.ok||!r.text)throw Error(r?.error||'The model returned nothing.');
+  const text=String(r.text),start=text.indexOf('{'),end=text.lastIndexOf('}');if(start<0||end<=start)throw Error('The model did not return a JSON plan.');
+  const draft=JSON.parse(text.slice(start,end+1));draft.planner='ai:'+(r.model||model||'default');return draft}
  const media=c.state.media.filter(m=>media_ids.includes(m.id)).map(m=>({id:m.id,name:m.name,duration:+(m.duration||0).toFixed(1),
   scenes:(m.scenes||[]).filter(sc=>!sc.flag).slice(0,400).map(sc=>({start:+(+sc.start).toFixed(1),end:+(+sc.end).toFixed(1),energy:+((sc.score>1?sc.score/100:sc.score)||0).toFixed(2),tag:sc.tag||'Scene'}))}));
  const system='You plan short Fortnite island trailers for UEFN creators. Reply with JSON only, no prose: {"sections":[{"id":"hook|f1|f2|f3|montage|end","name":string,"length":seconds,"cut_every":seconds,"energy":0..1,"transition":"none|cross|dipBlack|dipWhite|wipe|wipeDown|iris|slide|push|zoom","text":string,"shots":[{"media_id":string,"in":seconds,"out":seconds}]}]}. Every shot must lie inside one of the given scenes of that media; never reuse a scene; the end card has no shots; section lengths must sum to the target. energy is how intense the shot should feel (scene energy values are given). Text lines are punchy: hook = the island title, features = two to four word benefits, montage = empty, end = the island code.';
@@ -148,13 +155,13 @@ async function demoMedia(c){
  if(result.revision!=null)revisions.set(pid,result.revision);
  return hydrate(result.items||[],pid);
 }
-async function pickMedia(c){
-const pid=c.state.pid,generation=scopeGeneration;
-const picked=await host('files.pick',{accept:'video',multiple:false});
+async function pickMedia(c,accept='video'){
+const pid=c.state.pid,generation=scopeGeneration;accept=accept==='audio'?'audio':'video';
+const picked=await host('files.pick',{accept,multiple:false});
 if(!Array.isArray(picked?.files))throw Error('File picker returned an invalid response.');
 if(!picked.files.length)return null;
 const file=picked.files[0];
-if(file.kind!=='video'||typeof file.path!=='string'||!file.path)throw Error('File picker did not return a video path.');
+if(file.kind!==accept||typeof file.path!=='string'||!file.path)throw Error('File picker did not return '+(accept==='audio'?'an audio':'a video')+' file.');
 if(c!==app||c.state.pid!==pid||generation!==scopeGeneration)throw Error('Media scope changed while the picker was open.');
 if(!pid)throw Error('Open a project before importing media.');
 if(await c.save()!==true)throw Error('Save the project before importing media.');

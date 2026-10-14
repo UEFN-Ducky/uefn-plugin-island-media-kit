@@ -6,7 +6,7 @@ assert(template.IMK_TEMPLATE.includes('it.hasStatus'));assert(template.IMK_TEMPL
 function tile(row){const c={media:[row],s:{},tc:t=>String(t),RING:'',TI:x=>x,BAD:'var(--red)',IMK:{hue:()=>''},clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),fmtS:t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')};vm.runInNewContext(tiles+';globalThis.result=mdTiles[0];',c);return c.result;}
 function harness(row){const timers=[],c={state:{pid:'p',media:[row]},setState(fn){Object.assign(this.state,typeof fn==='function'?fn(this.state):fn)},toast(){}};
 const ctx={app:c,scopeGeneration:0,IMK:{hidden:false},chain:Promise.resolve(),revisions:new Map(),pickedPreviews:new Map(),setTimeout:fn=>(timers.push(fn),timers.length),clearTimeout(){},errorSummary:e=>({message:e.message}),download:async id=>id,blobData:async b=>'data:image/png;base64,'+b,imageData:async id=>id};
-vm.runInNewContext(bridge.slice(bridge.indexOf('const linkedWatches='),bridge.indexOf('async function pickMedia(c)'))+bridge.slice(bridge.indexOf('async function hydrate('),bridge.indexOf('async function get(pid'))+';globalThis.hydrateMedia=hydrate;globalThis.watchMedia=watchLinked;',ctx);
+vm.runInNewContext(bridge.slice(bridge.indexOf('const linkedWatches='),bridge.indexOf('async function pickMedia(c'))+bridge.slice(bridge.indexOf('async function hydrate('),bridge.indexOf('async function get(pid'))+';globalThis.hydrateMedia=hydrate;globalThis.watchMedia=watchLinked;',ctx);
 return {ctx,c,tick:async()=>{const fn=timers.shift();assert(fn,'poll scheduled');await fn();}};}
 (async()=>{
 const row={id:'m',asset_ref:'original',kind:'video',name:'clip',source_kind:'linked',ingest_job_id:'j',ingest_status:'pending',duration:0};

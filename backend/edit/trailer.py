@@ -173,6 +173,10 @@ def normalize_brief(brief):
     brief = dict(brief or {})
     style = dict(brief.get("style") or {})
     out = dict(
+        video_type="gameplay_video" if brief.get("video_type") == "gameplay_video" else "trailer",
+        voice_media_id=brief.get("voice_media_id") or None,
+        gameplay_media_id=brief.get("gameplay_media_id") or None,
+        gameplay_start=brief.get("gameplay_start"),
         title=str(brief.get("title") or "")[:80],
         idea=str(brief.get("idea") or "")[:600],
         island_code=str(brief.get("island_code") or "")[:20],
@@ -185,9 +189,36 @@ def normalize_brief(brief):
     return out
 
 
+def gameplay_plan(state, brief, target, media_ids, draft):
+    """A Discover gameplay video: one unedited take of real gameplay, opening at the start of the
+    capture (the lobby) unless a start is chosen. No cuts, text, music or transitions."""
+    media = [m for m in state.get("media", []) if m.get("kind") == "video" and (not media_ids or m["id"] in media_ids)]
+    by_id = {m["id"]: m for m in media}
+    d = (draft or {}).get("take") if isinstance(draft, dict) else None
+    d = d if isinstance(d, dict) else {}
+    chosen = by_id.get(d.get("media_id")) or by_id.get(brief.get("gameplay_media_id"))
+    if chosen is None and media:
+        chosen = max(media, key=lambda m: float(m.get("duration") or 0))
+    take = None
+    if chosen is not None:
+        duration = float(chosen.get("duration") or 0)
+        start = number(d.get("in", brief.get("gameplay_start")), 0., 0., max(0., duration - 1)) if duration else 0.
+        length = number(target, 30., 5., 600.)
+        take = dict(media_id=chosen["id"], **{"in": round(start, 3), "out": round(min(duration, start + length), 3) if duration else round(start + length, 3)},
+                    use=True, tag="Gameplay take")
+    shots = [take] if take else []
+    section = dict(id="take", name="Gameplay take", role="take", length=round((take["out"] - take["in"]) if take else 0, 1),
+                   cut_every=0., energy=0., transition="none", text="", shots=shots)
+    return dict(version=1, brief=brief, target=section["length"], seed=0, kind="gameplay_video",
+                planner=str((draft or {}).get("planner") or "built-in")[:60] if isinstance(draft, dict) else "built-in",
+                sections=[section], skipped=dict(flagged=0, idle=0), unanalysed=[], candidates=len(media))
+
+
 def plan(state, brief=None, target=24., seed=0, media_ids=None, draft=None):
     """Make a plan (or repair ``draft``) for the sequence state. Never raises on bad draft data."""
     brief = normalize_brief(brief)
+    if brief["video_type"] == "gameplay_video":
+        return gameplay_plan(state, brief, target, media_ids, draft)
     target = number(target, 24., 5., 90.)
     rng = random.Random(int(seed or 0))
     rows, skipped = candidates(state, media_ids)
@@ -265,6 +296,29 @@ def apply(state, plan_doc, make_id=uid):
     music on a bottom lane, end card last. Replaces the sequence's clips."""
     state = deepcopy(state)
     brief = normalize_brief(plan_doc.get("brief"))
+    if plan_doc.get("kind") == "gameplay_video" or brief["video_type"] == "gameplay_video":
+        lanes = [l for l in state.get("lanes", []) if l.get("main")] or [dict(id="V1", main=True, hide=False, mute=False, lock=False)]
+        main = main_id(dict(lanes=lanes))
+        media_by_id = {m["id"]: m for m in state.get("media", [])}
+        clips = []
+        for section in plan_doc.get("sections") or []:
+            for s in section.get("shots") or []:
+                m = media_by_id.get(s.get("media_id"))
+                if not m or not s.get("use", True):
+                    continue
+                duration = float(m.get("duration") or 0)
+                a = number(s.get("in"), 0., 0., duration or 1e9); b = number(s.get("out"), a + 30, 0., duration or 1e9)
+                if b - a < MIN_SHOT:
+                    continue
+                c = deepcopy(CLIP0)
+                c.update({"id": make_id(), "mediaId": m["id"], "track": main, "start": 0, "in": round(a, 3), "out": round(b, 3)})
+                clips.append(c)
+                break
+            if clips:
+                break
+        state.update(lanes=lanes, clips=clips, inPt=None, outPt=None, vMode="gameplay",
+                     target=round(sum((c["out"] - c["in"]) for c in clips), 1) or state.get("target", 30))
+        return state
     look = FILTER_BY_ID.get(LOOK_FILTERS.get(brief["style"]["look"], "orig"), FILTER_BY_ID["orig"])
     media_by_id = {m["id"]: m for m in state.get("media", [])}
     lanes = [l for l in state.get("lanes", []) if l.get("main")] or [dict(id="V1", main=True, hide=False, mute=False, lock=False)]
@@ -333,18 +387,33 @@ def apply(state, plan_doc, make_id=uid):
             tc["track"] = overlay["id"]
             clips.append(tc)
     total = t
+    voice = media_by_id.get(brief.get("voice_media_id"))
+    voice_on = bool(voice and voice.get("kind") == "audio" and total > 0)
+    if voice_on:
+        vlane = new_lane(make_id)
+        vduration = float(voice.get("duration") or total)
+        c = deepcopy(CLIP0)
+        c.update({"id": make_id(), "mediaId": voice["id"], "track": vlane["id"], "start": .3, "in": 0,
+                  "out": round(max(.5, min(vduration, total - .3)), 3), "volume": 1, "fadeOut": .2})
+        clips.append(c)
+        lanes = lanes + [vlane]
     music = media_by_id.get(brief.get("music_media_id"))
     if music and music.get("kind") == "audio" and total > 0:
         lane = new_lane(make_id)
         duration = float(music.get("duration") or total)
         c = deepcopy(CLIP0)
         c.update({"id": make_id(), "mediaId": music["id"], "track": lane["id"], "start": 0, "in": 0, "out": round(min(duration, total), 3),
-                  "volume": .9, "fadeIn": .4, "fadeOut": min(1.5, total / 4)})
+                  "volume": .35 if voice_on else .9, "fadeIn": .4, "fadeOut": min(1.5, total / 4)})
         clips.append(c)
         lanes = lanes + [lane]
     for c in clips:
         if c.get("kind") == "text" and not c.get("track"):
             c["track"] = overlay["id"]
+        m = media_by_id.get(c.get("mediaId"))
+        if m and m.get("kind") in ("video", "audio") and m.get("duration"):
+            # Rounding a window to milliseconds must never end past the file (5.7829 s -> 5.783).
+            c["out"] = min(float(c["out"]), float(m["duration"]))
+            c["in"] = min(float(c["in"]), max(0., c["out"] - .001))
     if any(c["track"] == overlay["id"] for c in clips):
         lanes = [overlay] + lanes
     state["lanes"] = lanes

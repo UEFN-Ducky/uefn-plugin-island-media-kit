@@ -143,5 +143,49 @@ class ApplyTests(unittest.TestCase):
         self.assertTrue(any(c.get("kind") == "text" and c["text"] == "Killer Clown" and c["start"] > 15 for c in out["clips"]))
 
 
+class GameplayAndVoiceTests(unittest.TestCase):
+    def test_gameplay_plan_is_one_take_from_the_lobby(self):
+        s = state()
+        doc = trailer.plan(s, dict(BRIEF, video_type="gameplay_video"), 30)
+        self.assertEqual(doc["kind"], "gameplay_video")
+        self.assertEqual(len(doc["sections"]), 1)
+        take = doc["sections"][0]["shots"][0]
+        self.assertEqual(take["media_id"], "a")      # the longest recording
+        self.assertEqual(take["in"], 0)              # opens at the start of capture
+        self.assertEqual(take["out"], 30)
+        out = trailer.apply(s, doc)
+        tl.validate(out)
+        self.assertEqual(len(out["clips"]), 1)
+        self.assertEqual(out["vMode"], "gameplay")
+        self.assertFalse([c for c in out["clips"] if c.get("kind") == "text"])
+
+    def test_gameplay_draft_can_choose_recording_and_start(self):
+        s = state()
+        doc = trailer.plan(s, dict(BRIEF, video_type="gameplay_video"), 20, draft=dict(take={"media_id": "b", "in": 12}))
+        take = doc["sections"][0]["shots"][0]
+        self.assertEqual((take["media_id"], take["in"], take["out"]), ("b", 12, 32))
+
+    def test_voice_over_plays_on_its_own_lane_and_music_ducks(self):
+        s = state()
+        s["media"].append(dict(id="vo", name="vo.wav", kind="audio", duration=9., asset_ref="rv"))
+        doc = trailer.plan(s, dict(BRIEF, voice_media_id="vo"), 24, seed=1)
+        out = trailer.apply(s, doc)
+        tl.validate(out)
+        vo = [c for c in out["clips"] if c.get("mediaId") == "vo"]
+        music = [c for c in out["clips"] if c.get("mediaId") == "music"]
+        self.assertEqual(len(vo), 1)
+        self.assertNotEqual(vo[0]["track"], music[0]["track"])
+        self.assertLess(music[0]["volume"], .5)
+
+    def test_clip_ends_never_pass_the_file(self):
+        s = state()
+        s["media"].append(dict(id="vo", name="vo.wav", kind="audio", duration=5.7829, asset_ref="rv"))
+        doc = trailer.plan(s, dict(BRIEF, voice_media_id="vo"), 24, seed=1)
+        out = trailer.apply(s, doc)
+        tl.validate(out)
+        vo = [c for c in out["clips"] if c.get("mediaId") == "vo"][0]
+        self.assertLessEqual(vo["out"], 5.7829)
+
+
 if __name__ == "__main__":
     unittest.main()
