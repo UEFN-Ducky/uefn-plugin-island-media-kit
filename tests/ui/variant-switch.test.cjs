@@ -17,7 +17,8 @@ c.save=async()=>{throw Error('must not save when nothing changed')};
   assert.equal(c.state.vCur,'B');assert.equal(c.state.src,'data:B');assert.equal(c.state.out.logo,'data:logoB');assert.equal(c.state.logoPos,'top');
   assert.deepEqual(calls[0],['B',false,true]);
   assert.equal(c.state.variants.A.src,'data:A');assert.equal(c.state.variants.B,undefined);
-  c.variantBusy=false;await c.switchVariant('A');
+  await c.switchVariant('A');  // a second click right away is not dropped
   assert.equal(c.state.vCur,'A');assert.equal(c.state.src,'data:A');assert.deepEqual(calls[1],['A',false,true]);
+  await c.switchVariant('B');await c.switchVariant('A');await c.switchVariant('B');assert.equal(c.state.vCur,'B');assert.equal(calls.length,5);
   console.log('PASS variant A/B switch is instant from memory; the server switch is quiet');
 })().catch(e=>{console.error('FAIL',e.message);process.exitCode=1});

@@ -100,7 +100,7 @@ def build(api, core):
             try:
                 with lock:
                     token = scope_token()
-                    if fn.__name__ not in ("imk_asset_get", "imk_asset_list", "imk_media_get", "imk_media_list") and data.scope().get("readOnly"):
+                    if fn.__name__ not in ("imk_asset_get", "imk_asset_bundle", "imk_asset_list", "imk_media_get", "imk_media_list") and data.scope().get("readOnly"):
                         raise PermissionError("The selected data scope is read-only.")
                     result = fn(*args, **kwargs)
                     if scope_token() != token:
@@ -296,6 +296,38 @@ def build(api, core):
                 "decode_verified": False}
         persist("imk_asset_commit", item["id"], before, item)
         return {"ok": True, "item": item}
+
+    @guard
+    def imk_asset_bundle(asset_ids=None, max_bytes=0):
+        """Several stored assets (artwork, logos, frame samples, waveforms) in one call, base64 and
+        hash-checked, so a panel opens a project in a few calls instead of two per image. Linked
+        originals and assets over 12 MiB are skipped; whatever exceeds max_bytes comes back in
+        ``remaining`` for the next call."""
+        if not isinstance(asset_ids, list) or len(asset_ids) > 500:
+            raise ValueError("Give a list of up to 500 asset ids.")
+        budget = min(int(max_bytes or 8 * 1048576), 24 * 1048576)
+        items, skipped, remaining, used = [], [], [], 0
+        for raw in asset_ids:
+            aid = str(raw)
+            try:
+                item = asset(aid)
+            except ValueError:
+                skipped.append(aid)
+                continue
+            size = int(item.get("size") or 0)
+            if item.get("storage") == "linked" or size > 12 * 1048576 or not item.get("chunks"):
+                skipped.append(aid)
+                continue
+            if used and used + size > budget:
+                remaining.append(aid)
+                continue
+            blob = b"".join(chunk_read(row) for row in item["chunks"])
+            if len(blob) != size or hashlib.sha256(blob).hexdigest() != item.get("sha256"):
+                raise ValueError("Stored media integrity check failed.")
+            items.append({"id": aid, "mime": item.get("mime"), "size": size, "sha256": item["sha256"],
+                          "b64": base64.b64encode(blob).decode("ascii")})
+            used += size
+        return {"ok": True, "items": items, "skipped": skipped, "remaining": remaining}
 
     @guard
     def imk_asset_get(asset_id="", index=None):
@@ -635,7 +667,7 @@ def build(api, core):
                 "bytes_retained_for_undo": True}
 
     actions = {fn.__name__: fn for fn in (
-        imk_asset_begin, imk_asset_putchunk, imk_asset_commit, imk_asset_get,
+        imk_asset_begin, imk_asset_putchunk, imk_asset_commit, imk_asset_get, imk_asset_bundle,
         imk_asset_list, imk_asset_remove, imk_asset_undo, imk_media_put,
         imk_media_get, imk_media_list, imk_media_remove, imk_media_probe)}
     from .linked import build as build_linked

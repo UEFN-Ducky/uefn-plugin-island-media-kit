@@ -12,6 +12,7 @@ BASE_DOMAIN_ACTIONS = frozenset((
     "imk_asset_begin",
     "imk_asset_commit",
     "imk_asset_get",
+    "imk_asset_bundle",
     "imk_asset_list",
     "imk_asset_putchunk",
     "imk_asset_remove",

@@ -64,13 +64,17 @@ class Component extends React.Component {
     catch(e){if(!/unknown method/i.test(String(e?.message||'')))return false}
     this.answerConfirmation(false);return new Promise(resolve=>{this.confirmResolver=accepted=>resolve(accepted&&this.state.pid===pid);this.setState({confirmation:message})})}
   answerConfirmation=(accepted)=>{const resolve=this.confirmResolver;this.confirmResolver=null;if(this.state.confirmation)this.setState({confirmation:null});resolve?.(accepted===true)};
-  async openProject(p){const request=this.projectRequest=(this.projectRequest||0)+1;this.loading=true;clearTimeout(this.st);this.setState({menuOpen:false,playing:false,projectLoading:p.id});Object.values(this.pool).forEach(e=>e.pause());try{if(this.state.saveState==='Unsaved'&&!await this.save())throw Error('Save failed; project switch stopped.');await IMK.projects.idle();if(p._summary)p=await IMK.projects.get(p.id)}catch(e){if(request===this.projectRequest){this.loading=false;this.setState({projectLoading:null});this.toast(e.message)}return false}if(request!==this.projectRequest)return false;Object.values(this.pool).forEach(e=>e.pause());this.pool={};this.imgs={};this.hist=[];this.fut=[];this.tNow=0;
+  async openProject(p){const request=this.projectRequest=(this.projectRequest||0)+1;this.loading=true;clearTimeout(this.st);this.setState({menuOpen:false,playing:false,projectLoading:p.id});Object.values(this.pool).forEach(e=>e.pause());try{if(this.state.saveState==='Unsaved'&&!await this.save())throw Error('Save failed; project switch stopped.');await IMK.projects.idle();if(p._summary)p=await IMK.projects.get(p.id,true)}catch(e){if(request===this.projectRequest){this.loading=false;this.setState({projectLoading:null});this.toast(e.message)}return false}if(request!==this.projectRequest)return false;Object.values(this.pool).forEach(e=>e.pause());this.pool={};this.imgs={};this.hist=[];this.fut=[];this.tNow=0;
     const t=p.thumbs||{},v=p.video||{};const T={out:t.out||{},crops:t.crops||{},contrast:t.contrast||{}};TK.forEach(k=>{if(t[k]!==undefined)T[k]=t[k]});const V={};VK.forEach(k=>{if(v[k]!==undefined)V[k]=v[k]});
     if(!Array.isArray(V.media))V.media=[];if(!Array.isArray(V.clips))V.clips=[];V.media=V.media.map(m=>({...m,url:m.blob?URL.createObjectURL(m.blob):(m.url||null)}));
     const d=DEF_V();if(!Array.isArray(V.lanes)||!V.lanes.length)V.lanes=LANES0();
     if(!Array.isArray(V.seqs)||!V.seqs.length){const m0=V.vMode==='gameplay'?'gameplay':'trailer',q={...SEQ0(m0,1)};SK.forEach(k=>{if(V[k]!==undefined)q[k]=V[k]});q.vMode=m0;const o=SEQ0(m0==='trailer'?'gameplay':'trailer',1);V.seqs=m0==='trailer'?[q,o]:[o,q];V.seqCur=q.id}
     else{['trailer','gameplay'].forEach(m=>{if(!V.seqs.some(x=>x.vMode===m))V.seqs=[...V.seqs,SEQ0(m,1)]});const q=V.seqs.find(x=>x.id===V.seqCur)||V.seqs[0];V.seqCur=q.id;SK.forEach(k=>{if(q[k]!==undefined)V[k]=q[k]})}
-    this.setState({...DEF_T(),...d,...T,adj:{...ADJ0,...(T.adj||{})},policy:p.policy||t.policy||{},vCur:p.vCur||t.vCur||'A',variants:p.variants||t.variants||{},submission:null,projectLoading:null,renderJob:null,renderError:'',renderFailure:null,panelError:null,...V,pid:p.id,projName:p.name,menuOpen:false,saveState:'Saved',tab:this.state.tab==='home'?'thumbs':this.state.tab},()=>{this.loading=false;this.queue();IMK.readiness(this).catch(e=>this.toast(e.message))})}
+    this.setState({...DEF_T(),...d,...T,adj:{...ADJ0,...(T.adj||{})},policy:p.policy||t.policy||{},vCur:p.vCur||t.vCur||'A',variants:p.variants||t.variants||{},variantKeys:p._variantKeys||[],submission:null,projectLoading:null,renderJob:null,renderError:'',renderFailure:null,panelError:null,...V,pid:p.id,projName:p.name,menuOpen:false,saveState:'Saved',tab:this.state.tab==='home'?'thumbs':this.state.tab},()=>{this.loading=false;
+      // Rendered previews come with the project: re-rendering them on every open re-encoded six images,
+      // marked the project changed and uploaded them again (a save on every open and project switch).
+      const o=this.state.out||{};if(!['logo','landArt','landLogo','portArt','portLogo'].every(k=>o[k]))this.queue();
+      IMK.readiness(this).catch(e=>this.toast(e.message));IMK.projects.later?.(this,p)})}
   newProject=async(sample)=>{const n=(this.state.projects||[]).length+1;const rec={id:Date.now().toString(36),name:'Untitled island '+n,created:Date.now(),updated:Date.now(),preview:null,thumbs:{},video:{}};
     await DB.put(rec);this.setState(s=>({projects:[rec,...(s.projects||[])],tab:'thumbs'}));this.openProject(rec);if(sample===true)setTimeout(()=>this.loadSample(),50)};
   dupProject(p){return async e=>{e.stopPropagation();try{const rec=await IMK.projects.duplicate(p);this.setState(s=>({projects:[rec,...s.projects]}))}catch(error){this.toast(error.message)}}}
@@ -164,24 +168,26 @@ class Component extends React.Component {
     const f={x:clamp((cx-cr.dx)/cr.dw,0,1),y:clamp((cy-cr.dy)/cr.dh,0,1)};this.setState({[{L:'focalL',P:'focalP',LB:'focalLB'}[fmt]]:f},this.queue)}}
   focalPos(fmt){const cr=(this.state.crops||{})[fmt],f=this.state[{L:'focalL',P:'focalP',LB:'focalLB'}[fmt]]||{x:.5,y:.5};if(!cr)return{fx:'50%',fy:'50%'};
     return{fx:((f.x*cr.dw+cr.dx)/cr.W*100)+'%',fy:((f.y*cr.dh+cr.dy)/cr.H*100)+'%'}}
-  fname(f){const v=this.state.variants||{},hasB=!!(v.B||this.state.vCur==='B');return hasB?f.replace(/(\.\w+)$/,'_'+(this.state.vCur||'A')+'$1'):f}
+  fname(f){const v=this.state.variants||{},hasB=!!(v.B||this.state.vCur==='B'||(this.state.variantKeys||[]).includes('B'));return hasB?f.replace(/(\.\w+)$/,'_'+(this.state.vCur||'A')+'$1'):f}
   downloadAll=()=>IMK.artwork.download(this);
   downloadSet(o,sfx){o=o||{};[[o.landLogo,'landscape_art-logo_1920x1080.jpg'],[o.landArt,'landscape_art-only_1920x1080.jpg'],[o.portLogo,'portrait_art-logo_1440x1920.jpg'],[o.portArt,'portrait_art-only_1440x1920.jpg'],[o.logo,'logo_1440x608.png'],[o.lobby,'lobby_background_2048x1024.jpg']]
     .forEach(([hh,n],i)=>{if(!hh)return;setTimeout(()=>{const a=document.createElement('a');a.href=hh;a.download=sfx?n.replace(/(\.\w+)$/,'_'+sfx+'$1'):n;document.body.appendChild(a);a.click();a.remove()},i*250)})};
   snapVariant(){const s=this.state,v={};TK.forEach(k=>v[k]=s[k]);v.out=s.out;v.crops=s.crops;v.contrast=s.contrast;return v}
-  switchVariant=async k=>{const s=this.state,cur=s.vCur||'A';if(k===cur||this.variantBusy)return;
+  switchVariant=async k=>{const s=this.state,cur=s.vCur||'A';if(k===cur||this.variantServerOnly)return;
     if(s.saveState==='Unsaved'&&!await this.save())return;
     const keys=[...TK,'out','crops','contrast'],snap={};keys.forEach(x=>snap[x]=this.state[x]);
     const cache=this.variantCache&&this.variantCache.pid===s.pid?this.variantCache:{pid:s.pid};cache[cur]=snap;this.variantCache=cache;
     // The project's other variant arrives with the project (hydrated images); a brand-new B starts as a copy of A.
     const saved=(this.state.variants||{})[k];const fromSaved=saved&&typeof saved==='object'?Object.fromEntries(keys.filter(x=>saved[x]!==undefined).map(x=>[x,saved[x]])):null;
-    const cached=cache[k]||fromSaved||(k==='B'?{...snap}:null);
+    const pendingK=(this.state.variantKeys||[]).includes(k);
+    const cached=cache[k]||fromSaved||(k==='B'&&!pendingK?{...snap}:null);
     if(cached){
       // Instant: the variant the panel already rendered comes back from memory; the server follows.
       const variants={...(this.state.variants||{}),[cur]:snap};delete variants[k];
       this.loading=true;this.setState({...cached,vCur:k,variants},()=>{this.loading=false});
-      this.variantBusy=true;IMK.projects.variant(this,k,false,true).catch(e=>this.toast(IMK.errorSummary(e).message)).finally(()=>{this.variantBusy=false});return}
-    this.variantBusy=true;this.setState({variantLoading:k});try{await IMK.projects.variant(this,k)}finally{this.variantBusy=false;this.setState({variantLoading:null})}};
+      // Every click swaps at once; the server switches queue behind each other and end on the last one.
+      IMK.projects.variant(this,k,false,true).catch(e=>this.toast(IMK.errorSummary(e).message));return}
+    this.variantServerOnly=true;this.setState({variantLoading:k});try{await IMK.projects.variant(this,k)}finally{this.variantServerOnly=false;this.setState({variantLoading:null})}};
   removeB=async()=>{if(!await this.confirmAction('Remove variant B?'))return;if(this.variantCache)delete this.variantCache.B;await IMK.projects.variant(this,'A',true)};
 
   // ---------- video editor ----------
@@ -553,7 +559,7 @@ class Component extends React.Component {
     const tabs=[['thumbs','Thumbnails',thumbsReady+'/6'],['video','Video',(ex.trailer?1:0)+(ex.gameplay?1:0)+'/2'],['submit','Submission',''],['rules','Rules','']].map(([k,l,c])=>({label:l,count:c,onClick:go(k),bg:tab===k?ACC:'transparent',color:tab===k?'var(--fg-inverse)':MUTED}));
     const days=Math.ceil((new Date('2026-10-15T00:00:00')-new Date())/864e5);
     const warn=r=>r!=null&&r<3;
-    const vCur=s.vCur||'A',vars=s.variants||{},hasB=!!(vars.B||vCur==='B'),sizes=o.sizes||{};
+    const vCur=s.vCur||'A',vars={...Object.fromEntries((s.variantKeys||[]).map(k=>[k,{}])),...(s.variants||{})},hasB=!!(vars.B||vCur==='B'),sizes=o.sizes||{};
     const card=(fmt,key,title,file,logo)=>{const fp=this.focalPos(fmt),r=logo?(s.contrast||{})[fmt]:null,sz=sizes[key],lim=key==='lobby'?10*1048576:5*1048576;return{title,onDownload:async e=>{e.preventDefault();await IMK.artwork.download(this,undefined,key)},file:this.fname(file),img:o[key]||'',has:!!o[key],empty:!o[key],safe:s.safe,onPick:this.pick(fmt),...fp,warn:warn(r),warnText:'Low logo contrast '+(r?r.toFixed(1):'')+':1',sizeLabel:sz?fmtB(sz)+' / '+(lim/1048576)+' MB max':'',sizeColor:sz>lim?BAD:'var(--muted)'}};
     const outOf=k=>k===vCur?o:((vars[k]||{}).out||{});
     const abCards=['A','B'].map(k=>{const oo=outOf(k),cur=k===vCur;return{key:k,title:cur?'Editing now':'Variant '+k,img:oo.landLogo||'',has:!!oo.landLogo,empty:!oo.landLogo,badgeBg:cur?ACC:'var(--border-light)',badgeFg:cur?INK:'var(--fg)',border:cur?ACC:'var(--border-light)',editLabel:cur?'Editing':'Edit '+k,onEdit:()=>this.switchVariant(k)}});

@@ -1189,6 +1189,52 @@
           "config_fields": []
         },
         {
+          "id": "island-media-kit.imk_asset_bundle",
+          "label": "Asset bundle",
+          "group": "Island Media Kit",
+          "description": "Several stored assets (artwork, logos, frame samples, waveforms) in one call, base64 and\nhash-checked, so a panel opens a project in a few calls instead of two per image. Linked\noriginals and assets over 12 MiB are skipped; whatever exceeds max_bytes comes back in\n``remaining`` for the next call.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "asset_ids",
+              "label": "Asset ids",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "max_bytes",
+              "label": "Max bytes",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
           "id": "island-media-kit.imk_asset_commit",
           "label": "Asset commit",
           "group": "Island Media Kit",
@@ -8652,6 +8698,81 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_asset_begin",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_asset_bundle",
+          "label": "Asset bundle",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_asset_bundle parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_asset_bundle",
                 "x": 480,
                 "y": 0,
                 "config": {}
