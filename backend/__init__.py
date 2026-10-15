@@ -142,3 +142,8 @@ def register(api):
         return result
     actions.update(imk_selftest=imk_selftest, imk_action_catalog=imk_action_catalog)
     install_actions(RegistrationAPI(), actions)
+    # AI jobs started from the panel run as a Ducky agent chat; panel calls only, not agent tools.
+    from .automation import agents as agent_jobs
+    registration = RegistrationAPI()
+    for name, fn in agent_jobs.build(api, core).items():
+        registration.register_panel_rpc(name, fn)

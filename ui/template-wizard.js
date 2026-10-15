@@ -256,7 +256,7 @@ textarea.wz-input{height:auto;min-height:84px;padding:10px 12px;resize:vertical;
                     </div>
                     <div class="wz-divider"></div>
                     <sc-for list="{{ atImageRole }}" as="r"><div class="wz-role {{ r.cls }}"><span class="wz-role-ico">{{ r.icon }}</span><div class="wz-col"><span class="wz-label">{{ r.title }}</span><span class="wz-meta">{{ r.desc }}</span></div><div class="wz-role-pick"><sc-if value="{{ r.hasAlt }}"><button class="wz-link" sc-camel-on-click="{{ r.onAlt }}">{{ r.altLabel }}</button></sc-if><button class="wz-model" title="Choose a model" sc-camel-on-click="{{ r.onChoose }}"><span>{{ r.value }}</span><i>▾</i></button></div></div></sc-for>
-                    <div class="wz-row"><button class="wz-btn" disabled="{{ atCantPicture }}" sc-camel-on-click="{{ atMakePicture }}">✦ Make an end-card picture</button><span class="wz-meta" style="flex:1;min-width:180px">{{ atPictureHint }}</span></div>
+                    <div class="wz-row"><button class="wz-btn" disabled="{{ atCantPicture }}" sc-camel-on-click="{{ atMakePicture }}">{{ atPicLabel }}</button><span class="wz-meta" style="flex:1;min-width:180px">{{ atPictureHint }}</span></div>
                     <sc-if value="{{ atImgAsk }}"><div class="wz-ask"><span>{{ atImgAskText }}</span><div class="wz-row"><button class="wz-cta" sc-camel-on-click="{{ atPictureGo }}">Make the picture</button><button class="wz-pill" sc-camel-on-click="{{ atPictureCancel }}">Cancel</button></div></div></sc-if>
                   </div>
                 </div>
@@ -346,8 +346,8 @@ textarea.wz-input{height:auto;min-height:84px;padding:10px 12px;resize:vertical;
                   <span class="wz-label">What will be made</span>
                   <div><sc-for list="{{ atMakeRows }}" as="r"><div class="wz-kv"><span>{{ r.k }}</span><span>{{ r.v }}</span></div></sc-for></div>
                   <span class="wz-sp"></span>
-                  <button class="wz-cta wide" disabled="{{ atIsBusy }}" sc-camel-on-click="{{ atNext }}">{{ atPlanCta }}</button>
-                  <span class="wz-meta" style="text-align:center">You review the plan before anything is created.</span>
+                  <button class="wz-cta wide" disabled="{{ atIsBusy }}" sc-camel-on-click="{{ atOverviewGo }}">{{ atPlanCta }}</button>
+                  <span class="wz-meta" style="text-align:center">{{ atPlanNote }}</span>
                 </div>
               </div>
               <div class="wz-sums">

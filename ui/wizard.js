@@ -104,6 +104,10 @@ window.IMKWizardMixin=Base=>class extends Base{
   atMakePicture=()=>{const s=this.state;if(s.atBusy)return;if(!(s.atImgGateways||[]).some(g=>g.id===s.atImgModel)){this.setState({atError:'Choose the model that makes pictures first.'});return}this.setState({atImgAsk:true,atError:''})};
   atPictureCancel=()=>this.setState({atImgAsk:false});
   atPictureGo=async()=>{const s=this.state,g=(s.atImgGateways||[]).find(x=>x.id===s.atImgModel);if(!g||s.atBusy)return;
+    if(IMK.agent){this.setState({atImgAsk:false,atBusy:'Starting the AI agent for the picture…',atError:''});
+      try{await IMK.agent.start(this,{job:'end_card_picture',brief:this.atBrief(),model:s.atPlanner==='default'?'':(s.atPlanner||''),gateway_id:g.id});this.setState({atBusy:'',atPicAgent:true});this.toast('An AI agent is making the end-card picture in a chat you can watch. It lands on the end card when it is done.')}
+      catch(e){this.setState({atBusy:'',atError:errText(e)})}
+      return}
     this.setState({atImgAsk:false,atBusy:'Making the end-card picture with '+(g.label||g.model||'the image model')+'…',atError:''});
     try{const r=await IMK.rpc('imk_gateway_generate',{prompt:this.atPicturePrompt(),gateway_id:g.id,confirm_spend:true,project_id:s.pid});
       const item=r&&Array.isArray(r.items)?r.items[0]:null;if(!item)throw Error('The image model returned no picture.');
@@ -126,7 +130,7 @@ window.IMKWizardMixin=Base=>class extends Base{
   atChoose=role=>async e=>{const el=e&&e.currentTarget,rect=el&&el.getBoundingClientRect?el.getBoundingClientRect():null,body=el&&el.closest?el.closest('.wz-body'):null,sy=body?body.scrollTop:null;
     if(this.state.atPick&&this.state.atPick.role===role){this.setState({atPick:null});return}
     if(role==='plan'||role==='script'){const cur=role==='plan'?this.state.atPlanner:this.state.atScriptModel;
-      try{const r=await IMK.host('ui.pickModel',{purpose:role==='plan'?'video':'text',current:cur&&cur!=='default'?cur:'',title:role==='plan'?'Pick the model that plans your video':'Pick the model that writes the voice-over'});
+      try{const r=await IMK.host('ui.pickModel',{purpose:role==='plan'?'agent':'text',current:cur&&cur!=='default'?cur:'',title:role==='plan'?'Pick the AI agent that makes your video':'Pick the model that writes the voice-over'});
         if(r&&r.model)this.atSetModel(role,r.model,r.name||r.model);return}
       catch(err){if(!unknownMethod(err)){this.setState({atError:errText(err)});return}}
       if(!(this.state.atModels||[]).length)this.atLoadModels(true)}
@@ -152,13 +156,13 @@ window.IMKWizardMixin=Base=>class extends Base{
     const top=[],rows=[];let title='',note='',cur='';
     if(pick.role==='plan'||pick.role==='script'){const all=s.atModels||[],vision=all.some(m=>m.supports_vision===true);
       const list=pick.role==='plan'&&vision?all.filter(m=>m.supports_vision===true):all;const def=s.atDefaultModel?this.atModelName(s.atDefaultModel,s.atDefaultModel):'The model your chats use';
-      if(pick.role==='plan'){title='Plans the cut';cur=s.atPlanner||'';top.push({id:'',name:'Built-in planner',sub:'No AI · picks shots from the moments found'},{id:'default',name:'Ducky’s default model',sub:def})}
+      if(pick.role==='plan'){title='Who makes it';cur=s.atPlanner||'';top.push({id:'',name:'Built-in planner',sub:'No AI · plans here, you review every part'},{id:'default',name:'AI agent · Ducky’s default model',sub:def})}
       else{title='Writes the voice-over';cur=s.atScriptModel||'';top.push({id:'',name:'Ducky’s default model',sub:def})}
       for(const m of list)rows.push({id:qualify(m),name:m.name||m.id,sub:m.id,group:m.provider||m.provider_key||'Other',tags:[m.supports_vision===true?'Sees pictures':'',m.is_local?'Local':''].filter(Boolean)});
       note=s.atModelsNote||(pick.role==='plan'&&vision?'Only models that can read pictures are listed.':'')}
     else if(pick.role==='images'){title='Makes pictures';cur=s.atImgModel||'';top.push({id:'',name:'No pictures',sub:'Nothing is drawn with AI'});
       for(const g of s.atImgGateways||[])rows.push({id:g.id,name:g.label||g.model||g.id,sub:g.model||'',group:g.provider||'Image models',tags:['Paid']});
-      note=(s.atImgGateways||[]).length?'A picture is made only when you press Make an end-card picture and confirm.':'No image model is connected. Turn on an image plugin in Ducky (for example OpenAI) and add its key.'}
+      note=(s.atImgGateways||[]).length?(s.atPicAgent?'An AI agent is making the picture in its chat. It lands on the end card when it is done.':'A picture is made only when you press the button and confirm. An AI agent makes it in a chat you can watch.'):'No image model is connected. Turn on an image plugin in Ducky (for example OpenAI) and add its key.'}
     else if(pick.role==='voice'){title='Voice';cur=s.atVoiceId||'';
       for(const v of s.atVoices||[])rows.push({id:v.id,name:v.label||v.id,sub:v.lang||'',group:v.provider||'Voices',tags:[]});
       note=(s.atVoices||[]).length?'':'No voices found. Install a Windows voice (Settings › Time & language › Speech) or turn on a voice plugin such as ElevenLabs.'}
@@ -202,6 +206,27 @@ window.IMKWizardMixin=Base=>class extends Base{
       this.setState({atOpen:false,atBusy:'',atPlan:null,tab:'video'});this.toast((gp?'Gameplay video':'Trailer')+' created · '+(r.clips||0)+' clip'+(r.clips===1?'':'s')+' · '+(+(r.duration||0)).toFixed(1)+' s. Everything stays editable.');this.tNow=0;this.setState({t:0},()=>this.zoomFit())}
     catch(e){this.setState({atBusy:'',atError:errText(e)})}};
 
+  // ---- AI agent: the whole video, as a chat the person watches
+  atAgentGo=async()=>{const s=this.state;if(s.atBusy)return;const gp=s.atKind==='gameplay_video';
+    const chosen=(s.media||[]).filter(m=>m.kind==='video'&&!m.demo&&(gp?m.id===s.atGpMedia:(s.atMedia||[]).includes(m.id)));if(!chosen.length){this.setState({atError:'Pick footage first.',atStep:'footage'});return}
+    const brief={...this.atBrief(),media_ids:chosen.map(m=>m.id),target:gp?(+s.atGpLen||30):(s.atTarget||24)},gw=(s.atImgGateways||[]).find(g=>g.id===s.atImgModel);
+    const name=(s.atTitle||'').trim()?(s.atTitle.trim()+(gp?' · gameplay':' · trailer')):'';
+    this.setState({atBusy:'Starting the AI agent…',atError:''});
+    try{await IMK.agent.start(this,{job:'make_video',brief,model:s.atPlanner==='default'?'':s.atPlanner,name,gateway_id:gp||!gw?'':gw.id});
+      this.setState({atOpen:false,atBusy:'',atPlan:null,tab:'video'});this.toast('The AI agent is making your video. Its chat is open; this panel updates as it works.')}
+    catch(e){this.setState({atBusy:'',atError:errText(e)})}};
+  // An agent job ended: a picture it made goes on the end card.
+  agentFinished(run){if(!run||run.job!=='end_card_picture')return;const pics=(this.state.media||[]).filter(m=>m.kind==='image'&&/^end[ -]card picture/i.test(m.name||''));const last=pics[pics.length-1];
+    this.setState({atPicAgent:false,...(last?{atLogo:last.id}:{})});if(last)this.toast('The end-card picture is ready.')}
+  // Regenerate: the wizard opens again with the brief this video was made from.
+  regenerateVideo=async()=>{const s=this.state;if(!s.pid)return;let plan=null;try{plan=(await IMK.rpc('imk_trailer_get',{project_id:s.pid,sequence_id:s.seqCur})).item}catch(e){}
+    const b=plan&&plan.brief;if(!b){this.toast('This video was not made with Generate video. Use Generate video to make one.');return}
+    const st=b.style||{},kind=b.video_type==='gameplay_video'?'gameplay_video':'trailer';
+    await this.openAutoTrailer({kind,newSeq:true});
+    this.setState({atTitle:b.title||s.atTitle||'',atIdea:b.idea||'',atCode:b.island_code||'',atType:st.type||'gameplay',atMood:st.mood||'hype',atLook:st.look||'vibrant',atTarget:+plan.target||s.atTarget||24,
+      ...(b.music_media_id?{atMusic:b.music_media_id}:{}),...(b.logo_media_id?{atLogo:b.logo_media_id}:{}),atAiVo:!!b.ai_voiceover,...(b.voice?{atVoiceId:b.voice}:{}),
+      atVisited:{video:true,artwork:true,footage:true,audio:true,overview:true},atStep:'overview'})};
+
   // ---- every value the wizard markup binds to
   atView(){const s=this.state;if(!s.atOpen)return{atOpen:false};
     const gp=s.atKind==='gameplay_video',step=s.atStep||'video',order=STEPS.map(x=>x[0]),idx=Math.max(0,order.indexOf(step)),visited=s.atVisited||{};
@@ -233,12 +258,12 @@ window.IMKWizardMixin=Base=>class extends Base{
     // the AI team
     const imgs=s.atImgGateways||[],gw=imgs.find(g=>g.id===s.atImgModel),pick=s.atPick;
     const role=(key,icon,title,desc,value,alt,altLabel)=>({key,icon,title,desc,value,onChoose:this.atChoose(key),hasAlt:!!alt,altLabel:altLabel||'',onAlt:alt||(()=>{}),cls:pick&&pick.role===key?'open':''});
-    const planRole=role('plan','✂','Plans the cut','Reads your brief and the moments found in your footage, then drafts every part. You review it before Create.',
+    const planRole=role('plan','✦',s.atPlanner?'AI agent':'Who makes it',s.atPlanner?'An AI agent does the whole job in a chat you can watch: studies your footage, plans the cut, writes the voice-over, makes the picture and builds the video. Every change shows here and can be undone.':'The built-in planner plans here without AI and you review every part before Create. Pick a model to hand the job to an AI agent instead.',
       s.atPlanner==='default'?'Ducky’s default model':s.atPlanner?this.atModelName(s.atPlanner,s.atPlannerName):'Built-in planner (no AI)',s.atPlanner?()=>this.atSetModel('plan','',''):null,'Use built-in');
     const scriptRole=role('script','✎','Writes the voice-over','Writes short lines from your title and idea and places each one at the right moment.',
       s.atScriptModel?this.atModelName(s.atScriptModel,s.atScriptModelName):'Ducky’s default model',s.atScriptModel?()=>this.atSetModel('script','',''):null,'Use default');
     const imgRole=role('images','◩','Makes pictures','Draws a picture for the end card from your title, idea and style.',gw?(gw.label||gw.model):imgs.length?'No pictures':'No image model connected',gw?()=>this.atSetModel('images','',''):null,'None');
-    const roles=gp?[planRole]:[planRole,...(s.atAiVo?[scriptRole]:[]),imgRole];
+    const roles=gp?[planRole]:[planRole,...(s.atAiVo&&!s.atPlanner?[scriptRole]:[]),imgRole];
 
     // artwork and end card
     const asset=(label,src,hint)=>({label,img:pic(src),noImg:!src,sub:src?'Ready':hint,cls:src?'':'missing'});
@@ -287,7 +312,7 @@ window.IMKWizardMixin=Base=>class extends Base{
       atLogoStatus:logoMedia?logoMedia.name+' is on the end card':'No picture on the end card yet',atLogoHint:logoMedia?'It is shown above the island code.':o.logo?'Your project logo is ready to use, or upload a PNG.':'The end card shows your title and island code. Add a logo or make a picture to make it pop.',
       atHasProjectLogo:!!o.logo&&!logoMedia,atUseProjectLogo:this.atUseProjectLogo,atUploadLogo:this.atUploadLogo,atClearLogo:()=>this.setState({atLogo:''}),atHasLogo:!!logoMedia,
       atImageRole:[imgRole],atCantPicture:!gw||!!s.atBusy,atMakePicture:this.atMakePicture,atPictureHint:gw?'Uses '+(gw.label||gw.model)+'. You confirm before anything is spent.':imgs.length?'Choose an image model above.':'Connect an image plugin in Ducky to make pictures.',
-      atImgAsk:!!s.atImgAsk&&!!gw,atImgAskText:gw?'Make an end-card picture with '+(gw.label||gw.model)+'? This calls a paid image model once. The picture is added to your project and put on the end card.':'',atPictureGo:this.atPictureGo,atPictureCancel:this.atPictureCancel,
+      atPicLabel:(media.find(m=>m.id===s.atLogo)||{}).name&&/^end[ -]card picture/i.test((media.find(m=>m.id===s.atLogo)||{}).name)?'↻ Make another picture':'✦ Make an end-card picture',atImgAsk:!!s.atImgAsk&&!!gw,atImgAskText:gw?'Make an end-card picture with '+(gw.label||gw.model)+'? This calls a paid image model once. The picture is added to your project and put on the end card.':'',atPictureGo:this.atPictureGo,atPictureCancel:this.atPictureCancel,
       // footage
       atFootageTitle:gp?'Pick your recording':'Footage',atFootageHint:gp?'One recording, used as one unedited take. Epic asks that it opens at the start of the capture (the lobby).':'Choose the videos the trailer can cut from. Long recordings are fine: their best moments are found when you plan. Hover a video to play it.',
       atAddFootage:this.atAddFootage,atNoFootage:!vids.length,atVidStart:this.atVidStart,atPosterSeek:this.atPosterSeek,
@@ -300,7 +325,7 @@ window.IMKWizardMixin=Base=>class extends Base{
       // overview
       atKindLabel:gp?'Gameplay video':'Trailer',atHeroImg:pic(heroSrc),atHeroCls:heroSrc?'':'blank',atHeroTitle:title||'Untitled island',atHasIdea:!!(s.atIdea||'').trim(),atHasCode:!!code,
       atHeroChips:gp?[{label:'One take'},{label:'Game sound'}]:[s.atType,s.atMood,s.atLook].map(k=>({label:STYLE_NAMES[k]||k})),
-      atMakeRows:[['Video',gp?'Gameplay video':'Trailer'],['Length',lenLabel],['Frame','16:9 · 1920×1080'],['Creates',creates]].map(([k,v])=>({k,v})),atPlanCta:s.atBusy?'Working…':'Plan my video ›',
+      atMakeRows:[['Video',gp?'Gameplay video':'Trailer'],['Length',lenLabel],['Frame','16:9 · 1920×1080'],['Creates',creates]].map(([k,v])=>({k,v})),atPlanCta:s.atBusy?'Working…':s.atPlanner?'✦ Start the AI agent ›':'Plan my video ›',atOverviewGo:s.atPlanner?this.atAgentGo:this.atNext,atPlanNote:s.atPlanner?'A chat opens where you watch the agent work. Every change shows in this panel and can be undone.':'You review the plan before anything is created.',
       atSumThumbs:thumbs,atHasSumThumbs:thumbs.length>0,atSumFootage:gp?(gpMedia?gpMedia.name+' · starts at '+clock(+s.atGpStart||0):'No recording picked'):chosen.length?plural(chosen.length,'video')+' · '+clock(chosenLen)+' of footage':'No videos picked',
       atSumMusic:gp?'The game’s own sound':musicMedia?musicMedia.name:'No music',atSumVo:gp?'No added voice (Epic’s rule)':s.atAiVo?'AI voice-over · '+(voice?voice.label||voice.id:'default voice'):'No AI voice-over',
       atSumLogoImg:pic(gp?'':logoSrc),atSumLogoGlyph:!gp&&logoSrc?'':'T',atSumLogo:gp?'No overlays in gameplay videos':logoMedia?logoMedia.name+' on the end card':'Title and code on the end card',

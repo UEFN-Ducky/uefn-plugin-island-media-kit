@@ -15,9 +15,9 @@ const btn={currentTarget:{getBoundingClientRect:()=>({left:600,right:900,top:300
   let v=c.atView();assert.deepEqual(v.atRoles.map(r=>r.key),['plan','images'],'roles: plans the cut, makes pictures (voice-over only when it is on)');
   assert.equal(v.atRoles[0].value,'Built-in planner (no AI)');assert.equal(v.atRoles[1].value,'GPT Image','an available image model is ready to use');
   await v.atRoles[0].onChoose(btn);
-  assert.ok(calls.some(x=>x[1]==='ui.pickModel'&&x[2].purpose==='video'),"Ducky's own picker is tried first");
-  v=c.atView();assert.equal(v.atPickOpen,true,'then the in-panel list opens');assert.equal(v.atPickTitle,'Plans the cut');assert.match(v.atPickPos,/^left:\d+px;top:\d+px;max-height:\d+px$/);
-  assert.deepEqual(v.atPickTop.map(o=>o.name),['Built-in planner','Ducky’s default model']);assert.equal(v.atPickTop[0].mark,'✓');
+  assert.ok(calls.some(x=>x[1]==='ui.pickModel'&&x[2].purpose==='agent'),"Ducky's own picker is tried first, offering models and coding agents");
+  v=c.atView();assert.equal(v.atPickOpen,true,'then the in-panel list opens');assert.equal(v.atPickTitle,'Who makes it');assert.match(v.atPickPos,/^left:\d+px;top:\d+px;max-height:\d+px$/);
+  assert.deepEqual(v.atPickTop.map(o=>o.name),['Built-in planner','AI agent · Ducky’s default model']);assert.equal(v.atPickTop[0].mark,'✓');
   assert.deepEqual(v.atPickGroups.map(g=>g.name+' '+g.count),['OpenAI 2','Anthropic 1','Ollama 1'],'every model, grouped by provider');
   assert.deepEqual(v.atPickGroups[2].items[0].tags,['Local']);
   v.atPickQuery({target:{value:'claude'}});v=c.atView();assert.deepEqual(v.atPickGroups.map(g=>g.name),['Anthropic']);assert.equal(v.atPickTop.length,0);

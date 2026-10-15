@@ -5,6 +5,18 @@ import copy
 import inspect
 from ..artwork.assets import persist_image
 
+def gateway_failure(result, model=""):
+    """The image provider's own reason, and what to do about it."""
+    reason = str((result or {}).get("error") or "").strip()[:200] if isinstance(result, dict) else ""
+    code = next((c for c in ("401", "403", "400", "429", "500", "503") if c in reason), "")
+    hint = {"401": " The saved key was refused: check it in Settings → LLMs.",
+            "403": " This account may not use " + (model or "this model") + " yet (OpenAI asks for a verified organization for gpt-image models). Try dall-e-3, or verify the organization on platform.openai.com.",
+            "400": " The prompt or a setting was refused; try a simpler picture description.",
+            "429": " The account is out of credit or hit its rate limit.",
+            "500": " The image service failed; try again later.", "503": " The image service is busy; try again later."}.get(code, "")
+    return "The image model did not make a picture" + (": " + reason if reason else ".") + hint
+
+
 def image_rows():
     from backend.automations.media import gateway_image_nodes, _gateway, node_fn
     return [(row,node_fn(node)) for node,pid in gateway_image_nodes() for row in [_gateway(pid,node)]]
@@ -70,7 +82,7 @@ def build(api,core):
             result=handler(dict(config=config,payload={}))
             if inspect.isawaitable(result):result=await result
             if not isinstance(result,dict) or result.get("ok") is not True:
-                return dict(ok=False,code="gateway_generation_failed",error="Registered gateway did not return a successful image.")
+                return dict(ok=False,code="gateway_generation_failed",error=gateway_failure(result,config.get("model")))
             paths=[result.get("path")]+[f.get("path") for f in result.get("files",[]) if isinstance(f,dict)]
             refs=[]
             for path in dict.fromkeys(p for p in paths if isinstance(p,str) and p):
