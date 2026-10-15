@@ -10,6 +10,7 @@ from __future__ import annotations
 from copy import deepcopy
 import math
 import random
+import re
 from .presets import CLIP0, EFFECTS, FILTERS, TEXTP
 from .export_transitions import TRANSITIONS
 from .timeline import clamp, main_id, new_lane, uid
@@ -47,6 +48,11 @@ MAX_SHOTS_PER_SECTION = 12
 SPREAD_SECONDS = 20.
 SLICE_SECONDS = 2.
 SLICE_ABOVE = 3.
+# Voice-over lines: about 2.6 spoken words a second; an island code is read digit by digit.
+WORDS_PER_SECOND = 2.6
+SECONDS_PER_DIGIT = .32
+MAX_LINES = 24
+MAX_LINE_TEXT = 400
 
 
 def number(value, default, low, high):
@@ -172,9 +178,15 @@ def default_text(section, brief):
 def normalize_brief(brief):
     brief = dict(brief or {})
     style = dict(brief.get("style") or {})
+    features = brief.get("features") if isinstance(brief.get("features"), list) else []
+    models = brief.get("models") if isinstance(brief.get("models"), dict) else {}
     out = dict(
         video_type="gameplay_video" if brief.get("video_type") == "gameplay_video" else "trailer",
         voice_media_id=brief.get("voice_media_id") or None,
+        ai_voiceover=brief.get("ai_voiceover") is True,
+        voice=str(brief.get("voice") or "")[:200],
+        features=[str(f).strip()[:80] for f in features if isinstance(f, str) and f.strip()][:6],
+        models={k: str(models.get(k) or "")[:200] for k in ("plan", "script", "images")},
         gameplay_media_id=brief.get("gameplay_media_id") or None,
         gameplay_start=brief.get("gameplay_start"),
         title=str(brief.get("title") or "")[:80],
@@ -186,6 +198,128 @@ def normalize_brief(brief):
         logo_media_id=brief.get("logo_media_id") or None,
         music_media_id=brief.get("music_media_id") or None,
     )
+    return out
+
+
+def spoken_seconds(text):
+    """About how long a voice takes to say ``text``."""
+    text = str(text or "")
+    words = len(re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)?", text))
+    digits = sum(ch.isdigit() for ch in text)
+    return words / WORDS_PER_SECOND + digits * SECONDS_PER_DIGIT + .3
+
+
+# A shortened line never ends on one of these ("Grab golden eggs and.").
+DANGLING = {"a", "an", "and", "the", "or", "but", "of", "to", "with", "across", "into", "onto", "on", "in",
+            "at", "for", "from", "over", "through", "your", "our", "its", "their", "my", "by", "as"}
+
+
+def fit_words(text, seconds):
+    """Shorten a line to what can be said in ``seconds`` (whole words, never below three, never
+    ending on a word like "and" or "the")."""
+    text = " ".join(str(text or "").split())
+    if spoken_seconds(text) <= seconds:
+        return text
+    words = text.split(" ")
+    while len(words) > 3 and spoken_seconds(" ".join(words)) > seconds:
+        words.pop()
+    while len(words) > 2 and words[-1].strip(",;:-").lower() in DANGLING:
+        words.pop()
+    return " ".join(words).rstrip(",;:-") + ("" if words[-1][-1:] in ".!?" else ".")
+
+
+def brief_points(brief):
+    """Short selling points from the brief: its features, else the clauses of its idea."""
+    if brief.get("features"):
+        return list(brief["features"])
+    idea = str(brief.get("idea") or "")
+    # Clauses: sentences, commas and "and" ("grab golden eggs and claim the crown" is two points).
+    parts = re.split(r"[.!?;\n]+|,\s*(?:and\s+)?|\s+-\s+|\s+and\s+", idea)
+    return [p.strip(" .!?,") for p in parts if len(p.strip(" .!?,").split()) >= 2]
+
+
+def sentence(text):
+    text = str(text or "").strip()
+    if not text:
+        return ""
+    text = text[0].upper() + text[1:]
+    return text if text[-1] in ".!?" else text + "."
+
+
+def section_starts(sections):
+    starts, t = {}, 0.
+    for s in sections:
+        starts[s["id"]] = t
+        t += float(s.get("length") or 0)
+    return starts, t
+
+
+def default_voiceover(sections, brief):
+    """Built-in voice-over: the title over the hook, one selling point per feature, the montage left
+    to the action, and the title and island code over the end card. Times are seconds from the start."""
+    title = (brief.get("title") or "").strip()
+    code = (brief.get("island_code") or "").strip()
+    points = brief_points(brief)
+    starts, total = section_starts(sections)
+    lines, used = [], 0
+    for s in sections:
+        role, length, start = s.get("role") or ROLES.get(s["id"], "feature"), float(s.get("length") or 0), starts[s["id"]]
+        text, at, whole = "", start + .25, False
+        if role == "hook":
+            if title:
+                # A name is never cut short: a hook too short for "Welcome to ..." says the title alone.
+                text, whole = "Welcome to " + title + ".", True
+                if spoken_seconds(text) > max(1.2, length - .45):
+                    text = sentence(title)
+            elif points:
+                text, used = sentence(points[0]), 1
+            at = start + .3
+        elif role == "feature" and used < len(points):
+            text, used = sentence(points[used]), used + 1
+        elif role == "end":
+            full = ("Play " + title + " now. " if title else "") + ("Island code " + code + "." if code else "")
+            text = full.strip() or ("Play now." if not title else "")
+            if code and spoken_seconds(text) > length + 1.5:
+                text = "Island code " + code + "."
+            # The end line may begin a little before the end card so the code is said in full.
+            at = clamp(total - spoken_seconds(text) - .3, max(0., start - 2.), start + .2)
+        if not text:
+            continue
+        if role != "end" and not whole:
+            text = fit_words(text, max(1.2, length))
+        lines.append(dict(id="vo-" + s["id"], section_id=s["id"], text=text, at=round(at, 2), voice=brief.get("voice") or ""))
+    return lines
+
+
+def repair_voiceover(rows, sections, brief):
+    """Validate voice-over lines from a draft, an LLM or a person: text, a start inside the video,
+    the section it belongs to, a voice, and the media row of audio already spoken for it."""
+    starts, total = section_starts(sections)
+    order = [s["id"] for s in sections]
+    out, ids = [], set()
+    for index, d in enumerate(rows[:MAX_LINES]):
+        if not isinstance(d, dict):
+            continue
+        text = " ".join(str(d.get("text") or "").split())[:MAX_LINE_TEXT]
+        if not text:
+            continue
+        sid = str(d.get("section_id") or "")
+        at = number(d.get("at"), None, 0., max(0., total - .3))
+        if at is None:
+            if sid not in starts:
+                continue
+            at = starts[sid] + .25
+        if sid not in starts:
+            sid = next((i for i in reversed(order) if starts[i] <= at + 1e-6), order[0] if order else "")
+        ident = str(d.get("id") or "vo-" + (sid or str(index)))[:40]
+        while ident in ids:
+            ident = ident[:36] + "-" + str(index)
+        ids.add(ident)
+        line = dict(id=ident, section_id=sid, text=text, at=round(at, 2), voice=str(d.get("voice") or brief.get("voice") or "")[:200])
+        if isinstance(d.get("media_id"), str) and d["media_id"]:
+            line["media_id"] = d["media_id"][:48]
+        out.append(line)
+    out.sort(key=lambda r: r["at"])
     return out
 
 
@@ -273,10 +407,18 @@ def plan(state, brief=None, target=24., seed=0, media_ids=None, draft=None):
                 last_media = row["shots"][-1]["media_id"]
         result.append(row)
     total = sum(float(s["length"]) for s in result)
-    return dict(version=1, brief=brief, target=round(total, 1), seed=int(seed or 0), kind=kind,
+    doc = dict(version=1, brief=brief, target=round(total, 1), seed=int(seed or 0), kind=kind,
                 planner=str((draft or {}).get("planner") or "built-in")[:60] if isinstance(draft, dict) else "built-in",
                 sections=result, skipped=dict(flagged=skipped["flagged"], idle=skipped["idle"]),
                 unanalysed=skipped["unanalysed"], candidates=len(rows))
+    if brief["ai_voiceover"]:
+        # Lines from the draft (an LLM's, a person's edits) are kept, an empty list included;
+        # without any the built-in writer speaks the title, the selling points and the island code.
+        given = draft.get("voiceover") if isinstance(draft, dict) else None
+        doc["voiceover"] = repair_voiceover(given, result, brief) if isinstance(given, list) else default_voiceover(result, brief)
+        if isinstance(draft, dict) and draft.get("voiceover_writer"):
+            doc["voiceover_writer"] = str(draft["voiceover_writer"])[:60]
+    return doc
 
 
 def text_clip(preset_id, text, start, length, make_id, ty=None, size=None):
@@ -387,16 +529,35 @@ def apply(state, plan_doc, make_id=uid):
             tc["track"] = overlay["id"]
             clips.append(tc)
     total = t
+    # Voice-over: one whole recording (brief.voice_media_id) and/or the plan's spoken lines, each at
+    # its time, on the voice-over track right under the main track. A line never talks over the one
+    # before it and never runs past the end of the video.
     voice = media_by_id.get(brief.get("voice_media_id"))
-    voice_on = bool(voice and voice.get("kind") == "audio" and total > 0)
-    if voice_on:
+    spoken = []
+    if voice and voice.get("kind") == "audio" and total > 0:
+        spoken.append((.3, voice, float(voice.get("duration") or total)))
+    for line in plan_doc.get("voiceover") or []:
+        m = media_by_id.get(line.get("media_id")) if isinstance(line, dict) else None
+        if m and m.get("kind") == "audio" and m.get("duration"):
+            spoken.append((number(line.get("at"), 0., 0., max(0., total)), m, float(m["duration"])))
+    voice_on = False
+    if spoken:
         vlane = new_lane(make_id)
-        vduration = float(voice.get("duration") or total)
-        c = deepcopy(CLIP0)
-        c.update({"id": make_id(), "mediaId": voice["id"], "track": vlane["id"], "start": .3, "in": 0,
-                  "out": round(max(.5, min(vduration, total - .3)), 3), "volume": 1, "fadeOut": .2})
-        clips.append(c)
-        lanes = lanes + [vlane]
+        vlane["vo"] = True
+        cursor = 0.
+        for at, m, duration in sorted(spoken, key=lambda row: row[0]):
+            start = max(at, cursor)
+            length = min(duration, total - start)
+            if length < .3:
+                continue
+            c = deepcopy(CLIP0)
+            c.update({"id": make_id(), "mediaId": m["id"], "track": vlane["id"], "start": round(start, 3), "in": 0,
+                      "out": round(length, 3), "volume": 1, "fadeOut": .2 if length < duration - 1e-3 else 0})
+            clips.append(c)
+            cursor = start + length + .1
+            voice_on = True
+        if voice_on:
+            lanes = lanes + [vlane]
     music = media_by_id.get(brief.get("music_media_id"))
     if music and music.get("kind") == "audio" and total > 0:
         lane = new_lane(make_id)

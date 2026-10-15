@@ -3,6 +3,12 @@ import time
 from ..gateway.exports import wrap_export_actions
 
 MAX_WAIT_SECONDS = 240
+# Text clips need the theme colours their tokens stand for. The panel sends the live theme; an
+# agent calling this tool usually sends nothing, so the dark theme's colours are used and the
+# server measures the text itself (render.context.complete).
+DEFAULT_RENDER_CONTEXT = dict(version=1, fonts=[], text_metrics=[], colors={
+    "bg": [10, 10, 12, 1], "fg-inverse": [255, 255, 255, 1], "amber": [255, 176, 0, 1],
+    "blue": [60, 140, 255, 1], "green": [60, 200, 120, 1], "red": [230, 70, 70, 1], "border-light": [60, 60, 70, 1]})
 
 
 def build(api, core, actions):
@@ -38,6 +44,8 @@ def build(api, core, actions):
                         probed = probe(project_id=project_id, media_id=m["id"], expected_revision=expected_revision)
                         if probed.get("ok") and probed.get("revision") is not None:
                             expected_revision = probed["revision"]
+            if render_context is None:
+                render_context = {**DEFAULT_RENDER_CONTEXT, "colors": dict(DEFAULT_RENDER_CONTEXT["colors"])}
             created = lifecycle["imk_render_create"](project_id=project_id, sequence_id=sequence_id,
                 kind=kind, expected_revision=expected_revision, render_context=render_context, resolution=resolution)
             if created.get("ok") is not True:

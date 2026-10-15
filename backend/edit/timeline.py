@@ -177,9 +177,14 @@ def place(state, clip, track, is_text, make_id):
             new = new_lane(make_id)
             tracks.insert(0, new)
             track = new['id']
+    elif kind(state, clip) == 'audio' and (media(state, clip.get('mediaId')) or {}).get('vo'):
+        # A voice-over line goes to the voice-over track.
+        track = voiceover_lane(state, make_id)['id']
+        require_lane(state, track)
     elif kind(state, clip) == 'audio':
         index = next((i for i,l in enumerate(tracks) if l.get('main')), -1)
-        track = free_at(state, clip, [l['id'] for l in tracks[index+1:]])
+        # Music and other audio never land on the voice-over track.
+        track = free_at(state, clip, [l['id'] for l in tracks[index+1:] if not l.get('vo')])
         if not track:
             new = new_lane(make_id)
             tracks.append(new)
@@ -190,6 +195,55 @@ def place(state, clip, track, is_text, make_id):
     clip['track'] = track
     state['clips'] = resolve(state['clips']+[clip])
     return [clip['id']]
+
+def voiceover_lane(state, make_id=uid):
+    """The sequence's voice-over track (the lane flagged ``vo``), created right under the main
+    track when it is missing. Changes ``state['lanes']`` in place and returns the lane."""
+    lanes = state.setdefault('lanes', [])
+    found = next((l for l in lanes if l.get('vo')), None)
+    if found:
+        return found
+    made = new_lane(make_id)
+    made['vo'] = True
+    index = next((i for i, l in enumerate(lanes) if l.get('main')), len(lanes) - 1)
+    lanes.insert(index + 1, made)
+    return made
+
+def place_voiceover(state, media_id, at=None, make_id=uid):
+    """Put a voice-over line (an audio media row) on the voice-over track at ``at`` seconds, or
+    after the last line when ``at`` is None. A line that would overlap the one before it starts
+    when that one ends. Returns (new state, clip id); the input is not changed."""
+    s = deepcopy(state)
+    m = media(s, media_id)
+    if m is None or m.get('kind') != 'audio':
+        raise ValueError('A voice-over line must be an audio media row')
+    track = voiceover_lane(s, make_id)
+    if track.get('lock'):
+        raise ValueError('The voice-over track is locked')
+    if at is None:
+        at = max([0] + [end(c) for c in s.get('clips', []) if c['track'] == track['id']])
+    at = number(at, 'at')
+    if at < 0:
+        raise ValueError('at must be zero or more seconds')
+    c = deepcopy(CLIP0)
+    c.update({'id': make_id(), 'mediaId': m['id'], 'start': at, 'in': 0, 'out': m['duration'], 'track': track['id']})
+    s['clips'] = resolve(s.get('clips', []) + [c])
+    validate(s)
+    return s, c['id']
+
+def refit_voiceover(clips, media_id, duration):
+    """Clips that play a re-spoken line keep their start and take the line's new length; lines
+    after a longer one on the same track move along. Returns (clips, number refitted)."""
+    tracks, out = set(), []
+    for c in clips:
+        if c.get('mediaId') == media_id:
+            c = dict(c, **{'in': 0, 'out': duration})
+            tracks.add(c['track'])
+        out.append(c)
+    if not tracks:
+        return out, 0
+    moved = resolve([c for c in out if c['track'] in tracks])
+    return [c for c in out if c['track'] not in tracks] + moved, sum(1 for c in clips if c.get('mediaId') == media_id)
 
 def reduce(state, action, payload=None, context=None, make_id=uid):
     """Return new state, selection, history policy and transient UI effects; never mutate input."""
@@ -377,9 +431,11 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         track=p.get('track')
         if p.get('append'):
             track=main_id(s)
-            if m['kind']=='audio':
+            if m['kind']=='audio' and m.get('vo'):
+                track=voiceover_lane(s,make_id)['id']
+            elif m['kind']=='audio':
                 mi=next((i for i,l in enumerate(s['lanes']) if l.get('main')),-1)
-                matches=[l for l in s['lanes'][mi+1:] if any(c['track']==l['id'] and kind(s,c)=='audio' for c in s['clips'])]
+                matches=[l for l in s['lanes'][mi+1:] if not l.get('vo') and any(c['track']==l['id'] and kind(s,c)=='audio' for c in s['clips'])]
                 track=matches[0]['id'] if matches else '__bottom'
             c['start']=max([0]+[end(x) for x in s['clips'] if x['track']==track])
         sel=place(s,c,track,False,make_id)

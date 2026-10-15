@@ -28,6 +28,7 @@ BASE_DOMAIN_ACTIONS = frozenset((
     "imk_export_folder",
     "imk_voices",
     "imk_voiceover_generate",
+    "imk_voiceover_update",
     "imk_voiceover_save",
     "imk_export_save",
     "imk_export_reveal",

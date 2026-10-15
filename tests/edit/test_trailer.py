@@ -187,5 +187,103 @@ class GameplayAndVoiceTests(unittest.TestCase):
         self.assertLessEqual(vo["out"], 5.7829)
 
 
+VO_BRIEF = dict(BRIEF, ai_voiceover=True, voice="windows:David",
+                idea="Build forts in seconds, battle your friends, and claim the golden crown")
+
+
+class VoiceOverLineTests(unittest.TestCase):
+    def test_feature_lines_are_whole_clauses(self):
+        sections = [dict(id="hook", role="hook", length=2.1), dict(id="f1", role="feature", length=2.3),
+                    dict(id="f2", role="feature", length=2.3), dict(id="f3", role="feature", length=2.3)]
+        brief = dict(title="Sky Ducks", idea="Race across floating sky islands, grab golden eggs and claim the crown", island_code="", voice="")
+        texts = [l["text"] for l in trailer.default_voiceover(sections, brief)]
+        self.assertEqual(texts[1:], ["Race across floating sky islands.", "Grab golden eggs.", "Claim the crown."])
+        for t in texts:
+            self.assertNotIn(t.split()[-1].strip(".").lower(), trailer.DANGLING)
+
+    def test_hook_never_cuts_the_title(self):
+        sections = [dict(id="hook", role="hook", length=1.8), dict(id="end", role="end", length=3.)]
+        lines = trailer.default_voiceover(sections, dict(title="Duck Island", island_code="", voice=""))
+        self.assertEqual(lines[0]["text"], "Duck Island.")
+
+    def test_built_in_lines_follow_the_sections(self):
+        doc = trailer.plan(state(), VO_BRIEF, 30, seed=1)
+        lines = doc["voiceover"]
+        starts, total = trailer.section_starts(doc["sections"])
+        by_section = {l["section_id"]: l for l in lines}
+        self.assertEqual(by_section["hook"]["text"], "Welcome to Killer Clown.")
+        self.assertAlmostEqual(by_section["hook"]["at"], .3)
+        self.assertEqual([by_section[k]["text"] for k in ("f1", "f2", "f3")],
+                         ["Build forts in seconds.", "Battle your friends.", "Claim the golden crown."])
+        self.assertNotIn("montage", by_section, "the montage is left to the action")
+        self.assertIn("2526-4374-4646", by_section["end"]["text"])
+        for line in lines:
+            self.assertEqual(line["voice"], "windows:David")
+            self.assertEqual(set(line), {"id", "section_id", "text", "at", "voice"})
+            self.assertTrue(0 <= line["at"] < total)
+            section = next(s for s in doc["sections"] if s["id"] == line["section_id"])
+            if line["section_id"] != "end":
+                self.assertLessEqual(trailer.spoken_seconds(line["text"]), section["length"])
+        # The end line starts early enough to finish with the video.
+        self.assertLessEqual(by_section["end"]["at"] + trailer.spoken_seconds(by_section["end"]["text"]), total + .01)
+
+    def test_features_win_over_the_idea_and_long_points_are_shortened(self):
+        brief = dict(VO_BRIEF, features=["Twenty custom weapons with upgrade trees and rare skins to unlock", "Night raids"])
+        doc = trailer.plan(state(), brief, 20, seed=1)
+        lines = {l["section_id"]: l for l in doc["voiceover"]}
+        self.assertTrue(lines["f1"]["text"].startswith("Twenty custom weapons"))
+        f1 = next(s for s in doc["sections"] if s["id"] == "f1")
+        self.assertLessEqual(trailer.spoken_seconds(lines["f1"]["text"]), f1["length"])
+        self.assertEqual(lines["f2"]["text"], "Night raids.")
+        self.assertNotIn("f3", lines)
+
+    def test_no_lines_without_ai_voiceover_and_none_for_gameplay_videos(self):
+        self.assertNotIn("voiceover", trailer.plan(state(), BRIEF, 24, seed=1))
+        gameplay = trailer.plan(state(), dict(VO_BRIEF, video_type="gameplay_video"), 30)
+        self.assertNotIn("voiceover", gameplay)
+
+    def test_draft_lines_are_repaired_and_kept(self):
+        draft = dict(voiceover=[dict(text="  Ready?  ", at=-4, section_id="nope"), dict(text="", at=3),
+                                dict(text="Late line", at=999, voice="windows:Zira", media_id="m1"),
+                                dict(text="By section", section_id="f2"), "junk"])
+        doc = trailer.plan(state(), VO_BRIEF, 24, seed=1, draft=draft)
+        lines = doc["voiceover"]
+        starts, total = trailer.section_starts(doc["sections"])
+        self.assertEqual([l["text"] for l in lines], ["Ready?", "By section", "Late line"])
+        self.assertEqual((lines[0]["at"], lines[0]["section_id"]), (0, "hook"))
+        self.assertAlmostEqual(lines[1]["at"], starts["f2"] + .25)
+        self.assertEqual((lines[2]["at"], lines[2]["section_id"], lines[2]["voice"], lines[2]["media_id"]),
+                         (round(total - .3, 2), "end", "windows:Zira", "m1"))
+        self.assertEqual(len({l["id"] for l in lines}), 3)
+        # An empty list keeps the video silent instead of bringing the built-in lines back.
+        self.assertEqual(trailer.plan(state(), VO_BRIEF, 24, seed=1, draft=dict(voiceover=[]))["voiceover"], [])
+        # The brief keeps the voice-over contract fields.
+        brief = trailer.normalize_brief(dict(VO_BRIEF, models=dict(plan="", script="gpt-x", images="", other="x")))
+        self.assertEqual((brief["ai_voiceover"], brief["voice"], brief["models"]), (True, "windows:David", dict(plan="", script="gpt-x", images="")))
+
+    def test_build_places_spoken_lines_on_the_voice_over_track(self):
+        s = state()
+        s["media"] += [dict(id="l1", name="l1.wav", kind="audio", duration=2., asset_ref="r1", vo=dict(text="One", voice="", source="tts")),
+                       dict(id="l2", name="l2.wav", kind="audio", duration=3., asset_ref="r2", vo=dict(text="Two", voice="", source="tts")),
+                       dict(id="l3", name="l3.wav", kind="audio", duration=4., asset_ref="r3", vo=dict(text="Three", voice="", source="tts"))]
+        draft = dict(voiceover=[dict(text="One", at=1, media_id="l1"), dict(text="Two", at=2, media_id="l2"),
+                                dict(text="Three", at=23, media_id="l3"), dict(text="Unspoken", at=10)])
+        doc = trailer.plan(s, VO_BRIEF, 24, seed=1, draft=draft)
+        out = trailer.apply(s, doc)
+        tl.validate(out)
+        lane = next(l for l in out["lanes"] if l.get("vo"))
+        main = next(i for i, l in enumerate(out["lanes"]) if l.get("main"))
+        self.assertIs(out["lanes"][main + 1], lane, "the voice-over track sits right under the main track")
+        lines = sorted((c for c in out["clips"] if c["track"] == lane["id"]), key=lambda c: c["start"])
+        self.assertEqual([c["mediaId"] for c in lines], ["l1", "l2", "l3"])
+        self.assertEqual(lines[0]["start"], 1)
+        self.assertAlmostEqual(lines[1]["start"], 3.1, msg="the second line waits for the first")
+        total = tl.duration(dict(clips=[c for c in out["clips"] if c["track"] != lane["id"]]))
+        self.assertLessEqual(tl.end(lines[2]), total + 1e-6, "the last line is cut at the end of the video")
+        self.assertGreater(lines[2]["fadeOut"], 0)
+        music = next(c for c in out["clips"] if c.get("mediaId") == "music")
+        self.assertLess(music["volume"], .5, "music ducks under the voice-over")
+
+
 if __name__ == "__main__":
     unittest.main()

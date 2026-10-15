@@ -148,6 +148,67 @@ async function trailerDraft(c,brief,target,media_ids,model){
  draft.planner='ai:'+(r.model||model||'default');
  return draft;
 }
+/* Voice-over lines: spoken by a Ducky voice or recorded from the microphone, stored as audio media
+   rows that keep their words (vo = {text, voice, source}). The panel places them itself, so a new
+   line and its clip are one undo step. */
+let voiceList=null;
+function voiceVoices(force=false){if(!voiceList||force){voiceList=rpc('imk_voices',{}).then(r=>({voices:Array.isArray(r?.voices)?r.voices:[],default:r?.default||''}));voiceList.catch(()=>{voiceList=null})}return voiceList}
+async function voiceStore(c,method,params){
+ const pid=c.state.pid,generation=scopeGeneration;
+ if(!pid)throw Error('Open a project before adding a voice-over.');
+ if(await c.save()!==true)throw Error('Save the project before adding a voice-over.');
+ if(c!==app||c.state.pid!==pid||generation!==scopeGeneration)throw Error('The project changed while the line was being made.');
+ const r=await rpc(method,{project_id:pid,...params});
+ if(c.state.pid!==pid||generation!==scopeGeneration)throw Error('The project changed while the line was being made.');
+ if(r.revision!=null)revisions.set(pid,Math.max(revisions.get(pid)||0,r.revision));
+ return hydrate(r.item,pid);
+}
+const voiceGenerate=(c,{text,voice='',name=''}={})=>voiceStore(c,'imk_voiceover_generate',{text,voice,name});
+const voiceSave=(c,{b64,mime,text='',name=''}={})=>voiceStore(c,'imk_voiceover_save',{b64,mime,text,name});
+// The planner's lines in JavaScript: used when the text model cannot write them.
+const VO_WPS=2.6,voSeconds=t=>{t=String(t||'');return (t.match(/[^\W\d_]+(?:'[^\W\d_]+)?/gu)||[]).length/VO_WPS+(t.match(/\d/g)||[]).length*.32+.3};
+const voSentence=t=>{t=String(t||'').trim();if(!t)return'';t=t[0].toUpperCase()+t.slice(1);return /[.!?]$/.test(t)?t:t+'.'};
+const VO_DANGLING=new Set(['a','an','and','the','or','but','of','to','with','across','into','onto','on','in','at','for','from','over','through','your','our','its','their','my','by','as']);
+function voFit(text,seconds){let words=String(text||'').split(/\s+/).filter(Boolean);if(voSeconds(words.join(' '))<=seconds)return words.join(' ');while(words.length>3&&voSeconds(words.join(' '))>seconds)words.pop();while(words.length>2&&VO_DANGLING.has(words[words.length-1].replace(/[,;:-]+$/,'').toLowerCase()))words.pop();const out=words.join(' ').replace(/[,;:-]+$/,'');return /[.!?]$/.test(out)?out:out+'.'}
+function voPoints(b){if(Array.isArray(b.features)&&b.features.some(f=>String(f||'').trim()))return b.features.map(f=>String(f||'').trim()).filter(Boolean);return String(b.idea||'').split(/[.!?;\n]+|,\s*(?:and\s+)?|\s+-\s+|\s+and\s+/).map(p=>p.trim().replace(/^[.!?,]+|[.!?,]+$/g,'')).filter(p=>p.split(/\s+/).length>=2)}
+function voSections(plan){let t=0;return (plan.sections||[]).map(s=>{const row={id:String(s.id),name:String(s.name||s.id),role:String(s.role||''),start:+t.toFixed(2),length:+(+s.length||0).toFixed(2),on_screen_text:String(s.text||'')};t+=+s.length||0;return row})}
+function builtinLines(b,plan){const sections=voSections(plan),total=sections.reduce((a,s)=>a+s.length,0),title=String(b.title||'').trim(),code=String(b.island_code||'').trim(),points=voPoints(b),lines=[];let used=0;
+ for(const s of sections){let text='',at=s.start+.25,whole=false;
+  // A name is never cut short: a hook too short for "Welcome to ..." says the title alone.
+  if(s.role==='hook'){if(title){text='Welcome to '+title+'.';whole=true;if(voSeconds(text)>Math.max(1.2,s.length-.45))text=voSentence(title)}else if(points.length){text=voSentence(points[0]);used=1}at=s.start+.3}
+  else if(s.role==='feature'&&used<points.length)text=voSentence(points[used++]);
+  else if(s.role==='end'){text=((title?'Play '+title+' now. ':'')+(code?'Island code '+code+'.':'')).trim()||(title?'':'Play now.');if(code&&voSeconds(text)>s.length+1.5)text='Island code '+code+'.';at=Math.min(s.start+.2,Math.max(Math.max(0,s.start-2),total-voSeconds(text)-.3))}
+  if(!text)continue;if(s.role!=='end'&&!whole)text=voFit(text,Math.max(1.2,s.length));
+  lines.push({id:'vo-'+s.id,section_id:s.id,text,at:+at.toFixed(2),voice:b.voice||''})}
+ return lines}
+// One line per section at most, inside its section, with the brief's voice.
+function fitLines(rows,sections,voice){const out=[],seen=new Set();for(const r of Array.isArray(rows)?rows:[]){if(!r||typeof r!=='object')continue;const text=String(r.text||'').replace(/\s+/g,' ').trim().slice(0,400);if(!text)continue;
+  let s=sections.find(x=>x.id===String(r.section_id||''));const at0=Number(r.at);if(!s&&Number.isFinite(at0))s=[...sections].reverse().find(x=>x.start<=at0+1e-6);if(!s||seen.has(s.id))continue;seen.add(s.id);
+  const hi=s.start+Math.max(0,s.length-.5),at=Number.isFinite(at0)?Math.min(hi,Math.max(s.start,at0)):s.start+Math.min(.3,s.length/4);
+  out.push({id:'vo-'+s.id,section_id:s.id,text,at:+at.toFixed(2),voice})}
+ return out.sort((a,b)=>a.at-b.at)}
+/* Voice-over lines written by the chosen text model for the plan's sections and their lengths;
+   the built-in lines when the model is unavailable or answers badly. The returned plan keeps the
+   brief's ai_voiceover and voice so imk_trailer_build speaks and places every line. */
+async function writeLines(c,{brief,plan,model}={}){
+ if(!plan||typeof plan!=='object'||plan.kind==='gameplay_video'||!Array.isArray(plan.sections)||!plan.sections.length)return plan;
+ const b={...(plan.brief||{}),...(brief||{})},voice=String(b.voice||''),sections=voSections(plan),total=+sections.reduce((a,s)=>a+s.length,0).toFixed(2);
+ const keep={...plan,brief:{...(plan.brief||{}),ai_voiceover:true,voice}};
+ const fallback=()=>(Array.isArray(plan.voiceover)&&plan.voiceover.length?plan.voiceover:builtinLines(b,plan)).map(l=>({...l,voice:l.voice||voice}));
+ const system='You write the voice-over for a short Fortnite island trailer made in UEFN. Reply with JSON only, no prose: {"lines":[{"section_id":string,"text":string,"at":seconds}]}. '+
+  'At most one line per section; a section may stay silent, and the action montage should. "at" is seconds from the start of the video, inside its section, about 0.3 s after the section starts. '+
+  'Each line must be said before its section ends: about 2.5 words per second of the section length, minus half a second. The hook names the island; each feature line sells one thing from the brief; '+
+  'the end card line gives the island title and the island code (read digit by digit, so keep it short). Talk to players, energetic and friendly, General Audience safe, no violent words, and claim nothing the brief does not say.';
+ const user=JSON.stringify({brief:{title:b.title||'',idea:b.idea||'',island_code:b.island_code||'',features:Array.isArray(b.features)?b.features:[],style:b.style||{}},total_seconds:total,sections});
+ try{
+  const r=await host('llm.complete',{system,user,model:model||''});
+  if(!r?.ok||!r.text)throw Error(r?.error||'The model returned nothing.');
+  const text=String(r.text),a=text.indexOf('{'),z=text.lastIndexOf('}');if(a<0||z<=a)throw Error('The model did not return voice-over lines.');
+  const lines=fitLines(JSON.parse(text.slice(a,z+1)).lines,sections,voice);
+  if(!lines.length)throw Error('The model wrote no usable voice-over lines.');
+  return {...keep,voiceover:lines,voiceover_writer:'ai:'+(r.model||model||'default')};
+ }catch(e){return {...keep,voiceover:fallback(),voiceover_writer:'built-in',voiceover_error:errorSummary(e).message}}
+}
 async function demoMedia(c){
  const pid=c.state.pid,generation=scopeGeneration;
  if(!pid)throw Error('Open a project before adding demo footage.');
@@ -288,7 +349,7 @@ async function putNow(p){
  for(const row of wanted){
   if(row.demo)continue;
   const prior=current.video?.media?.find(m=>m.id===row.id);
-  const keys=row.source_kind==='linked'?['name','asset_ref','hue','scenes']:['name','kind','asset_ref','w','h','duration','hue','scenes','frame_refs','wave_ref'];
+  const keys=row.source_kind==='linked'?['name','asset_ref','hue','scenes']:['name','kind','asset_ref','w','h','duration','hue','scenes','frame_refs','wave_ref','vo'];
   const fields=subset(row,keys);
   if(!prior||!same(fields,subset(prior,keys)))await change('imk_media_put',{media_id:row.id,fields});
  }
@@ -582,5 +643,5 @@ function onProjectChanged(e){if(!app||(window.IMKAcceptance?.running||window.IMK
 async function refresh(event){if(!app)return;await refreshList();if(app?.state.pid)await refreshCurrent(true)}
 window.addEventListener('message',async ev=>{if(ev.source&&ev.source!==parent||ev.data?.channel!==channel)return;const d=ev.data;if(pending.has(d.id)){const p=pending.get(d.id);clearTimeout(p.timer);pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error||'Ducky bridge error'));return}const e=d.event;if(!e)return;if(e.type==='panel.visibility'){if(typeof e.visible!=='boolean')return;IMK.hidden=!e.visible;if(IMK.hidden){stopRenderPoll();app?.pause();cancelAnimationFrame(app?.raf)}else if(app){app.last=performance.now();app.loop();resumeRenderPoll()}}if(e.type==='plugin_scope_changed'){cancelUploads();stopRenderPoll();scopeGeneration++;app?.pause();if(app){app.loading=true;app.setState({pid:null,tab:'home',projects:[],saveState:''});clearTimeout(app.st);app.loading=false}pickedPreviews.clear();revisions.clear();assets.clear();uploads.clear();uriUploads.clear();urls.forEach(u=>URL.revokeObjectURL(u));urls.clear();refresh({})}if(e.type==='appearance_theme'){const vars=JSON.stringify(e.vars||{});if(vars!==lastTheme){const first=!lastTheme;lastTheme=vars;if(!first&&app){app.queue();app.draw(app.tNow||0)}}}if(e.type==='imk_project_changed')onProjectChanged(e);if(e.type==='imk_job_changed'&&app&&!IMK.hidden){resumeRenderPoll()}if(e.type==='imk_action'&&(e.action||e.payload?.action)==='artwork.render'){const action=e.action?e:e.payload;const job=await rpc('imk_artwork_job_get',{job_id:action.job_id}).catch(()=>null);if(job?.item?.origin_id!==origin)await artwork(action).catch(error=>app?.toast(error.message));return}if(e.type==='imk_action'&&app){await refresh(e);if(e.payload?.tab)app.setState({tab:e.payload.tab})}});
 async function fonts(){if(!window.IMKFontsReady)throw Error('Bundled content fonts are unavailable.');await window.IMKFontsReady;if(window.IMKFontError)throw Error(window.IMKFontError);IMK.fontsReady=true;return true}
-window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,later,put,del,duplicate,variant:variantAction,idle:()=>chain,pending:pid=>pendingPuts.has(pid),refresh:refreshCurrent,warm:warmSoon},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},trailer:{plan:trailerPlan,build:trailerBuild,models:trailerModels,draft:trailerDraft},media:{demo:demoMedia,pick:pickMedia,watch:watchLinkedRow,dropped:droppedMedia,link:linkMedia},artwork:{download:exportArtwork,ensure:ensureArtwork,ensureSoon:ensureArtworkSoon},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
+window.IMK={errorSummary,fonts,fontsReady:false,host,rpc,origin,hidden:false,projects:{all,get,later,put,del,duplicate,variant:variantAction,idle:()=>chain,pending:pid=>pendingPuts.has(pid),refresh:refreshCurrent,warm:warmSoon},assets:{upload,download,hydrate,encode,get cancellationEpoch(){return uploadEpoch}},trailer:{plan:trailerPlan,build:trailerBuild,models:trailerModels,draft:trailerDraft},voice:{voices:voiceVoices,generate:voiceGenerate,save:voiceSave,writeLines,builtinLines},media:{demo:demoMedia,pick:pickMedia,watch:watchLinkedRow,dropped:droppedMedia,link:linkMedia},artwork:{download:exportArtwork,ensure:ensureArtwork,ensureSoon:ensureArtworkSoon},readiness,jobs:{render,cancel:cancelRender,analyze,record},color,alpha,hue,attach(c){app=c;resumeRenderPoll();window.IMKBoot?.mark('react-mounted');window.IMKDiagnostics?.attach(c);window.IMKGolden?.attach(c);fonts().then(()=>{if(app===c){c.forceUpdate();c.queue();c.draw(c.tNow||0)}}).catch(e=>c.toast(e.message));host('plugin.subscribe',{types:['imk_project_changed','imk_job_changed','imk_action','imk_qa_request','plugin_scope_changed','panel.visibility']}).catch(e=>c.toast(e.message))},detach(c){stopRenderPoll();cancelUploads();window.IMKDiagnostics?.detach(c);window.IMKGolden?.detach(c);if(app===c)app=null;urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}};
 })();

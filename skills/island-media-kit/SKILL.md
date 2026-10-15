@@ -75,11 +75,22 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    expected_revision)` (the row keeps its asset). Only rows with a `flag` block a
    ProRes master. Continuous gameplay with no hard cuts yields one scene per clip;
    the Auto Trailer planner slices long scenes into 3 s moments by itself.
-6a. **Voice-over**: `imk_voices()` lists the voices Ducky's AI speaks with (Windows voices on
-   this PC and plugin voices such as ElevenLabs; ids like `windows:Microsoft David` or
-   `plugin:<plugin>:<voice>`). `imk_voiceover_generate(project_id, text, voice)` speaks the script
-   and adds it as an audio media row (`item.id`); pass it as `brief.voice_media_id` and the
-   trailer plays it on its own lane with the music ducked under it.
+6a. **Voice-over** (many short lines per video, each at its own time): `imk_voices()` lists the
+   voices Ducky's AI speaks with (Windows voices on this PC and plugin voices such as ElevenLabs;
+   ids like `windows:Microsoft David` or `plugin:<plugin>:<voice>`). A voice-over line is an
+   audio media row that keeps its words: `vo={"text","voice","source":"tts"|"mic"}`; it plays
+   on the sequence's **voice-over track** (the lane with `vo: true`, made right under the main
+   track when missing). One call per line:
+   `imk_voiceover_generate(project_id, text, voice, sequence_id, at=seconds)` speaks the line,
+   stores it and puts it at `at` seconds on the voice-over track (`item` is the media row,
+   `placed.clip_id/start`); `sequence_id` without `at` appends it after the last line; neither
+   only stores it. A line that would talk over the one before starts when that one ends.
+   Keep a line to what fits its moment (about 2.5 words a second). Fix a line with
+   `imk_voiceover_update(project_id, media_id, text, voice)`: new audio, same row; its clips in
+   every video keep their start and take the new length. A microphone take is
+   `imk_voiceover_save(project_id, b64, mime, text, sequence_id, at)`. Move or delete line clips
+   with the timeline tools (step 5); `imk_media_remove` deletes a line and its clips. Lines say
+   only what the island really has (General Audience).
 6b. **Generate video** (the wizard's engine; one call to plan, one to build). For a Discover
    gameplay video set `brief.video_type="gameplay_video"` (and optionally `gameplay_media_id`,
    `gameplay_start`): the plan is one unedited take from the lobby, no text or added sound.
@@ -100,6 +111,14 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    look and energy effects, section text on an overlay lane, the end card (title,
    island code, logo), music with a fade. It replaces the sequence's clips in one
    undo step; then export as in step 8.
+   AI voice-over: set `brief.ai_voiceover=true` and `brief.voice=<voice id>`; the plan then
+   carries `item.voiceover=[{id,section_id,text,at,voice}]` (`at` = seconds from the video
+   start; built-in lines say the title over the hook, one selling point per feature from
+   `brief.features` or the idea, nothing over the montage, the title and island code over the
+   end card). Rewrite the lines to fit the sections' lengths and pass the plan back as `draft`
+   (an empty list keeps the video silent). `imk_trailer_build` speaks every line (a line whose
+   words and voice were already spoken is reused), places each at its `at` on the voice-over
+   track and ducks the music under it. `brief.voice_media_id` still lays one whole recording.
 7. **Attest** (ProRes master only): trailer rules 0..4, gameplay rules 0..3:
    `imk_timeline_attest(payload={"index":i,"value":true})` for every index, only
    after the user confirmed them. `imk_render_config(project_id, sequence_id, kind)`
@@ -162,7 +181,7 @@ every mutation with an inverse changeset and emits `imk_project_changed` /
 `imk_job_changed`. `imk_timeline_*` actions also accept `context`
 (`{"tNow","selection","snap","ripple","pps"}`) mirroring panel state.
 
-## Registered actions (128)
+## Registered actions (129)
 
 `imk_action_catalog` is authoritative. Names: imk_action_catalog, imk_artwork_adjust,
 imk_artwork_box, imk_artwork_clear, imk_artwork_complete, imk_artwork_execute,
@@ -196,4 +215,5 @@ imk_timeline_range_in, imk_timeline_range_out, imk_timeline_redo,
 imk_timeline_remove_media, imk_timeline_selection, imk_timeline_split,
 imk_timeline_target, imk_timeline_track_toggle, imk_timeline_transition,
 imk_timeline_trim_left, imk_timeline_trim_right, imk_timeline_undo, imk_trailer_build, imk_trailer_get, imk_trailer_plan,
-imk_variant_get, imk_variant_remove_b, imk_variant_switch.
+imk_variant_get, imk_variant_remove_b, imk_variant_switch, imk_voiceover_generate,
+imk_voiceover_save, imk_voiceover_update, imk_voices.

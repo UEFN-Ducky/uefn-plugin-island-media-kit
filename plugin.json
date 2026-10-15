@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -6887,7 +6887,7 @@
           "id": "island-media-kit.imk_trailer_build",
           "label": "Trailer build",
           "group": "Island Media Kit",
-          "description": "Lay an Auto Trailer plan on a sequence: shots on the main track with the look, effects and\ntransitions, section text on an overlay lane, the end card (title, island code, logo) and the\nmusic bed. Replaces the sequence's clips in one undoable step. ``plan`` defaults to the stored plan.",
+          "description": "Lay an Auto Trailer plan on a sequence: shots on the main track with the look, effects and\ntransitions, section text on an overlay lane, the end card (title, island code, logo) and the\nmusic bed. Replaces the sequence's clips in one undoable step. ``plan`` defaults to the stored plan.\nA plan with voice-over lines (brief.ai_voiceover) has each line spoken first, with its own voice\nor brief.voice, stored as a voice-over line and placed at its time on the voice-over track;\nthe music ducks under it.",
           "inputs": [
             {
               "id": "arguments",
@@ -7254,7 +7254,7 @@
           "id": "island-media-kit.imk_voiceover_generate",
           "label": "Voiceover generate",
           "group": "Island Media Kit",
-          "description": "Speak a voice-over script with a Ducky voice and add it to the project as an audio clip\n(returns the media row; place it with imk_timeline_place_media or use it in imk_trailer_plan's brief.voice_media_id).",
+          "description": "Speak one voice-over line with a Ducky voice (id from imk_voices) and keep it as a voice-over\nline: an audio media row with vo={text, voice, source:\"tts\"}. Give at (seconds from the start\nof the video) to put it on the voice-over track of sequence_id (default: the current video);\nsequence_id alone puts it after the last line. Call once per line to voice a whole video.",
           "inputs": [
             {
               "id": "arguments",
@@ -7289,6 +7289,27 @@
               "type": "text",
               "required": false,
               "description": "Optional action argument."
+            },
+            {
+              "id": "sequence_id",
+              "label": "Sequence id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "at",
+              "label": "At",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "origin_id",
+              "label": "Origin id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
             }
           ],
           "outputs": [
@@ -7314,7 +7335,7 @@
           "id": "island-media-kit.imk_voiceover_save",
           "label": "Voiceover save",
           "group": "Island Media Kit",
-          "description": "Store a recorded voice-over take (base64 audio) in the project as an audio clip.",
+          "description": "Store a recorded voice-over take (base64 audio) as a voice-over line with its words in text\n(vo.source \"mic\"). Give at (seconds) and/or sequence_id to put it on the voice-over track.",
           "inputs": [
             {
               "id": "arguments",
@@ -7346,6 +7367,101 @@
             {
               "id": "name",
               "label": "Name",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "text",
+              "label": "Text",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "sequence_id",
+              "label": "Sequence id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "at",
+              "label": "At",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "origin_id",
+              "label": "Origin id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_voiceover_update",
+          "label": "Voiceover update",
+          "group": "Island Media Kit",
+          "description": "Re-speak a voice-over line in place: new audio for the same media row (new words in text,\nor another voice; either defaults to the line's own). Every clip of the line, in every video,\nkeeps its start and takes the new length; lines after a longer one move along.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "media_id",
+              "label": "Media id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "text",
+              "label": "Text",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "voice",
+              "label": "Voice",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "origin_id",
+              "label": "Origin id",
               "type": "text",
               "required": false,
               "description": "Optional action argument."
@@ -16889,6 +17005,81 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_voiceover_save",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_voiceover_update",
+          "label": "Voiceover update",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_voiceover_update parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_voiceover_update",
                 "x": 480,
                 "y": 0,
                 "config": {}

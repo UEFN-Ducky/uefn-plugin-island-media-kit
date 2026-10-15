@@ -434,6 +434,21 @@ def build(api, core):
             result.append({"id": ident, "start": start, "end": end, "tag": tag, "score": score, "flag": flag})
         return result
 
+    def vo_checked(value):
+        """A voice-over line's words, voice and source (spoken by a voice, or a microphone take)."""
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ValueError("vo must be an object {text, voice, source}.")
+        words, voice, source = value.get("text", ""), value.get("voice", ""), value.get("source", "tts")
+        if not isinstance(words, str) or len(words) > 4000 or any(ord(c) < 32 and c not in "\n\r\t" for c in words):
+            raise ValueError("Voice-over text must be at most 4000 characters.")
+        if not isinstance(voice, str) or len(voice) > 200 or any(ord(c) < 32 for c in voice):
+            raise ValueError("Voice-over voice must be at most 200 characters.")
+        if source not in ("tts", "mic"):
+            raise ValueError("Voice-over source must be tts or mic.")
+        return {"text": words, "voice": voice, "source": source}
+
     def metadata_checked(pid, mid, fields):
         if not isinstance(fields, dict):
             raise ValueError("Supply media fields.")
@@ -491,13 +506,19 @@ def build(api, core):
             if not derived["mime"].startswith("image/"):
                 raise ValueError("Preview and waveform assets must be images.")
         hue = integer(fields.get("hue", HUES[0]), "Media hue", 0, 359)
-        return {"id": mid, "name": text(fields.get("name", source["name"]), "media name"),
+        vo = vo_checked(fields.get("vo"))
+        if vo is not None and kind != "audio":
+            raise ValueError("Only audio media can be a voice-over line.")
+        row = {"id": mid, "name": text(fields.get("name", source["name"]), "media name"),
                 "kind": kind, "hue": hue, "scenes": scenes_checked(fields.get("scenes"), duration),
                 "w": width, "h": height, "duration": duration, "asset_ref": aid,
                 "mime": source["mime"], "size": source["size"], "sha256": source["sha256"],
                 "frame_refs": refs, "wave_ref": wave, "fps": None, "timebase": None,
                 "metadata_origin": "browser_probe_unverified", "decode_verified": False,
                 "scene_origin": "source_or_manual_unverified" if fields.get("scenes") is not None else None}
+        if vo is not None:
+            row["vo"] = vo
+        return row
 
     def revive(aid):
         """An undone removal brings the media back: its asset bytes were kept for undo, so the asset
@@ -533,6 +554,9 @@ def build(api, core):
                 # (repairing rows whose identity was rounded by an older browser save).
                 linked_keys = ("source_kind", "linked_source_id", "ingest_job_id", "ingest_status", "proxy_asset_ref")
                 row.update({k: previous[k] for k in linked_keys if k in previous})
+            # A put that does not mention vo (a rename, scene rows) keeps the line's words; vo=None clears them.
+            if previous and previous.get("asset_ref") == row.get("asset_ref") and previous.get("vo") and "vo" not in fields:
+                row["vo"] = previous["vo"]
             if previous and previous.get("asset_ref") == row.get("asset_ref") and previous.get("metadata_verified") is True and previous.get("metadata_sha256") == row.get("sha256"):
                 native_keys = ("metadata_verified", "metadata_origin", "decode_verified", "metadata_sha256",
                     "fps", "nativeFPS", "timebase", "duration", "w", "h", "has_audio", "audio_channels",

@@ -269,6 +269,78 @@ def build(api, core):
         except (ValueError,KeyError,TypeError,PermissionError,ZeroDivisionError) as exc:
             return failure(exc)
 
+    def voiceover_place(project_id='', sequence_id='', media_id='', at=None, origin_id=''):
+        """Put a voice-over line on a sequence's voice-over track (created under the main track when
+        missing) at ``at`` seconds, or after the last line. One undoable timeline step; the voice-over
+        tools call it when they are given a sequence or a time."""
+        try:
+            project_id=core.safe_id(project_id)
+            with mutex:
+                key=scope_key(project_id,origin_id)
+                capture={}
+                def mutate(doc):
+                    v,active=select_video(doc,sequence_id)
+                    h=get_history(key,v.get('seqCur'))
+                    old=tl.snapshot(v)
+                    new,clip_id=tl.place_voiceover(v,media_id,at)
+                    invalidate(new)
+                    proposed=deepcopy(h)
+                    proposed['hist'].append(old)
+                    if len(proposed['hist'])>150:
+                        proposed['hist'].pop(0)
+                    proposed['fut']=[]
+                    proposed['burst_until']=0
+                    clip=next(c for c in new['clips'] if c['id']==clip_id)
+                    capture.update(history=proposed,clip_id=clip_id,start=clip['start'],track=clip['track'],sequence_id=v.get('seqCur'))
+                    return merge_video(doc,new,active)
+                response=dict(ok=False,code='not_found',error='Project unavailable')
+                for _attempt in range(3):
+                    doc=core.get_project(project_id)
+                    if doc is None:
+                        break
+                    response=core.mutate(project_id,doc.get('revision'),'imk_voiceover_place',mutate,origin_id=origin_id)
+                    if response.get('code')!='revision_conflict':
+                        break
+                if response.get('ok') and capture:
+                    histories[key]=capture['history']
+                    response.update(clip_id=capture['clip_id'],start=capture['start'],track=capture['track'],sequence_id=capture['sequence_id'],
+                                    undo_count=len(capture['history']['hist']),redo_count=len(capture['history']['fut']))
+                return response
+        except (ValueError,KeyError,TypeError,PermissionError) as exc:
+            return failure(exc)
+    # The voice-over tools (media module) place lines through this, so placement shares the timeline's history.
+    core.voiceover_place=voiceover_place
+
+    def speak_plan_lines(project_id, stored):
+        """Give every voice-over line of a plan its audio: a line whose words and voice were already
+        spoken in this project reuses that media row, the others are spoken now. Returns
+        (plan, number spoken); raises ValueError with the voice's own message when one fails."""
+        lines=[dict(l) for l in (stored.get('voiceover') or []) if isinstance(l,dict) and str(l.get('text') or '').strip()]
+        if not lines:
+            return stored,0
+        doc=core.get_project(project_id) or {}
+        rows=[m for m in (doc.get('video') or {}).get('media',[]) if m.get('kind')=='audio' and isinstance(m.get('vo'),dict)]
+        brief=stored.get('brief') or {}
+        speak=getattr(core,'voiceover_line',None)
+        spoken=0
+        for line in lines:
+            voice=str(line.get('voice') or brief.get('voice') or '')
+            text=str(line['text']).strip()
+            row=next((m for m in rows if m['id']==line.get('media_id') and m['vo'].get('text')==text),None) or \
+                next((m for m in rows if m['vo'].get('text')==text and m['vo'].get('voice')==voice and m['vo'].get('source')=='tts'),None)
+            if row is None:
+                if speak is None:
+                    raise ValueError('Voice-overs are unavailable: the media module is not loaded')
+                made=speak(project_id,text,voice)
+                if not made.get('ok'):
+                    raise ValueError('Voice-over line "'+text[:40]+'": '+str(made.get('error') or 'could not be spoken'))
+                row=made['item']
+                rows.append(row)
+                spoken+=1
+            line['media_id']=row['id']
+            line['voice']=voice
+        return dict(stored,voiceover=lines),spoken
+
     def trailer_key(project_id, sequence_id):
         return 'trailer.'+project_id+'.'+(sequence_id or 'current')
 
@@ -313,11 +385,29 @@ def build(api, core):
         """Lay an Auto Trailer plan on a sequence: shots on the main track with the look, effects and
         transitions, section text on an overlay lane, the end card (title, island code, logo) and the
         music bed. Replaces the sequence's clips in one undoable step. ``plan`` defaults to the stored plan.
+        A plan with voice-over lines (brief.ai_voiceover) has each line spoken first, with its own voice
+        or brief.voice, stored as a voice-over line and placed at its time on the voice-over track;
+        the music ducks under it.
         """
         try:
             project_id=core.safe_id(project_id)
             if plan is not None and not isinstance(plan,dict):
                 raise ValueError('plan must be an object')
+            spoken=0
+            doc=core.get_project(project_id)
+            if doc is None:
+                return dict(ok=False,error='Project unavailable',code='not_found')
+            v0,_=select_video(doc,'' if new_sequence else sequence_id)
+            source=plan if isinstance(plan,dict) else (None if new_sequence else api.data.get(trailer_key(project_id,v0.get('seqCur'))))
+            if isinstance(source,dict) and source.get('sections') and source.get('voiceover'):
+                checked=trailer_module.plan(v0,source.get('brief'),source.get('target',24),source.get('seed',0),None,source)
+                if checked.get('voiceover'):
+                    # Speaking is slow and stores audio, so a stale revision is refused before it starts.
+                    if expected_revision is None or int(expected_revision)!=int(doc.get('revision',0)):
+                        return dict(ok=False,code='revision_conflict',error='The project changed. Reload before editing.',revision=doc.get('revision'))
+                    plan,spoken=speak_plan_lines(project_id,checked)
+                    if spoken:
+                        expected_revision=(core.get_project(project_id) or {}).get('revision')
             with mutex:
                 key=scope_key(project_id,origin_id)
                 capture={}
@@ -361,7 +451,8 @@ def build(api, core):
                 if response.get('ok') and capture:
                     histories[key]=capture['history']
                     response.update(plan=capture['plan'],clips=capture['clips'],duration=capture['duration'],sequence_id=capture['sequence_id'],
-                                    undo_count=len(capture['history']['hist']),redo_count=len(capture['history']['fut']))
+                                    undo_count=len(capture['history']['hist']),redo_count=len(capture['history']['fut']),
+                                    voiceover_lines=len(capture['plan'].get('voiceover') or []),voiceover_spoken=spoken)
                 return response
         except (ValueError,KeyError,TypeError,PermissionError,ZeroDivisionError) as exc:
             return failure(exc)
