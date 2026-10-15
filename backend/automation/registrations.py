@@ -1,6 +1,6 @@
 """Literal MCP, RPC and node adapters; signatures copied from domain sources."""
 
-REGISTERED_NAMES = ["imk_shots_start","imk_shots_get","imk_shots_cancel","imk_artwork_materialize","imk_qa_request", "imk_qa_get","imk_export_sequence","imk_golden_get","imk_golden_request","imk_action_catalog","imk_artwork_adjust","imk_artwork_box","imk_artwork_clear","imk_artwork_complete","imk_artwork_execute","imk_artwork_exports","imk_artwork_get","imk_artwork_job_get","imk_artwork_job_restore","imk_artwork_layout","imk_artwork_overlay","imk_artwork_override","imk_artwork_render","imk_artwork_runtime","imk_artwork_source","imk_artwork_specs","imk_artwork_variant","imk_asset_begin","imk_asset_commit","imk_asset_get","imk_asset_bundle","imk_asset_list","imk_asset_putchunk","imk_asset_remove","imk_asset_undo","imk_edit_presets","imk_gateway_capabilities","imk_gateway_generate","imk_gateway_operation","imk_media_get","imk_media_ingest_get","imk_media_ingest_retry","imk_media_demo","imk_media_link","imk_trailer_plan","imk_trailer_get","imk_trailer_build","imk_voices","imk_voiceover_generate","imk_voiceover_update","imk_voiceover_save","imk_export_folder","imk_export_save","imk_export_reveal","imk_media_list","imk_media_probe","imk_media_put","imk_media_remove","imk_policy_attest","imk_project_create","imk_project_delete","imk_project_duplicate","imk_project_get","imk_project_list","imk_project_rename","imk_project_restore","imk_project_save","imk_render_background_start","imk_render_cancel","imk_render_claim","imk_render_complete","imk_render_config","imk_render_create","imk_render_fail","imk_render_get","imk_render_list","imk_render_native_execute","imk_render_progress","imk_render_recover","imk_render_restore","imk_render_runtime_install","imk_render_runtime_status","imk_render_source_decode","imk_render_source_get","imk_render_source_url","imk_rules_get","imk_selftest","imk_sequence_apply","imk_sequence_delete","imk_sequence_new","imk_sequence_rename","imk_sequence_switch","imk_sequence_tag","imk_submission_readiness","imk_timeline_apply","imk_timeline_aspect","imk_timeline_attest","imk_timeline_clip_patch","imk_timeline_close_gap","imk_timeline_delete","imk_timeline_duplicate","imk_timeline_effect","imk_timeline_filter","imk_timeline_get","imk_timeline_history_clear","imk_timeline_marker_add","imk_timeline_marker_remove","imk_timeline_mode","imk_timeline_move","imk_timeline_navigation","imk_timeline_place_media","imk_timeline_place_text","imk_timeline_preview","imk_timeline_range_clear","imk_timeline_range_in","imk_timeline_range_out","imk_timeline_redo","imk_timeline_remove_media","imk_timeline_selection","imk_timeline_split","imk_timeline_target","imk_timeline_track_toggle","imk_timeline_transition","imk_timeline_trim_left","imk_timeline_trim_right","imk_timeline_undo","imk_variant_get","imk_variant_remove_b","imk_variant_switch"]
+REGISTERED_NAMES = ["imk_shots_start","imk_shots_get","imk_shots_cancel","imk_artwork_materialize","imk_qa_request", "imk_qa_get","imk_export_sequence","imk_golden_get","imk_golden_request","imk_action_catalog","imk_artwork_adjust","imk_artwork_box","imk_artwork_clear","imk_artwork_complete","imk_artwork_execute","imk_artwork_exports","imk_artwork_get","imk_artwork_job_get","imk_artwork_job_restore","imk_artwork_layout","imk_artwork_overlay","imk_artwork_override","imk_artwork_render","imk_artwork_runtime","imk_artwork_source","imk_artwork_specs","imk_artwork_variant","imk_asset_begin","imk_asset_commit","imk_asset_get","imk_asset_bundle","imk_asset_list","imk_asset_putchunk","imk_asset_remove","imk_asset_undo","imk_edit_presets","imk_gateway_capabilities","imk_gateway_generate","imk_gateway_operation","imk_media_get","imk_media_ingest_get","imk_media_ingest_retry","imk_media_demo","imk_media_link","imk_trailer_plan","imk_trailer_get","imk_trailer_build","imk_voices","imk_media_frames","imk_media_add_picture","imk_voiceover_generate","imk_voiceover_update","imk_voiceover_save","imk_export_folder","imk_export_save","imk_export_reveal","imk_media_list","imk_media_probe","imk_media_put","imk_media_remove","imk_policy_attest","imk_project_create","imk_project_delete","imk_project_duplicate","imk_project_get","imk_project_list","imk_project_rename","imk_project_restore","imk_project_save","imk_render_background_start","imk_render_cancel","imk_render_claim","imk_render_complete","imk_render_config","imk_render_create","imk_render_fail","imk_render_get","imk_render_list","imk_render_native_execute","imk_render_progress","imk_render_recover","imk_render_restore","imk_render_runtime_install","imk_render_runtime_status","imk_render_source_decode","imk_render_source_get","imk_render_source_url","imk_rules_get","imk_selftest","imk_sequence_apply","imk_sequence_delete","imk_sequence_new","imk_sequence_rename","imk_sequence_switch","imk_sequence_tag","imk_submission_readiness","imk_timeline_apply","imk_timeline_aspect","imk_timeline_attest","imk_timeline_clip_patch","imk_timeline_close_gap","imk_timeline_delete","imk_timeline_duplicate","imk_timeline_effect","imk_timeline_filter","imk_timeline_get","imk_timeline_history_clear","imk_timeline_marker_add","imk_timeline_marker_remove","imk_timeline_mode","imk_timeline_move","imk_timeline_navigation","imk_timeline_place_media","imk_timeline_place_text","imk_timeline_preview","imk_timeline_range_clear","imk_timeline_range_in","imk_timeline_range_out","imk_timeline_redo","imk_timeline_remove_media","imk_timeline_selection","imk_timeline_split","imk_timeline_target","imk_timeline_track_toggle","imk_timeline_transition","imk_timeline_trim_left","imk_timeline_trim_right","imk_timeline_undo","imk_variant_get","imk_variant_remove_b","imk_variant_switch"]
 
 
 def install(api, actions, handler):
@@ -1087,6 +1087,47 @@ def install(api, actions, handler):
     def node_imk_media_demo(ctx):
         return handler(actions["imk_media_demo"])(ctx)
 
+    def with_pictures(result, paths):
+        """An agent's tool result carries the pictures themselves, as Ducky's view_image does."""
+        if not (isinstance(result, dict) and result.get("ok") and paths):
+            return result
+        try:
+            import json
+            from mcp.server.fastmcp import Image
+            return [json.dumps(result)] + [Image(path=path) for path in paths]
+        except Exception:
+            return result
+
+    def imk_media_frames(project_id="", media_id="", times=None, count=6, width=640):
+        return actions["imk_media_frames"](project_id=project_id, media_id=media_id, times=times, count=count, width=width)
+
+    @api.tool(name="imk_media_frames", listener=False)
+    def imk_media_frames_tool(project_id="", media_id="", times=None, count=8, width=640):
+        """Look at a video: frames at the given source times in seconds, else `count` frames spread over it (one per analysed scene when it has few). Shows you the frames; each also has its time and JPEG path (a reference for an image model)."""
+        out = imk_media_frames(project_id=project_id, media_id=media_id, times=times, count=count, width=width)
+        return with_pictures(out, [f["path"] for f in out.get("frames", [])] if isinstance(out, dict) else [])
+
+    api.register_panel_rpc("imk_media_frames", imk_media_frames)
+
+    @api.register_pipeline_node("island-media-kit.imk_media_frames")
+    def node_imk_media_frames(ctx):
+        return handler(actions["imk_media_frames"])(ctx)
+
+    def imk_media_add_picture(project_id="", path="", name="", minutes=60, asset_ref=""):
+        return actions["imk_media_add_picture"](project_id=project_id, path=path, name=name, minutes=minutes, asset_ref=asset_ref)
+
+    @api.tool(name="imk_media_add_picture", listener=False)
+    def imk_media_add_picture_tool(project_id="", path="", name="", minutes=60, asset_ref=""):
+        """Add a picture to the project's media: the PNG/JPEG file at `path`, a stored picture (`asset_ref`, e.g. from imk_gateway_generate), or else the newest picture you made yourself in the last `minutes` (your own image generation, or Ducky's image tools). Shows you the picture; put the returned item.id in brief.logo_media_id for the end card."""
+        out = imk_media_add_picture(project_id=project_id, path=path, name=name, minutes=minutes, asset_ref=asset_ref)
+        return with_pictures(out, [out["path"]] if isinstance(out, dict) and out.get("path") else [])
+
+    api.register_panel_rpc("imk_media_add_picture", imk_media_add_picture)
+
+    @api.register_pipeline_node("island-media-kit.imk_media_add_picture")
+    def node_imk_media_add_picture(ctx):
+        return handler(actions["imk_media_add_picture"])(ctx)
+
     @api.tool(name="imk_voices", listener=False)
     def imk_voices():
         """Voices for voice-overs: Windows voices on this PC and every plugin voice Ducky's AI speaks with."""
@@ -1272,6 +1313,8 @@ def install(api, actions, handler):
         "imk_trailer_plan": imk_trailer_plan,
         "imk_export_folder": imk_export_folder,
         "imk_voices": imk_voices,
+        "imk_media_frames": imk_media_frames,
+        "imk_media_add_picture": imk_media_add_picture,
         "imk_voiceover_generate": imk_voiceover_generate,
         "imk_voiceover_update": imk_voiceover_update,
         "imk_voiceover_save": imk_voiceover_save,

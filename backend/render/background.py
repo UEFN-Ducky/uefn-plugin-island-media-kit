@@ -609,7 +609,7 @@ def build(api,core,actions):
             if folder:
                 path=Path(str(folder)).expanduser()
                 if not path.is_absolute():
-                    raise ValueError("Give a full folder path, for example C:\\Users\\you\\Videos.")
+                    raise ValueError("Give a full folder path, for example D:\\Videos\\Trailers.")
                 path.mkdir(parents=True,exist_ok=True)
                 data.put("export.folder",dict(path=str(path),updated=int(time.time()*1000)))
             stored=(data.get("export.folder") or {}).get("path")
@@ -637,7 +637,7 @@ def build(api,core,actions):
                 # A one-off destination; the remembered export folder stays as it is.
                 target_dir=Path(str(folder)).expanduser()
                 if not target_dir.is_absolute():
-                    return dict(ok=False,code="folder_unavailable",error="Give a full folder path, for example C:\\Users\\you\\Videos.")
+                    return dict(ok=False,code="folder_unavailable",error="Give a full folder path, for example D:\\Videos\\Trailers.")
             else:
                 chosen=imk_export_folder()
                 if not chosen.get("ok"):

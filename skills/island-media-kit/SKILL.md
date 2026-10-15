@@ -75,6 +75,12 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
    expected_revision)` (the row keeps its asset). Only rows with a `flag` block a
    ProRes master. Continuous gameplay with no hard cuts yields one scene per clip;
    the Auto Trailer planner slices long scenes into 3 s moments by itself.
+   **Look at the footage**: `imk_media_frames(project_id, media_id, count=8)` shows you frames
+   spread over a video (`times=[s, ...]` for chosen source seconds); each frame also has its
+   JPEG `path`, a reference for an image model. **A picture you made** (your own image
+   generation or Ducky's image tools): `imk_media_add_picture(project_id, name="End card
+   picture")` adds the newest one (or the file at `path`) as an image media row; its `item.id`
+   is the `logo_media_id` of the end card.
 6a. **Voice-over** (many short lines per video, each at its own time): `imk_voices()` lists the
    voices Ducky's AI speaks with (Windows voices on this PC and plugin voices such as ElevenLabs;
    ids like `windows:Microsoft David` or `plugin:<plugin>:<voice>`). A voice-over line is an
@@ -192,7 +198,7 @@ imk_artwork_variant, imk_asset_begin, imk_asset_commit, imk_asset_get, imk_asset
 imk_asset_putchunk, imk_asset_remove, imk_asset_undo, imk_edit_presets,
 imk_export_folder, imk_export_reveal, imk_export_save, imk_export_sequence, imk_gateway_capabilities, imk_gateway_generate,
 imk_gateway_operation, imk_golden_get, imk_golden_request, imk_media_get,
-imk_media_demo, imk_media_ingest_get, imk_media_ingest_retry, imk_media_link, imk_media_list,
+imk_media_demo, imk_media_ingest_get, imk_media_ingest_retry, imk_media_add_picture, imk_media_frames, imk_media_link, imk_media_list,
 imk_media_probe, imk_media_put, imk_media_remove, imk_policy_attest,
 imk_project_create, imk_project_delete, imk_project_duplicate, imk_project_get,
 imk_project_list, imk_project_rename, imk_project_restore, imk_project_save,

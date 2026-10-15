@@ -28,7 +28,7 @@ c.state={...c.state,pid:'p',projName:'Duck',vMode:'trailer',lanes:[{id:'V1',main
   c.atNext();await new Promise(r=>setImmediate(r));
   assert.equal(c.state.atStep,'plan');assert.ok(calls.some(x=>x[0]==='plan'&&x[1]==='gameplay_video'&&x[2]===30));assert.ok(!calls.some(x=>x[0]==='analyze'),'gameplay takes need no shot analysis');
   const brief=calls.find(x=>x[0]==='plan')[3];
-  assert.equal(brief.ai_voiceover,false,'gameplay videos never get AI voice-over');assert.deepEqual(brief.models,{plan:'',script:'',images:''},'the AI team travels on the brief; empty is built-in');
+  assert.equal(brief.ai_voiceover,false,'gameplay videos never get AI voice-over');assert.deepEqual(brief.models,{plan:'',script:'',images:'none'},'the AI team travels on the brief; empty is built-in, a gameplay video makes no pictures');
   assert.equal(brief.music_media_id,null);assert.equal(brief.voice_media_id,null);assert.equal(brief.voice,'windows:David');
   await c.atBuild();
   assert.deepEqual(calls.find(x=>x[0]==='build'),['build',true,'Duck · gameplay']);assert.equal(c.state.atOpen,false);

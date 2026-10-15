@@ -12,6 +12,10 @@ import uuid
 
 JOBS = ("make_video", "fix_issues", "end_card_picture")
 MAX_TEXT = 600
+# Codex in code mode makes pictures with tools.image_gen__imagegen inside exec and saves them under
+# CODEX_HOME/generated_images; imk_media_add_picture picks the newest one up from there.
+OWN_PICTURE = ("Make it with your own image generation tool (Codex: tools.image_gen__imagegen({prompt}) in exec), describing what the frames you looked at show, "
+               "then imk_media_add_picture(project_id, name=\"End card picture\") adds the newest picture you made to the project and shows it to you.")
 
 
 def _clean(value, limit=MAX_TEXT):
@@ -63,35 +67,45 @@ def _brief_block(project, brief):
         else:
             text += "- Voice-over: none\n"
     images = b.get("image_gateway") or ""
-    if images and not gameplay:
-        text += "- Pictures: you may make ONE end-card picture with image gateway " + _clean(images, 80) + " (it costs money; the person approved one)\n"
+    pick = str((b.get("models") if isinstance(b.get("models"), dict) else {}).get("images") or "")
+    if not gameplay and pick != "none" and (images or not b.get("logo_media_id")):
+        text += ("- End-card picture: make ONE yourself (the person approved it)" + ("; if you cannot make pictures, image gateway " + _clean(images, 80) if images else "") + "\n")
     return text, gameplay
 
 
 def make_video_task(project, brief, name):
     block, gameplay = _brief_block(project, brief)
     pid = project.get("id")
+    gateway = (brief or {}).get("image_gateway") or ""
     if gameplay:
         steps = (
-            "1. Look at the recordings (imk_media_get shows their thumbnails; open them with your image viewing tool) and find a take that opens at the start of the capture (the lobby) and shows real gameplay with the in-game UI.\n"
+            "1. Look at the recordings: imk_media_frames(project_id, media_id, count=8) shows you frames spread over each one. Find a take that opens at the start of the capture (the lobby) and shows real gameplay with the in-game UI.\n"
             "2. Plan it: imk_trailer_plan(project_id, brief={...video_type: \"gameplay_video\"...}, target, media_ids=[...]) and set the take's media_id and start in the draft if a better one exists.\n"
             "3. Build it into a NEW video: imk_trailer_build(project_id, plan=<the plan>, expected_revision=<current revision>, new_sequence=true, name=\"" + name + "\").\n"
         )
     else:
         steps = (
-            "1. Study the footage: run imk_shots_start on every video above and poll imk_shots_get until done; look at the frame thumbnails (imk_media_get) to learn what happens where. Skip lobby, menus and idle moments.\n"
+            "1. Learn the footage before planning. For every video: imk_media_frames(project_id, media_id, count=8) shows you frames spread over it; note what happens and when. "
+            "Run imk_shots_start on every video and poll imk_shots_get until done, then look at frames inside the strongest scenes (imk_media_frames with times=[...]). "
+            "Skip lobby, menus, loading screens and idle moments. Say briefly in the chat what the island is about and which moments are the best.\n"
             "2. Plan: imk_trailer_plan(project_id, brief={title, idea, island_code, style, video_type: \"trailer\", music_media_id, logo_media_id, ai_voiceover, voice}, target, media_ids=[...]). Then make it better: the strongest moments for the hook and each feature, energy rising into the montage, shots inside the scenes you found. Pass your edited plan back as draft to imk_trailer_plan to check it.\n"
             "3. Voice-over (only if the brief has one): one short line per section that can be said in the section's length (about 2.5 words a second), as plan.voiceover = [{section_id, text, at}] with brief.ai_voiceover = true and brief.voice set. The montage stays silent.\n"
-            "4. Pictures (only if the brief allows one and the project has no end-card logo): imk_gateway_generate(prompt, gateway_id, confirm_spend=true, project_id) for one General Audience safe picture of the island, then use it as the end-card picture.\n"
+            "4. End-card picture (only if the brief asks for one): make ONE bold picture of the island from what you saw, General Audience safe, no text, no real brands or people. "
+            + OWN_PICTURE +
+            (" If you cannot make pictures yourself, imk_gateway_generate(prompt, gateway_id=\"" + _clean(gateway, 80) + "\", confirm_spend=true, project_id) makes one (confirm_spend is the boolean true), then imk_media_add_picture(project_id, asset_ref=<its asset_ref>, name=\"End card picture\")."
+             if gateway else " The person picked no paid image model: never call imk_gateway_generate.") +
+            " Put the picture's media_id in brief.logo_media_id and plan again before you build. If no picture can be made, say why in one sentence and build without it: the end card still shows the title and island code.\n"
             "5. Build it into a NEW video: imk_trailer_build(project_id, plan=<the plan>, expected_revision=<current revision>, new_sequence=true, name=\"" + name + "\").\n"
         )
     return (
         "You are making a Fortnite island " + ("gameplay video" if gameplay else "trailer") + " for the person in the Island Media Kit (UEFN Ducky), with the imk_* tools. "
-        "Read the island-media-kit skill first. Work step by step and say in one short sentence what you are doing: the person watches this chat, and the Island Media Kit panel shows every change live.\n\n"
+        "Read the island-media-kit skill first (skill_read_subskill(pack_id=\"island-media-kit\", subskill_id=\"core\")). Work step by step and say in one short sentence what you are doing: the person watches this chat, and the Island Media Kit panel shows every change live. "
+        "If a step fails, say why in one sentence and go on with the rest: never stop before the video is built.\n\n"
         "Project: " + _clean(project.get("name"), 120) + " (project_id " + pid + "). Make a NEW video named \"" + name + "\"; never change or delete the person's other videos or media. "
         "Read the current revision (imk_project_get) before every change and pass it as expected_revision; on revision_conflict read it again and retry.\n\n"
         + block + "\nSteps:\n" + steps +
         "Last: check the new video (length, 16:9, and for a trailer no General Audience flagged moments) and fix what fails. Do not export unless the person asks. "
+        + ("" if gameplay else "Text, music, voice-over and an end card make this a cut for sharing (MP4); Epic's Discover upload wants plain gameplay. The person chose them, so make it and say so once at the end. ") +
         "End with three or four sentences: what you made, how long it is, and that the General Audience rules in the Export panel are theirs to confirm."
     )
 
@@ -120,15 +134,21 @@ def fix_issues_task(project, sequence, checks):
 def picture_task(project, brief, gateway):
     b = brief if isinstance(brief, dict) else {}
     style = b.get("style") if isinstance(b.get("style"), dict) else {}
+    if not gateway:
+        fallback = "3. If you cannot make pictures yourself, say so in one sentence and stop: the person can pick a paid image model in the wizard.\n"
+    else:
+        fallback = (
+            "3. Otherwise generate it: imk_gateway_generate(prompt, gateway_id=\"" + _clean(gateway, 80) + "\", confirm_spend=true, project_id) (confirm_spend is the boolean true): the person approved one paid picture. "
+            "If it fails because the account may not use that model (403), try once more with model=\"dall-e-3\"; for any other failure say the reason the tool gave and stop.\n"
+            "4. Add it to the project: imk_media_add_picture(project_id, asset_ref=<the returned asset_ref>, name=\"End card picture\").\n")
     return (
         "Make ONE end-card picture for the Fortnite island \"" + _clean(b.get("title") or project.get("name"), 80) + "\" in the Island Media Kit (project_id " + project.get("id") + "), with the imk_* tools. "
         "Say in one short sentence what you do at each step: the person watches this chat.\n\n"
         + _line("Idea", b.get("idea")) + _line("Style", " · ".join(_clean(v, 40) for v in (style.get("type"), style.get("mood"), style.get("look")) if v)) +
-        "\n1. Look at the project's key art and footage thumbnails (imk_project_get, imk_media_get) so the picture matches the island's look.\n"
-        "2. Write an image prompt: a bold, General Audience safe picture of the island, no text, no real brands or people, room in the middle for the island code under it.\n"
-        "3. Generate it: imk_gateway_generate(prompt, gateway_id=\"" + _clean(gateway, 80) + "\", confirm_spend=true, project_id) — the person approved one paid picture. "
-        "If it fails because the account may not use that model (403), try once more with model=\"dall-e-3\"; for any other failure say the reason the tool gave and stop.\n"
-        "4. Add it to the project as an image named \"End card picture\": imk_media_put(project_id, media_id=<new short id>, fields={asset_ref: <the returned asset id>, name: \"End card picture\", kind: \"image\"}, expected_revision).\n"
+        "\n1. Look at the island: imk_media_frames(project_id, media_id, count=6) on its videos shows you frames, so the picture matches the island's look.\n"
+        "2. Make it from what you saw, with one or two frames as references: a bold, General Audience safe picture of the island, no text, no real brands or people, room in the middle for the island code under it. "
+        + OWN_PICTURE + " Then stop there.\n"
+        + fallback +
         "End with one sentence saying the picture is in the project's media; the panel puts it on the end card."
     )
 
@@ -170,8 +190,6 @@ def build(api, core):
                     return dict(ok=False, code="not_found", error="That video is not in this project.")
                 task, title = fix_issues_task(project, sequence, checks if isinstance(checks, list) else []), "Island Media Kit · fix " + _clean(sequence.get("name"), 40)
             else:
-                if not gateway_id:
-                    return dict(ok=False, code="invalid_arguments", error="Pick the image model first.")
                 task, title = picture_task(project, b, gateway_id), "Island Media Kit · end-card picture"
             pa, run_message, _ = ducky()
             config = {"title": title[:120]}

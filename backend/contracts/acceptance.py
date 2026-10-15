@@ -27,6 +27,8 @@ BASE_DOMAIN_ACTIONS = frozenset((
     "imk_trailer_build",
     "imk_export_folder",
     "imk_voices",
+    "imk_media_frames",
+    "imk_media_add_picture",
     "imk_voiceover_generate",
     "imk_voiceover_update",
     "imk_voiceover_save",

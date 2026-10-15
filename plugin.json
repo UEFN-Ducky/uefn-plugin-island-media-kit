@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -2020,6 +2020,73 @@
           "config_fields": []
         },
         {
+          "id": "island-media-kit.imk_media_add_picture",
+          "label": "Media add picture",
+          "group": "Island Media Kit",
+          "description": "Add a picture to the project's media: the PNG/JPEG file at `path`, a stored picture\n(`asset_ref`, e.g. from imk_gateway_generate), or else the newest picture you made yourself\nin the last `minutes` (your own image generation, or Ducky's image tools). Returns the new\nmedia item: put its id in brief.logo_media_id for the end card.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "path",
+              "label": "Path",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "minutes",
+              "label": "Minutes",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "asset_ref",
+              "label": "Asset ref",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
           "id": "island-media-kit.imk_media_demo",
           "label": "Media demo",
           "group": "Island Media Kit",
@@ -2035,6 +2102,73 @@
               "id": "project_id",
               "label": "Project id",
               "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_media_frames",
+          "label": "Media frames",
+          "group": "Island Media Kit",
+          "description": "Frames of a video as JPEG files: at the given source times in seconds, else `count` frames\nspread over the video (one per analysed scene when it has few). Returns [{time, path}]; an\nagent's tool shows the frames themselves.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "media_id",
+              "label": "Media id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "times",
+              "label": "Times",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "count",
+              "label": "Count",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "width",
+              "label": "Width",
+              "type": "number",
               "required": false,
               "description": "Optional action argument."
             }
@@ -10296,6 +10430,81 @@
           }
         },
         {
+          "id": "island-media-kit-imk_media_add_picture",
+          "label": "Media add picture",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_media_add_picture parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_media_add_picture",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
           "id": "island-media-kit-imk_media_demo",
           "label": "Media demo",
           "category": "Island Media Kit",
@@ -10330,6 +10539,81 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_media_demo",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_media_frames",
+          "label": "Media frames",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_media_frames parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_media_frames",
                 "x": 480,
                 "y": 0,
                 "config": {}

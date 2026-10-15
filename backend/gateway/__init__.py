@@ -55,7 +55,7 @@ def build(api,core):
 
     async def imk_gateway_generate(prompt="", model="", size="", quality="", gateway_id="", confirm_spend=False, project_id=""):
         """Call an existing registered image handler and persist actual returned bytes as scoped assets."""
-        if confirm_spend is not True:
+        if confirm_spend is not True and str(confirm_spend).strip().lower() != "true":
             return dict(ok=False,code="spend_confirmation_required",error="Explicit spend confirmation required; no provider call made.")
         if not isinstance(prompt,str) or not 1<=len(prompt.strip())<=16000:
             return dict(ok=False,code="invalid_prompt",error="Provide 1 through 16000 prompt characters.")

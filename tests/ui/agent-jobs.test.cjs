@@ -15,7 +15,7 @@ const {boot,tick,MEDIA}=require('./wizard-harness.cjs');
   await v.atOverviewGo();
   assert.equal(started[0].job,'make_video');assert.equal(started[0].model,'codex:gpt-6.1-sol');assert.equal(started[0].name,'Sky Ducks · trailer');
   assert.deepEqual(started[0].brief.media_ids,['v1','v2']);assert.equal(started[0].brief.target,22);assert.equal(started[0].brief.ai_voiceover,true);assert.equal(started[0].brief.voice,'windows:David');
-  assert.equal(started[0].gateway_id,'openai.image','the agent may make one picture with the chosen image model');
+  assert.equal(started[0].gateway_id,'','the agent draws the picture with its own image generation by default');assert.equal(started[0].brief.models.images,'agent');
   assert.equal(c.state.atOpen,false);assert.ok(!calls.some(x=>x[0]==='plan'||x[0]==='build'),'nothing is planned or built in the panel');
   // 3. The pill: working, Watch, Stop, then finished.
   let p=c.agentVals(c.state,[]);assert.equal(p.agentShown,true);assert.equal(p.agentRunning,true);assert.equal(p.agentLabel,'AI agent is making the video…');
@@ -31,6 +31,10 @@ const {boot,tick,MEDIA}=require('./wizard-harness.cjs');
   c.atMakePicture();assert.equal(c.state.atImgAsk,true,'asks before anything is spent');await c.atPictureGo();
   const pic=started[started.length-1];assert.equal(pic.job,'end_card_picture');assert.equal(pic.gateway_id,'openai.image');assert.ok(!calls.some(x=>x[1]==='imk_gateway_generate'),'the panel does not call the paid model itself');
   c.setState(s=>({media:[...s.media,{id:'pic9',kind:'image',name:'End card picture',url:'blob:p'}]}));c.agentFinished({job:'end_card_picture'});assert.equal(c.state.atLogo,'pic9');
+  // ...or the agent draws it itself: no paid model, still asked first
+  c.setState({atImgModel:'agent',atPicAgent:false});v=c.atView();assert.equal(v.atImageRole[0].value,'The AI agent draws it');assert.equal(v.atCantPicture,false);
+  c.atMakePicture();assert.match(c.atView().atImgAskText,/looks at your footage/);await c.atPictureGo();
+  const own=started[started.length-1];assert.equal(own.job,'end_card_picture');assert.equal(own.gateway_id,'');
   assert.equal(c.atView().atPicLabel,'↻ Make another picture','the same button makes another');
   // 6. Regenerate reopens the wizard with the brief the video was made from.
   ({c,calls}=boot({agent,rpc:async(m,p)=>{calls.push(['rpc',m,p]);if(m==='imk_trailer_get')return{item:{target:26,brief:{video_type:'trailer',title:'Old Title',idea:'old idea',island_code:'1111-2222-3333',style:{type:'cinematic',mood:'epic',look:'neon'},ai_voiceover:true,voice:'windows:David'}}};if(m==='imk_voices')return{voices:[],default:''};return{}}}));

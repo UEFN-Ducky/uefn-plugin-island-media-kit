@@ -25,7 +25,7 @@ const btn={currentTarget:{getBoundingClientRect:()=>({left:600,right:900,top:300
   assert.equal(c.state.atPick,null);v=c.atView();assert.equal(v.atRoles[0].value,'Claude X');assert.equal(v.atRoles[0].hasAlt,true);
   // scrolling the step away closes the list; a scroll that does not move it does not
   await v.atRoles[1].onChoose(btn);assert.equal(c.state.atPick.role,'images');c.atOnScroll({currentTarget:{scrollTop:44}});assert.ok(c.state.atPick,'a few pixels keep it open');
-  v=c.atView();assert.deepEqual(v.atPickGroups.map(g=>g.items.map(o=>o.name).join()),['GPT Image'],'only image models that are available');assert.match(v.atPickNote,/only when you press/);
+  v=c.atView();assert.deepEqual(v.atPickGroups.map(g=>g.items.map(o=>o.name).join()),['GPT Image'],'only image models that are available');assert.match(v.atPickNote,/only when you ask/);
   c.atOnScroll({currentTarget:{scrollTop:200}});assert.equal(c.state.atPick,null);
   await v.atRoles[1].onChoose(btn);c.atKey({key:'Escape',preventDefault(){},stopPropagation(){}});assert.equal(c.state.atPick,null,'Escape closes the list');
   v=c.atView();v.atRoles[0].onAlt();assert.equal(c.state.atPlanner,'','Use built-in');
@@ -67,7 +67,7 @@ const btn={currentTarget:{getBoundingClientRect:()=>({left:600,right:900,top:300
   assert.equal(c.state.atStep,'plan');v=c.atView();assert.equal(v.atHasVo,false);assert.equal(v.atHasVoNote,true);assert.match(v.atVoNote,/without it/);
   // 7. a gameplay video never asks for voice-over or pictures
   ({c}=boot());c.state.media=MEDIA();await c.openAutoTrailer({kind:'gameplay_video'});c.setState({atAiVo:true,atImgModel:'openai.image'});
-  assert.equal(c.atBrief().ai_voiceover,false);assert.equal(c.atBrief().models.images,'');assert.deepEqual(c.atView().atRoles.map(r=>r.key),['plan']);
+  assert.equal(c.atBrief().ai_voiceover,false);assert.equal(c.atBrief().models.images,'none');assert.deepEqual(c.atView().atRoles.map(r=>r.key),['plan']);
 
   // 8. end-card picture: nothing is spent until the person confirms; the picture becomes the end-card image
   ({c,calls}=boot({assets:{hydrate:async()=>'data:image/png;base64,P'}}));c.state.media=MEDIA();await c.openAutoTrailer({kind:'trailer'});c.setState({atStep:'artwork',atIdea:'Sky races.'});

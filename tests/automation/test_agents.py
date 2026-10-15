@@ -37,8 +37,18 @@ class Tasks(unittest.TestCase):
                      style=dict(type="gameplay", mood="hype", look="vibrant"))
         task = agents.make_video_task(PROJECT, brief, "Sky Ducks · trailer")
         for needle in ("project_id p1", "NEW video named \"Sky Ducks · trailer\"", "lobby.mp4 (media_id v1, 30.0 s)", "beat.mp3",
-                       "voice windows:David", "imk_trailer_build", "new_sequence=true", "imk_shots_start", "openai.image", "General Audience"):
+                       "voice windows:David", "imk_trailer_build", "new_sequence=true", "imk_shots_start", "openai.image", "General Audience",
+                       "imk_media_frames", "your own image generation", "imk_media_add_picture", "never stop before the video is built",
+                       "build without it", "Discover upload wants plain gameplay"):
             self.assertIn(needle, task)
+
+    def test_no_pictures_means_no_picture_step_in_the_brief(self):
+        brief = dict(video_type="trailer", title="Sky Ducks", media_ids=["v1"], models=dict(images="none"))
+        self.assertNotIn("End-card picture: make ONE", agents.make_video_task(PROJECT, brief, "Sky Ducks · trailer"))
+        brief["models"]["images"] = "agent"
+        task = agents.make_video_task(PROJECT, brief, "Sky Ducks · trailer")
+        self.assertIn("End-card picture: make ONE yourself", task)
+        self.assertIn("never call imk_gateway_generate", task, "no paid picture the person did not pick")
 
     def test_gameplay_task_has_no_text_music_or_voice(self):
         task = agents.make_video_task(PROJECT, dict(video_type="gameplay_video", media_ids=["v1"]), "Duck · gameplay")
@@ -55,7 +65,12 @@ class Tasks(unittest.TestCase):
         task = agents.picture_task(PROJECT, dict(title="Sky Ducks"), "openai.image")
         self.assertIn('gateway_id="openai.image"', task)
         self.assertIn("dall-e-3", task)
-        self.assertIn("End card picture", task)
+        self.assertIn("imk_media_add_picture(project_id, asset_ref=", task)
+
+    def test_picture_task_without_a_gateway_is_the_agents_own_drawing(self):
+        task = agents.picture_task(PROJECT, dict(title="Sky Ducks"), "")
+        self.assertIn('imk_media_add_picture(project_id, name="End card picture")', task)
+        self.assertNotIn("imk_gateway_generate", task)
 
 
 class Start(unittest.TestCase):
@@ -100,9 +115,11 @@ class Start(unittest.TestCase):
         self.actions["imk_agent_stop"](chat_id="chat1")
         self.assertIn(("cancel", "chat1"), self.calls)
 
-    def test_unknown_job_and_missing_picture_model_are_refused(self):
+    def test_unknown_job_is_refused_and_a_picture_needs_no_gateway(self):
         self.assertFalse(self.actions["imk_agent_start"](project_id="p1", job="hack")["ok"])
-        self.assertEqual(self.actions["imk_agent_start"](project_id="p1", job="end_card_picture")["code"], "invalid_arguments")
+        r = self.actions["imk_agent_start"](project_id="p1", job="end_card_picture", brief=dict(title="Sky Ducks"))
+        self.assertTrue(r["ok"], r)
+        self.assertIn("image_gen__imagegen", next(c for c in self.calls if c[0] == "run")[3])
 
 
 class GatewayReason(unittest.TestCase):

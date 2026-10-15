@@ -745,6 +745,8 @@ def build(api, core):
     actions.update(build_linked(api, core))
     from .voiceover import build as build_voiceover
     actions.update(build_voiceover(api, core, actions))
+    from .frames import build as build_frames
+    actions.update(build_frames(api, core, actions))
     from .shots import build as build_shots
     actions.update(build_shots(api, core))
     return actions
