@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('assert');
 // Generate video: + Trailer / + Gameplay open the wizard without creating anything; footage is
 // required; Create builds into a NEW video; gameplay plans one take without the shot analysis.
-const code=fs.readFileSync(path.join(__dirname,'..','..','ui','logic.js'),'utf8');
+const code=require('./panel-code.cjs')();
 class RC{constructor(p){this.props=p||{};this.state={}}setState(u,cb){const v=typeof u==='function'?u(this.state):u;this.state={...this.state,...v};cb&&cb()}}
 const calls=[];
 const IMK={attach(){},detach(){},errorSummary:e=>({message:String(e.message)}),hue:()=>'#333',alpha:()=>'#333',
