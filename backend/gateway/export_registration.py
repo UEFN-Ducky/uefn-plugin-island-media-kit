@@ -19,6 +19,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_config", listener=False)
     def imk_render_config(project_id="", sequence_id="", kind="webm", render_context=None, resolution=0):
+        """Get the exact immutable source-canvas configuration and current encoder capabilities."""
         return actions["imk_render_config"](project_id=project_id, sequence_id=sequence_id, kind=kind, render_context=render_context, resolution=resolution)
 
     api.register_panel_rpc("imk_render_config", imk_render_config)
@@ -29,6 +30,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_create", listener=False)
     def imk_render_create(project_id="", sequence_id="", kind="webm", expected_revision=None, origin_id="", render_context=None, resolution=0):
+        """Queue an immutable sequence revision (webm, mp4 or prores) at 480/720/1080/1440/2160 lines (0 = the format's default). An unavailable encoder becomes an explicit failed job."""
         return actions["imk_render_create"](project_id=project_id, sequence_id=sequence_id, kind=kind, expected_revision=expected_revision, origin_id=origin_id, render_context=render_context, resolution=resolution)
 
     api.register_panel_rpc("imk_render_create", imk_render_create)
@@ -39,6 +41,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_background_start", listener=False)
     def imk_render_background_start(job_id=""):
+        """Schedule a queued render, waiting in the backend when the encoder is busy."""
         return actions["imk_render_background_start"](job_id=job_id)
 
     api.register_panel_rpc("imk_render_background_start", imk_render_background_start)
@@ -49,6 +52,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_get", listener=False)
     def imk_render_get(job_id=""):
+        """Read a job, immutable render request and artifact provenance."""
         return actions["imk_render_get"](job_id=job_id)
 
     api.register_panel_rpc("imk_render_get", imk_render_get)
@@ -59,6 +63,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_cancel", listener=False)
     def imk_render_cancel(job_id=""):
+        """Persist cancellation and invalidate the attempt; executors must stop and discard partial output."""
         return actions["imk_render_cancel"](job_id=job_id)
 
     api.register_panel_rpc("imk_render_cancel", imk_render_cancel)

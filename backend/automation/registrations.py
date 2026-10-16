@@ -24,6 +24,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_shots_get", listener=False)
     def imk_shots_get(job_id=""):
+        """Read measured cut timestamps and background visual-analysis status."""
         return actions["imk_shots_get"](job_id=job_id)
     api.register_panel_rpc("imk_shots_get", imk_shots_get)
     @api.register_pipeline_node("island-media-kit.imk_shots_get")
@@ -32,6 +33,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_shots_cancel", listener=False)
     def imk_shots_cancel(job_id=""):
+        """Cancel queued/running visual analysis; completed evidence remains unchanged."""
         return actions["imk_shots_cancel"](job_id=job_id)
     api.register_panel_rpc("imk_shots_cancel", imk_shots_cancel)
     @api.register_pipeline_node("island-media-kit.imk_shots_cancel")
@@ -40,6 +42,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_qa_request", listener=False)
     def imk_qa_request(stage="", source_asset_id="", non_native_report_key="", native_scenes=None):
+        """Dispatch non-native acceptance first, or native-only with a verified linked original."""
         return actions["imk_qa_request"](stage=stage, source_asset_id=source_asset_id, non_native_report_key=non_native_report_key, native_scenes=native_scenes)
     api.register_panel_rpc("imk_qa_request", imk_qa_request)
     @api.register_pipeline_node("island-media-kit.imk_qa_request")
@@ -48,6 +51,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_qa_get", listener=False)
     def imk_qa_get(request_id=""):
+        """Read one acceptance request and its terminal reports without dispatching another run."""
         return actions["imk_qa_get"](request_id=request_id)
     api.register_panel_rpc("imk_qa_get", imk_qa_get)
     @api.register_pipeline_node("island-media-kit.imk_qa_get")
@@ -56,6 +60,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_export_sequence", listener=False)
     def imk_export_sequence(project_id="", sequence_id="", kind="webm", expected_revision=None, render_context=None, job_id="", wait_seconds=0, resolution=0, save_to=""):
+        """Create/start a background export or resume a job; return verified artifact files when complete."""
         return actions["imk_export_sequence"](project_id=project_id, sequence_id=sequence_id, kind=kind,
             expected_revision=expected_revision, render_context=render_context, job_id=job_id, wait_seconds=wait_seconds, resolution=resolution, save_to=save_to)
     api.register_panel_rpc("imk_export_sequence", imk_export_sequence)
@@ -66,6 +71,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_asset_begin", listener=False)
     def imk_asset_begin(project_id="", name="", mime="", size=0, sha256=""):
+        """Reserve a scoped asset; bytes stream in bounded, verified chunks."""
         return actions["imk_asset_begin"](project_id=project_id, name=name, mime=mime, size=size, sha256=sha256)
 
     api.register_panel_rpc("imk_asset_begin", imk_asset_begin)
@@ -76,6 +82,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_asset_commit", listener=False)
     def imk_asset_commit(asset_id=""):
+        """Verify all chunk hashes, total size, full SHA-256 and container signature before readiness."""
         return actions["imk_asset_commit"](asset_id=asset_id)
 
     api.register_panel_rpc("imk_asset_commit", imk_asset_commit)
@@ -97,6 +104,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_asset_get", listener=False)
     def imk_asset_get(asset_id="", index=None):
+        """Get a manifest, or one integrity-checked chunk; never return an arbitrary filesystem path."""
         return actions["imk_asset_get"](asset_id=asset_id, index=index)
 
     api.register_panel_rpc("imk_asset_get", imk_asset_get)
@@ -107,6 +115,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_asset_list", listener=False)
     def imk_asset_list(project_id=""):
+        """List active manifests in the selected scope, optionally for one project."""
         return actions["imk_asset_list"](project_id=project_id)
 
     api.register_panel_rpc("imk_asset_list", imk_asset_list)
@@ -117,6 +126,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_asset_putchunk", listener=False)
     def imk_asset_putchunk(asset_id="", index=0, b64="", sha256=""):
+        """Write one exact 8 MiB (or final remainder) chunk with an independently checked hash."""
         return actions["imk_asset_putchunk"](asset_id=asset_id, index=index, b64=b64, sha256=sha256)
 
     api.register_panel_rpc("imk_asset_putchunk", imk_asset_putchunk)
@@ -127,6 +137,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_asset_remove", listener=False)
     def imk_asset_remove(asset_id=""):
+        """Remove an unreferenced asset logically; immutable bytes remain for Changes undo."""
         return actions["imk_asset_remove"](asset_id=asset_id)
 
     api.register_panel_rpc("imk_asset_remove", imk_asset_remove)
@@ -137,6 +148,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_asset_undo", listener=False)
     def imk_asset_undo(undo_id=""):
+        """Restore a host-scoped inverse snapshot recorded by a media mutation."""
         return actions["imk_asset_undo"](undo_id=undo_id)
 
     api.register_panel_rpc("imk_asset_undo", imk_asset_undo)
@@ -147,6 +159,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_edit_presets", listener=False)
     def imk_edit_presets():
+        """Read all exact source timeline, text, effect, transition and filter presets."""
         return actions["imk_edit_presets"]()
 
     api.register_panel_rpc("imk_edit_presets", imk_edit_presets)
@@ -157,6 +170,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_media_get", listener=False)
     def imk_media_get(project_id="", media_id=""):
+        """Read one source-shaped media record from the hydrated project."""
         return actions["imk_media_get"](project_id=project_id, media_id=media_id)
 
     api.register_panel_rpc("imk_media_get", imk_media_get)
@@ -167,6 +181,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_media_list", listener=False)
     def imk_media_list(project_id=""):
+        """List the hydrated project's media bin."""
         return actions["imk_media_list"](project_id=project_id)
 
     api.register_panel_rpc("imk_media_list", imk_media_list)
@@ -177,6 +192,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_media_put", listener=False)
     def imk_media_put(project_id="", media_id="", fields=None, expected_revision=0, origin_id=""):
+        """Persist validated browser-probe fields and source scene rows through the project revision lock."""
         return actions["imk_media_put"](project_id=project_id, media_id=media_id, fields=fields, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_media_put", imk_media_put)
@@ -187,6 +203,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_media_remove", listener=False)
     def imk_media_remove(project_id="", media_id="", expected_revision=0, origin_id=""):
+        """Remove media and every sequence's dependent clips before logically retiring unused assets."""
         return actions["imk_media_remove"](project_id=project_id, media_id=media_id, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_media_remove", imk_media_remove)
@@ -197,6 +214,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_project_create", listener=False)
     def imk_project_create(name="", fields=None):
+        """Create a media project; optional source-shaped initial fields must reference persisted assets."""
         return actions["imk_project_create"](name=name, fields=fields)
 
     api.register_panel_rpc("imk_project_create", imk_project_create)
@@ -207,6 +225,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_project_delete", listener=False)
     def imk_project_delete(project_id="", expected_revision=None):
+        """Delete the named project record. Retain referenced asset bytes so changeset restore can recover it."""
         return actions["imk_project_delete"](project_id=project_id, expected_revision=expected_revision)
 
     api.register_panel_rpc("imk_project_delete", imk_project_delete)
@@ -217,6 +236,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_project_duplicate", listener=False)
     def imk_project_duplicate(project_id="", name=""):
+        """Duplicate a project's independent editing state; immutable asset data remains referenced."""
         return actions["imk_project_duplicate"](project_id=project_id, name=name)
 
     api.register_panel_rpc("imk_project_duplicate", imk_project_duplicate)
@@ -227,6 +247,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_project_get", listener=False)
     def imk_project_get(project_id=""):
+        """Open a source-compatible project with its separate sequences and media records."""
         return actions["imk_project_get"](project_id=project_id)
 
     api.register_panel_rpc("imk_project_get", imk_project_get)
@@ -237,6 +258,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_project_list", listener=False)
     def imk_project_list():
+        """List saved island media projects without loading media bytes."""
         return actions["imk_project_list"]()
 
     api.register_panel_rpc("imk_project_list", imk_project_list)
@@ -247,6 +269,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_project_rename", listener=False)
     def imk_project_rename(project_id="", name="", expected_revision=None, origin_id=""):
+        """Rename one project without changing its artwork or sequences."""
         return actions["imk_project_rename"](project_id=project_id, name=name, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_project_rename", imk_project_rename)
@@ -257,6 +280,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_project_restore", listener=False)
     def imk_project_restore(project_id="", snapshot=None, expected_revision=None):
+        """Restore a complete changeset snapshot, or remove a creation. Reject overwriting a newer revision."""
         return actions["imk_project_restore"](project_id=project_id, snapshot=snapshot, expected_revision=expected_revision)
 
     api.register_panel_rpc("imk_project_restore", imk_project_restore)
@@ -267,6 +291,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_project_save", listener=False)
     def imk_project_save(project_id="", fields=None, expected_revision=None, origin_id=""):
+        """Save a project at its current revision. Persist binary media first using asset tools."""
         return actions["imk_project_save"](project_id=project_id, fields=fields, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_project_save", imk_project_save)
@@ -277,6 +302,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_claim", listener=False)
     def imk_render_claim(job_id="", executor="", request_sha256=""):
+        """Claim a queued/interrupted job on this PC; no cross-PC atomic lease is promised."""
         return actions["imk_render_claim"](job_id=job_id, executor=executor, request_sha256=request_sha256)
 
     api.register_panel_rpc("imk_render_claim", imk_render_claim)
@@ -287,6 +313,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_complete", listener=False)
     def imk_render_complete(job_id="", executor="", attempt_token="", asset_id=""):
+        """Verify stored bytes through the trusted decoder; only then persist succeeded with provenance."""
         return actions["imk_render_complete"](job_id=job_id, executor=executor, attempt_token=attempt_token, asset_id=asset_id)
 
     api.register_panel_rpc("imk_render_complete", imk_render_complete)
@@ -297,6 +324,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_fail", listener=False)
     def imk_render_fail(job_id="", executor="", attempt_token="", code="render_failed"):
+        """Fail only the current attempt with a safe structured error; partial files never become outputs."""
         return actions["imk_render_fail"](job_id=job_id, executor=executor, attempt_token=attempt_token, code=code)
 
     api.register_panel_rpc("imk_render_fail", imk_render_fail)
@@ -307,6 +335,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_list", listener=False)
     def imk_render_list(project_id="", status="", limit=100):
+        """List scoped render jobs; no renderer or provider is invoked."""
         return actions["imk_render_list"](project_id=project_id, status=status, limit=limit)
 
     api.register_panel_rpc("imk_render_list", imk_render_list)
@@ -317,6 +346,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_progress", listener=False)
     def imk_render_progress(job_id="", executor="", attempt_token="", progress=0, phase="rendering"):
+        """Heartbeat the current attempt. Progress cannot establish readiness or overwrite cancellation."""
         return actions["imk_render_progress"](job_id=job_id, executor=executor, attempt_token=attempt_token, progress=progress, phase=phase)
 
     api.register_panel_rpc("imk_render_progress", imk_render_progress)
@@ -327,6 +357,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_recover", listener=False)
     def imk_render_recover(job_id="", retry=False):
+        """Invalidate an expired worker; optionally requeue the same immutable input snapshot."""
         return actions["imk_render_recover"](job_id=job_id, retry=retry)
 
     api.register_panel_rpc("imk_render_recover", imk_render_recover)
@@ -337,6 +368,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_restore", listener=False)
     def imk_render_restore(job_id="", undo_id="", expected_revision=None):
+        """Restore a ledger-owned snapshot. Never resurrect a live worker or bypass artifact verification."""
         return actions["imk_render_restore"](job_id=job_id, undo_id=undo_id, expected_revision=expected_revision)
 
     api.register_panel_rpc("imk_render_restore", imk_render_restore)
@@ -347,6 +379,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_sequence_apply", listener=False)
     def imk_sequence_apply(project_id='',action='',payload=None,expected_revision=0,origin_id=''):
+        """Create/switch/delete/rename/tag a source sequence. Delete confirmation belongs to caller. Source gameplay/trailer defaults, names, migration and current-sequence flushing are preserved."""
         return actions["imk_sequence_apply"](project_id=project_id, action=action, payload=payload, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_sequence_apply", imk_sequence_apply)
@@ -357,6 +390,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_sequence_delete", listener=False)
     def imk_sequence_delete(project_id='',payload=None,expected_revision=0,origin_id=''):
+        """Apply source sequence delete through the shared project coordinator."""
         return actions["imk_sequence_delete"](project_id=project_id, payload=payload, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_sequence_delete", imk_sequence_delete)
@@ -367,6 +401,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_sequence_new", listener=False)
     def imk_sequence_new(project_id='',payload=None,expected_revision=0,origin_id=''):
+        """Apply source sequence new through the shared project coordinator."""
         return actions["imk_sequence_new"](project_id=project_id, payload=payload, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_sequence_new", imk_sequence_new)
@@ -377,6 +412,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_sequence_rename", listener=False)
     def imk_sequence_rename(project_id='',payload=None,expected_revision=0,origin_id=''):
+        """Apply source sequence rename through the shared project coordinator."""
         return actions["imk_sequence_rename"](project_id=project_id, payload=payload, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_sequence_rename", imk_sequence_rename)
@@ -387,6 +423,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_sequence_switch", listener=False)
     def imk_sequence_switch(project_id='',payload=None,expected_revision=0,origin_id=''):
+        """Apply source sequence switch through the shared project coordinator."""
         return actions["imk_sequence_switch"](project_id=project_id, payload=payload, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_sequence_switch", imk_sequence_switch)
@@ -397,6 +434,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_sequence_tag", listener=False)
     def imk_sequence_tag(project_id='',payload=None,expected_revision=0,origin_id=''):
+        """Apply source sequence tag through the shared project coordinator."""
         return actions["imk_sequence_tag"](project_id=project_id, payload=payload, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_sequence_tag", imk_sequence_tag)
@@ -407,6 +445,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_apply", listener=False)
     def imk_timeline_apply(project_id='', sequence_id='', action='', payload=None, context=None, expected_revision=0, origin_id=''):
+        """Apply one exact source edit transaction. context carries selection/tNow/snap/pps/ripple. Gesture previews stay in the panel; submit one delta relative to the original baseline. Inspector calls within 600ms share one undo entry. Locked tracks refuse edits."""
         return actions["imk_timeline_apply"](project_id=project_id, sequence_id=sequence_id, action=action, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_apply", imk_timeline_apply)
@@ -417,6 +456,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_aspect", listener=False)
     def imk_timeline_aspect(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline aspect; uses common payload/context transaction contract."""
         return actions["imk_timeline_aspect"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_aspect", imk_timeline_aspect)
@@ -427,6 +467,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_attest", listener=False)
     def imk_timeline_attest(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline attest; uses common payload/context transaction contract."""
         return actions["imk_timeline_attest"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_attest", imk_timeline_attest)
@@ -437,6 +478,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_clip_patch", listener=False)
     def imk_timeline_clip_patch(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline clip_patch; uses common payload/context transaction contract."""
         return actions["imk_timeline_clip_patch"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_clip_patch", imk_timeline_clip_patch)
@@ -447,6 +489,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_close_gap", listener=False)
     def imk_timeline_close_gap(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline close_gap; uses common payload/context transaction contract."""
         return actions["imk_timeline_close_gap"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_close_gap", imk_timeline_close_gap)
@@ -457,6 +500,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_delete", listener=False)
     def imk_timeline_delete(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline delete; uses common payload/context transaction contract."""
         return actions["imk_timeline_delete"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_delete", imk_timeline_delete)
@@ -467,6 +511,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_duplicate", listener=False)
     def imk_timeline_duplicate(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline duplicate; uses common payload/context transaction contract."""
         return actions["imk_timeline_duplicate"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_duplicate", imk_timeline_duplicate)
@@ -477,6 +522,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_effect", listener=False)
     def imk_timeline_effect(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline effect; uses common payload/context transaction contract."""
         return actions["imk_timeline_effect"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_effect", imk_timeline_effect)
@@ -487,6 +533,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_filter", listener=False)
     def imk_timeline_filter(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline filter; uses common payload/context transaction contract."""
         return actions["imk_timeline_filter"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_filter", imk_timeline_filter)
@@ -497,6 +544,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_get", listener=False)
     def imk_timeline_get(project_id='', sequence_id='', origin_id=''):
+        """Read a hydrated sequence and its transient undo/redo availability."""
         return actions["imk_timeline_get"](project_id=project_id, sequence_id=sequence_id, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_get", imk_timeline_get)
@@ -507,6 +555,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_history_clear", listener=False)
     def imk_timeline_history_clear(project_id='',origin_id=''):
+        """Clear transient source history when a project is opened or its UI session ends."""
         return actions["imk_timeline_history_clear"](project_id=project_id, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_history_clear", imk_timeline_history_clear)
@@ -517,6 +566,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_marker_add", listener=False)
     def imk_timeline_marker_add(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline marker_add; uses common payload/context transaction contract."""
         return actions["imk_timeline_marker_add"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_marker_add", imk_timeline_marker_add)
@@ -527,6 +577,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_marker_remove", listener=False)
     def imk_timeline_marker_remove(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline marker_remove; uses common payload/context transaction contract."""
         return actions["imk_timeline_marker_remove"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_marker_remove", imk_timeline_marker_remove)
@@ -537,6 +588,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_mode", listener=False)
     def imk_timeline_mode(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline mode; uses common payload/context transaction contract."""
         return actions["imk_timeline_mode"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_mode", imk_timeline_mode)
@@ -547,6 +599,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_move", listener=False)
     def imk_timeline_move(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline move; uses common payload/context transaction contract."""
         return actions["imk_timeline_move"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_move", imk_timeline_move)
@@ -557,6 +610,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_navigation", listener=False)
     def imk_timeline_navigation(project_id='',sequence_id='',action='seek',time=0,context=None):
+        """Query exact source seek/snap/edit/frame navigation without persisting transient playback."""
         return actions["imk_timeline_navigation"](project_id=project_id, sequence_id=sequence_id, action=action, time=time, context=context)
 
     api.register_panel_rpc("imk_timeline_navigation", imk_timeline_navigation)
@@ -567,6 +621,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_place_media", listener=False)
     def imk_timeline_place_media(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline place_media; uses common payload/context transaction contract."""
         return actions["imk_timeline_place_media"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_place_media", imk_timeline_place_media)
@@ -577,6 +632,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_place_text", listener=False)
     def imk_timeline_place_text(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline place_text; uses common payload/context transaction contract."""
         return actions["imk_timeline_place_text"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_place_text", imk_timeline_place_text)
@@ -587,6 +643,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_preview", listener=False)
     def imk_timeline_preview(state=None,action='',payload=None,context=None):
+        """Run a pure edit for gesture preview or diagnostics without persisting project state."""
         return actions["imk_timeline_preview"](state=state, action=action, payload=payload, context=context)
 
     api.register_panel_rpc("imk_timeline_preview", imk_timeline_preview)
@@ -597,6 +654,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_range_clear", listener=False)
     def imk_timeline_range_clear(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline range_clear; uses common payload/context transaction contract."""
         return actions["imk_timeline_range_clear"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_range_clear", imk_timeline_range_clear)
@@ -607,6 +665,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_range_in", listener=False)
     def imk_timeline_range_in(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline range_in; uses common payload/context transaction contract."""
         return actions["imk_timeline_range_in"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_range_in", imk_timeline_range_in)
@@ -617,6 +676,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_range_out", listener=False)
     def imk_timeline_range_out(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline range_out; uses common payload/context transaction contract."""
         return actions["imk_timeline_range_out"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_range_out", imk_timeline_range_out)
@@ -627,6 +687,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_redo", listener=False)
     def imk_timeline_redo(project_id='',sequence_id='',expected_revision=0,origin_id=''):
+        """Redo a source editor transaction."""
         return actions["imk_timeline_redo"](project_id=project_id, sequence_id=sequence_id, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_redo", imk_timeline_redo)
@@ -637,6 +698,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_remove_media", listener=False)
     def imk_timeline_remove_media(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline remove_media; uses common payload/context transaction contract."""
         return actions["imk_timeline_remove_media"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_remove_media", imk_timeline_remove_media)
@@ -647,6 +709,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_selection", listener=False)
     def imk_timeline_selection(project_id='',sequence_id='',action='replace',payload=None,current=None):
+        """Select/toggle/add/all/clear clips, including locked clips as in the source."""
         return actions["imk_timeline_selection"](project_id=project_id, sequence_id=sequence_id, action=action, payload=payload, current=current)
 
     api.register_panel_rpc("imk_timeline_selection", imk_timeline_selection)
@@ -657,6 +720,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_split", listener=False)
     def imk_timeline_split(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline split; uses common payload/context transaction contract."""
         return actions["imk_timeline_split"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_split", imk_timeline_split)
@@ -667,6 +731,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_target", listener=False)
     def imk_timeline_target(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline target; uses common payload/context transaction contract."""
         return actions["imk_timeline_target"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_target", imk_timeline_target)
@@ -677,6 +742,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_track_toggle", listener=False)
     def imk_timeline_track_toggle(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline track_toggle; uses common payload/context transaction contract."""
         return actions["imk_timeline_track_toggle"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_track_toggle", imk_timeline_track_toggle)
@@ -687,6 +753,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_transition", listener=False)
     def imk_timeline_transition(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline transition; uses common payload/context transaction contract."""
         return actions["imk_timeline_transition"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_transition", imk_timeline_transition)
@@ -697,6 +764,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_trim_left", listener=False)
     def imk_timeline_trim_left(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline trim_left; uses common payload/context transaction contract."""
         return actions["imk_timeline_trim_left"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_trim_left", imk_timeline_trim_left)
@@ -707,6 +775,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_trim_right", listener=False)
     def imk_timeline_trim_right(project_id='',sequence_id='',payload=None,context=None,expected_revision=0,origin_id=''):
+        """Apply source timeline trim_right; uses common payload/context transaction contract."""
         return actions["imk_timeline_trim_right"](project_id=project_id, sequence_id=sequence_id, payload=payload, context=context, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_trim_right", imk_timeline_trim_right)
@@ -717,6 +786,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_timeline_undo", listener=False)
     def imk_timeline_undo(project_id='',sequence_id='',expected_revision=0,origin_id=''):
+        """Undo a source editor transaction, including media needed by restored clips."""
         return actions["imk_timeline_undo"](project_id=project_id, sequence_id=sequence_id, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_timeline_undo", imk_timeline_undo)
@@ -727,6 +797,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_action_catalog", listener=False)
     def imk_action_catalog(action="", offset=0, limit=5, contributions=False):
+        """Return the actual registered signatures and matching workflow contributions."""
         return actions["imk_action_catalog"](action=action, offset=offset, limit=limit, contributions=contributions)
 
     api.register_panel_rpc("imk_action_catalog", imk_action_catalog)
@@ -737,6 +808,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_selftest", listener=False)
     def imk_selftest(codec=False, panel=False):
+        """Run independent isolated acceptance cases without host data or provider access."""
         return actions["imk_selftest"](codec=codec, panel=panel)
 
     api.register_panel_rpc("imk_selftest", imk_selftest)
@@ -747,6 +819,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_runtime_status", listener=False)
     def imk_render_runtime_status():
+        """Read-only bounded version/codec probes of existing managed FFmpeg; never install by default."""
         return actions["imk_render_runtime_status"]()
 
     api.register_panel_rpc("imk_render_runtime_status", imk_render_runtime_status)
@@ -757,6 +830,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_runtime_install", listener=False)
     def imk_render_runtime_install(confirm=False):
+        """Explicitly start Ducky's pinned managed encoder installation; empty-input tests never install."""
         return actions["imk_render_runtime_install"](confirm=confirm)
 
     api.register_panel_rpc("imk_render_runtime_install", imk_render_runtime_install)
@@ -767,6 +841,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_native_execute", listener=False)
     def imk_render_native_execute(job_id="", executor="", attempt_token="", inputs=None):
+        """Encode approved deterministic lossless inputs, then independently verify stored bytes."""
         return actions["imk_render_native_execute"](job_id=job_id, executor=executor, attempt_token=attempt_token, inputs=inputs)
 
     api.register_panel_rpc("imk_render_native_execute", imk_render_native_execute)
@@ -777,6 +852,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_variant_get", listener=False)
     def imk_variant_get(project_id=""):
+        """Read active artwork and the other independent A/B snapshot without loading file bytes."""
         return actions["imk_variant_get"](project_id=project_id)
 
     api.register_panel_rpc("imk_variant_get", imk_variant_get)
@@ -787,6 +863,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_variant_switch", listener=False)
     def imk_variant_switch(project_id="", variant="", expected_revision=None, origin_id=""):
+        """Switch A/B artwork, keeping the outgoing snapshot and independently copying a new B."""
         return actions["imk_variant_switch"](project_id=project_id, variant=variant, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_variant_switch", imk_variant_switch)
@@ -797,6 +874,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_variant_remove_b", listener=False)
     def imk_variant_remove_b(project_id="", expected_revision=None, origin_id=""):
+        """Remove variant B and restore A when B is active; retain artwork bytes for undo."""
         return actions["imk_variant_remove_b"](project_id=project_id, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_variant_remove_b", imk_variant_remove_b)
@@ -807,6 +885,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_media_probe", listener=False)
     def imk_media_probe(project_id="", media_id="", expected_revision=0, origin_id="", relink_original: bool=False):
+        """Persist actual managed ffprobe observations under the project revision guard."""
         return actions["imk_media_probe"](project_id=project_id, media_id=media_id, expected_revision=expected_revision, origin_id=origin_id, relink_original=relink_original)
 
     api.register_panel_rpc("imk_media_probe", imk_media_probe)
@@ -817,6 +896,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_specs", listener=False)
     def imk_artwork_specs():
+        """Read the six exact export sizes, preview size, adjustment defaults and source policy statements."""
         return actions["imk_artwork_specs"]()
 
     api.register_panel_rpc("imk_artwork_specs", imk_artwork_specs)
@@ -827,6 +907,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_get", listener=False)
     def imk_artwork_get(project_id="", variant=""):
+        """Read persisted current or A/B artwork settings; image bytes remain asset references."""
         return actions["imk_artwork_get"](project_id=project_id, variant=variant)
 
     api.register_panel_rpc("imk_artwork_get", imk_artwork_get)
@@ -837,6 +918,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_source", listener=False)
     def imk_artwork_source(project_id="", asset_id="", name="", expected_revision=None, origin_id=""):
+        """Use an uploaded PNG/JPEG source thumbnail; dimensions are read from actual bytes."""
         return actions["imk_artwork_source"](project_id=project_id, asset_id=asset_id, name=name, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_source", imk_artwork_source)
@@ -847,6 +929,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_clear", listener=False)
     def imk_artwork_clear(project_id="", expected_revision=None, origin_id=""):
+        """Clear source and derived output references; retained assets remain available for undo."""
         return actions["imk_artwork_clear"](project_id=project_id, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_clear", imk_artwork_clear)
@@ -857,6 +940,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_override", listener=False)
     def imk_artwork_override(project_id="", kind="", asset_id="", expected_revision=None, origin_id=""):
+        """Set or clear own art/logo overrides from persisted image assets."""
         return actions["imk_artwork_override"](project_id=project_id, kind=kind, asset_id=asset_id, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_override", imk_artwork_override)
@@ -867,6 +951,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_box", listener=False)
     def imk_artwork_box(project_id="", box=None, expected_revision=None, origin_id=""):
+        """Set the normalized logo extraction/removal box used by the exact source compositor."""
         return actions["imk_artwork_box"](project_id=project_id, box=box, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_box", imk_artwork_box)
@@ -877,6 +962,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_adjust", listener=False)
     def imk_artwork_adjust(project_id="", adjustments=None, reset=False, expected_revision=None, origin_id=""):
+        """Set exposure, contrast, saturation, warmth, vignette, zoom, logo outline/shadow and offsets."""
         return actions["imk_artwork_adjust"](project_id=project_id, adjustments=adjustments, reset=reset, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_adjust", imk_artwork_adjust)
@@ -887,6 +973,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_layout", listener=False)
     def imk_artwork_layout(project_id="", fields=None, expected_revision=None, origin_id=""):
+        """Set source focal points, logo position/scale, lobby logo and background key threshold."""
         return actions["imk_artwork_layout"](project_id=project_id, fields=fields, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_layout", imk_artwork_layout)
@@ -897,6 +984,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_overlay", listener=False)
     def imk_artwork_overlay(project_id="", overlay_id="", fields=None, remove=False, expected_revision=None, origin_id=""):
+        """Add/edit/remove a persisted text or image overlay for the canvas artwork executor."""
         return actions["imk_artwork_overlay"](project_id=project_id, overlay_id=overlay_id, fields=fields, remove=remove, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_overlay", imk_artwork_overlay)
@@ -907,6 +995,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_variant", listener=False)
     def imk_artwork_variant(project_id="", variant="", remove_b=False, expected_revision=None, origin_id=""):
+        """Switch/snapshot independent A/B artwork state, or remove B using reversible project changes."""
         return actions["imk_artwork_variant"](project_id=project_id, variant=variant, remove_b=remove_b, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_variant", imk_artwork_variant)
@@ -917,6 +1006,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_render", listener=False)
     def imk_artwork_render(project_id="", expected_revision=None, origin_id=""):
+        """Create a canvas executor request; returns actual image refs only after imk_artwork_complete."""
         return actions["imk_artwork_render"](project_id=project_id, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_render", imk_artwork_render)
@@ -927,6 +1017,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_job_get", listener=False)
     def imk_artwork_job_get(job_id=""):
+        """Read artwork executor status and persisted output refs without treating a queued job as ready."""
         return actions["imk_artwork_job_get"](job_id=job_id)
 
     api.register_panel_rpc("imk_artwork_job_get", imk_artwork_job_get)
@@ -937,6 +1028,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_job_restore", listener=False)
     def imk_artwork_job_restore(job_id="", snapshot=None):
+        """Restore a scoped changeset artwork-job snapshot, or cancel a job creation."""
         return actions["imk_artwork_job_restore"](job_id=job_id, snapshot=snapshot)
 
     api.register_panel_rpc("imk_artwork_job_restore", imk_artwork_job_restore)
@@ -947,6 +1039,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_complete", listener=False)
     def imk_artwork_complete(job_id="", outputs=None, crops=None, contrast=None, expected_revision=None, origin_id=""):
+        """Inspect persisted canvas PNG/JPEG bytes against every exact output spec before saving refs."""
         return actions["imk_artwork_complete"](job_id=job_id, outputs=outputs, crops=crops, contrast=contrast, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_complete", imk_artwork_complete)
@@ -957,6 +1050,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_runtime", listener=False)
     def imk_artwork_runtime():
+        """Read local image decoder/compositor availability without installing anything."""
         return actions["imk_artwork_runtime"]()
 
     api.register_panel_rpc("imk_artwork_runtime", imk_artwork_runtime)
@@ -967,6 +1061,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_execute", listener=False)
     def imk_artwork_execute(job_id="", expected_revision=None, origin_id=""):
+        """Produce and persist six actual native image exports plus preview for a current artwork job."""
         return actions["imk_artwork_execute"](job_id=job_id, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_artwork_execute", imk_artwork_execute)
@@ -977,6 +1072,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_artwork_exports", listener=False)
     def imk_artwork_exports(project_id="", variant=""):
+        """Return integrity-checked download manifests/filenames for one variant; no fake exports."""
         return actions["imk_artwork_exports"](project_id=project_id, variant=variant)
 
     api.register_panel_rpc("imk_artwork_exports", imk_artwork_exports)
@@ -987,6 +1083,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_policy_attest", listener=False)
     def imk_policy_attest(project_id="", index=-1, confirmed=False, expected_revision=None, origin_id=""):
+        """Record one explicit manual source policy attestation; AI analysis never sets these."""
         return actions["imk_policy_attest"](project_id=project_id, index=index, confirmed=confirmed, expected_revision=expected_revision, origin_id=origin_id)
 
     api.register_panel_rpc("imk_policy_attest", imk_policy_attest)
@@ -997,6 +1094,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_rules_get", listener=False)
     def imk_rules_get():
+        """Read exact reference artwork, GA trailer and unedited-gameplay checklist statements."""
         return actions["imk_rules_get"]()
 
     api.register_panel_rpc("imk_rules_get", imk_rules_get)
@@ -1007,6 +1105,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_submission_readiness", listener=False)
     def imk_submission_readiness(project_id=""):
+        """Inspect actual current A/B files and verified video jobs; never count truthy placeholders as ready."""
         return actions["imk_submission_readiness"](project_id=project_id)
 
     api.register_panel_rpc("imk_submission_readiness", imk_submission_readiness)
@@ -1017,6 +1116,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_gateway_capabilities", listener=False)
     def imk_gateway_capabilities():
+        """Inspect actual installed image handlers and chat factories without network or spend."""
         return actions["imk_gateway_capabilities"]()
 
     api.register_panel_rpc("imk_gateway_capabilities", imk_gateway_capabilities)
@@ -1027,6 +1127,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_gateway_generate", listener=False)
     def imk_gateway_generate(prompt="", model="", size="", quality="", gateway_id="", confirm_spend=False, project_id=""):
+        """Call an existing registered image handler and persist actual returned bytes as scoped assets."""
         return resolve_awaitable(actions["imk_gateway_generate"](prompt=prompt, model=model, size=size, quality=quality, gateway_id=gateway_id, confirm_spend=confirm_spend, project_id=project_id))
 
     api.register_panel_rpc("imk_gateway_generate", imk_gateway_generate)
@@ -1037,6 +1138,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_gateway_operation", listener=False)
     def imk_gateway_operation(operation=""):
+        """Report absent registered edit/vision adapters honestly; local blur is not AI inpainting."""
         return actions["imk_gateway_operation"](operation=operation)
 
     api.register_panel_rpc("imk_gateway_operation", imk_gateway_operation)
@@ -1047,6 +1149,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_media_link", listener=False)
     def imk_media_link(project_id="", path=""):
+        """Link a local original immediately; queue metadata, thumbnails, waveform and720p proxy."""
         return actions["imk_media_link"](project_id=project_id, path=path)
 
     api.register_panel_rpc("imk_media_link", imk_media_link)
@@ -1057,6 +1160,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_media_ingest_get", listener=False)
     def imk_media_ingest_get(job_id=""):
+        """Read background ingest stage and progress without waiting; a job orphaned by an app restart is resumed."""
         return actions["imk_media_ingest_get"](job_id=job_id)
 
     api.register_panel_rpc("imk_media_ingest_get", imk_media_ingest_get)
@@ -1245,6 +1349,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_source_decode", listener=False)
     def imk_render_source_decode(job_id="", executor="", attempt_token="", media_id="", kind="prepare", start=0, duration=0):
+        """Queue original verification, full-resolution frame, or <=5s stereo PCM segment."""
         return actions["imk_render_source_decode"](job_id=job_id, executor=executor, attempt_token=attempt_token, media_id=media_id, kind=kind, start=start, duration=duration)
 
     api.register_panel_rpc("imk_render_source_decode", imk_render_source_decode)
@@ -1255,6 +1360,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_source_get", listener=False)
     def imk_render_source_get(source_job_id=""):
+        """Poll one scoped original decode result; no paths or source bytes returned."""
         return actions["imk_render_source_get"](source_job_id=source_job_id)
 
     api.register_panel_rpc("imk_render_source_get", imk_render_source_get)
@@ -1265,6 +1371,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_render_source_url", listener=False)
     def imk_render_source_url(job_id="", executor="", attempt_token="", media_id=""):
+        """Resolve a verified ORIGINAL stream for export only; never a proxy URL."""
         return actions["imk_render_source_url"](job_id=job_id, executor=executor, attempt_token=attempt_token, media_id=media_id)
 
     api.register_panel_rpc("imk_render_source_url", imk_render_source_url)
@@ -1275,6 +1382,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_golden_request", listener=False)
     def imk_golden_request(project_id="", sequence_id="", times=None, width=0, height=0, action="frames"):
+        """Ask the open Media Kit panel to capture reference frames, context, the export flow or an audio reference of a saved sequence, for checking output."""
         from .golden import normalize_mcp_request
         try:
             times, width, height = normalize_mcp_request(times, width, height)
@@ -1290,6 +1398,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_golden_get", listener=False)
     def imk_golden_get(request_id=""):
+        """Read a reference capture request's status and the frames or evidence the Media Kit panel returned."""
         return actions["imk_golden_get"](request_id=request_id)
 
     api.register_panel_rpc("imk_golden_get", imk_golden_get)
