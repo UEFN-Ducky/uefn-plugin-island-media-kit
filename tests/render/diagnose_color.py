@@ -3,7 +3,7 @@ import base64, collections, json, subprocess, sys
 from pathlib import Path
 from PIL import Image
 import io
-sys.path.insert(0, "~/Documents/GitHub/UEFN-Ducky-Release/ducky_app")
+sys.path.insert(0, str(Path.home() / "Documents/GitHub/UEFN-Ducky-Release/ducky_app"))
 from backend.agent.video.ffmpeg_install import binaries
 pair=binaries()
 if not pair:

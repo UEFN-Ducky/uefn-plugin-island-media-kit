@@ -18,7 +18,7 @@ sys.modules["render_checks"] = pkg
 effects = importlib.import_module("render_checks.render.effects")
 composition = importlib.import_module("render_checks.render.composition")
 graphmod = importlib.import_module("render_checks.render.graph")
-sys.path.insert(0, "~/Documents/GitHub/UEFN-Ducky-Release/ducky_app")
+sys.path.insert(0, str(Path.home() / "Documents/GitHub/UEFN-Ducky-Release/ducky_app"))
 from backend.agent.video.ffmpeg_install import binaries
 PAIR = binaries()
 if PAIR is None:

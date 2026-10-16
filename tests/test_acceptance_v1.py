@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MATRIX = ROOT / "tests" / "assets" / "qa" / "parity-matrix-v1.json"
 
 def decoded_source(path):
-    outer = Path(path).read_text(encoding="utf-8")
+    outer = Path(path).expanduser().read_text(encoding="utf-8")
     match = re.search(r'<script type="__bundler/template">([\s\S]*?)</script>', outer)
     if not match:
         raise AssertionError("Missing supplied reference template")

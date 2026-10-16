@@ -1,7 +1,7 @@
 """Compare captured panel PNGs with pinned export frames, without masks."""
 import base64, hashlib, json, math, subprocess, sys
 from pathlib import Path
-sys.path.insert(0, "~/Documents/GitHub/UEFN-Ducky-Release/ducky_app")
+sys.path.insert(0, str(Path.home() / "Documents/GitHub/UEFN-Ducky-Release/ducky_app"))
 from backend.agent.video.ffmpeg_install import binaries
 pair = binaries()
 if pair is None:

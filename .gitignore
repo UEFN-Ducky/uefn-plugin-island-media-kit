@@ -3,3 +3,4 @@ __pycache__/
 tests/evidence/
 backend/render/evidence/
 .pytest_cache/
+deploy/
