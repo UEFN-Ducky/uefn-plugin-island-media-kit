@@ -166,7 +166,9 @@ lobby 2048×1024). `imk_artwork_materialize` turns an artwork into linked media 
 a video. A/B: `imk_variant_switch`, `imk_variant_remove_b`. Gateway image generation:
 `imk_gateway_capabilities`, `imk_gateway_generate(..., confirm_spend=True)` only with
 the user's explicit spend approval. `imk_submission_readiness(project_id)` reports what
-Epic requires versus what is verified. `imk_rules_get` returns the rule text.
+Epic requires versus what is verified: from Oct 22 2026 an island can't be published or
+updated without the landscape and portrait thumbnails and the logo; the trailer and
+the gameplay video are optional (a Discover feature request needs the gameplay video). `imk_rules_get` returns the rule text.
 
 ## Projects, assets, housekeeping
 

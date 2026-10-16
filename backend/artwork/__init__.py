@@ -404,7 +404,8 @@ def build(api, core):
         from ..render.artifacts import inspect_asset
         from ..render.spec import make_request, digest
         jobs=list(data.items("job.").values())
-        for mode,required in (("gameplay",True),("trailer",False)):
+        # From Oct 22 2026 Epic requires only the thumbnails and the logo; both videos are optional.
+        for mode,required in (("gameplay",False),("trailer",False)):
             verified=[]
             for job in jobs:
                 if not isinstance(job,dict) or job.get("project_id")!=d["id"] or job.get("status")!="succeeded":
@@ -438,6 +439,7 @@ def build(api, core):
         count = sum(r["ready"] for r in required)
         return dict(ok=True,items=rows,ready_count=count,required_count=len(required),assets_ready=count==len(required),
                     policy_confirmed=all(attestations),ready=count==len(required) and all(attestations),revision=d["revision"],
+                    rule="From Oct 22 2026 an island can't be published or updated without its landscape and portrait thumbnails and its logo. The trailer and the gameplay video are optional; a Discover feature request needs the gameplay video.",
                     portal_submission_performed=False)
 
     return {fn.__name__:fn for fn in (
