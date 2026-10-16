@@ -60,7 +60,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_export_sequence", listener=False)
     def imk_export_sequence(project_id="", sequence_id="", kind="webm", expected_revision=None, render_context=None, job_id="", wait_seconds=0, resolution=0, save_to=""):
-        """Create/start a background export or resume a job; return verified artifact files when complete."""
+        """Export a sequence (trailer or gameplay video) as an MP4, WebM or ProRes MOV file: starts or resumes a background render and returns the files when done."""
         return actions["imk_export_sequence"](project_id=project_id, sequence_id=sequence_id, kind=kind,
             expected_revision=expected_revision, render_context=render_context, job_id=job_id, wait_seconds=wait_seconds, resolution=resolution, save_to=save_to)
     api.register_panel_rpc("imk_export_sequence", imk_export_sequence)
