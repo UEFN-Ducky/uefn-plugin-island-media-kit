@@ -30,7 +30,7 @@ def _stopped(cancel):
 
 def _scope(data):
     s = data.scope()
-    return (s.get("kind"), s.get("teamId"))
+    return (s.get("kind"), (s.get("spaceId") or s.get("teamId")))
 
 def _stream_process(argv, data, asset, consume, cancel, timeout=120):
     """One chunk in flight; no input/output paths, shell, logs or whole-media buffers."""

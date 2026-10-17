@@ -20,7 +20,7 @@ def decode(data, asset, filters, audio=False, cancel=None):
         if not pair:
             return dict(ok=False, code="preview_unavailable", error="Managed FFmpeg is unavailable.")
         scope = data.scope()
-        token = (scope.get("kind"), scope.get("teamId"))
+        token = (scope.get("kind"), (scope.get("spaceId") or scope.get("teamId")))
         output = bytearray()
         faults = []
         stopped = threading.Event()
@@ -41,7 +41,7 @@ def decode(data, asset, filters, audio=False, cancel=None):
                     if stopped.is_set():
                         break
                     current = data.scope()
-                    if (current.get("kind"), current.get("teamId")) != token:
+                    if (current.get("kind"), (current.get("spaceId") or current.get("teamId"))) != token:
                         fail("scope_changed")
                         break
                     raw = data.get_file(row["path"])
@@ -86,7 +86,7 @@ def decode(data, asset, filters, audio=False, cancel=None):
         deadline = time.monotonic()+120
         while proc.poll() is None:
             current = data.scope()
-            if (current.get("kind"), current.get("teamId")) != token:
+            if (current.get("kind"), (current.get("spaceId") or current.get("teamId"))) != token:
                 fail("scope_changed")
             if cancel and cancel():
                 fail("cancelled")

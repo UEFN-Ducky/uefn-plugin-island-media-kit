@@ -75,7 +75,7 @@ def build(api, core):
 
     def scope_token():
         scope = data.scope()
-        return (scope.get("kind"), scope.get("teamId"), scope.get("label"))
+        return (scope.get("kind"), (scope.get("spaceId") or scope.get("teamId")), scope.get("label"))
 
     def sid(value):
         return core.safe_id(value)

@@ -35,7 +35,7 @@ def build(api, core):
 
     def scope_id():
         s = data.scope()
-        return dict(kind=s.get("kind"), teamId=s.get("teamId"))
+        return dict(kind=s.get("kind"), teamId=(s.get("spaceId") or s.get("teamId")))
 
     def guard(fn):
         @functools.wraps(fn)

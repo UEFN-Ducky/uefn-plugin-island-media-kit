@@ -13,7 +13,7 @@ def build(api, core, link):
         """Copy one completed variant output into a rebuildable local file and link it."""
         try:
             scope = api.data.scope()
-            token = (scope.get("kind"), scope.get("teamId"), scope.get("label"))
+            token = (scope.get("kind"), (scope.get("spaceId") or scope.get("teamId")), scope.get("label"))
             if scope.get("kind") not in ("local", "personal") or scope.get("readOnly"):
                 raise ValueError("Materialization requires writable Local scope.")
             if variant not in ("A", "B") or not isinstance(key, str):
@@ -48,7 +48,7 @@ def build(api, core, link):
                 if path.read_bytes() != raw:
                     raise ValueError("Materialized artwork verification failed.")
                 current_scope = api.data.scope()
-                if token != (current_scope.get("kind"), current_scope.get("teamId"), current_scope.get("label")):
+                if token != (current_scope.get("kind"), (current_scope.get("spaceId") or current_scope.get("teamId")), current_scope.get("label")):
                     raise ValueError("Data scope changed before linking.")
                 if core.get_project(pid) != project:
                     raise ValueError("Project changed before linking.")

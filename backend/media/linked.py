@@ -228,7 +228,7 @@ def build(api, core):
     lock=threading.RLock()
     def token():
         s=data.scope()
-        return s.get("kind"),s.get("teamId")
+        return s.get("kind"),(s.get("spaceId") or s.get("teamId"))
     def record_asset(item, command):
         before=data.get("asset."+item["id"])
         data.put("asset."+item["id"],item)

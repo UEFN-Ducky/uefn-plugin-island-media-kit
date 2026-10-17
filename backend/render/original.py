@@ -26,7 +26,7 @@ def build(api, core):
     def context(job_id, executor, attempt_token, media_id):
         job = data.get("job."+core.safe_id(job_id))
         scope = data.scope()
-        identity = dict(kind=scope.get("kind"), teamId=scope.get("teamId"))
+        identity = dict(kind=scope.get("kind"), teamId=(scope.get("spaceId") or scope.get("teamId")))
         if (not isinstance(job, dict) or job.get("scope_identity") != identity
                 or job.get("status") != "running" or job.get("cancel_requested")
                 or job.get("executor") != executor or job.get("attempt_token") != attempt_token
@@ -287,7 +287,7 @@ def build(api, core):
                 return dict(ok=False,code="not_found")
             job = data.get("job."+item["job_id"])
             scope=data.scope()
-            if not job or job.get("scope_identity") != dict(kind=scope.get("kind"),teamId=scope.get("teamId")):
+            if not job or job.get("scope_identity") != dict(kind=scope.get("kind"),teamId=(scope.get("spaceId") or scope.get("teamId"))):
                 raise ValueError("Source result belongs to another scope.")
             if (job.get("attempt_token") != item.get("attempt_token")
                     or job.get("executor") != item.get("executor") or job.get("status") != "running"

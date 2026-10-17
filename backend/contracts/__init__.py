@@ -90,7 +90,7 @@ class Core:
 
     def _lock(self, project_id):
         scope = self.data.scope()
-        key = (scope.get("kind"), scope.get("teamId"), project_id)
+        key = (scope.get("kind"), (scope.get("spaceId") or scope.get("teamId")), project_id)
         with _LOCKS_GUARD:
             return _LOCKS.setdefault(key, threading.RLock())
 

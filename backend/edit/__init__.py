@@ -26,7 +26,7 @@ def build(api, core):
         scope = api.data.scope()
         if scope.get('readOnly'):
             raise PermissionError('Plugin data scope is read-only')
-        return (scope.get('kind'), scope.get('teamId'), project_id, origin_id or 'default')
+        return (scope.get('kind'), (scope.get("spaceId") or scope.get("teamId")), project_id, origin_id or 'default')
 
     def get_history(key, sequence_id):
         h = histories.get(key)
@@ -84,7 +84,7 @@ def build(api, core):
                 v,_=select_video(doc,sequence_id)
                 # Read-only scope may be read; do not create or mutate stored records.
                 scope=api.data.scope()
-                key=(scope.get('kind'),scope.get('teamId'),project_id,origin_id or 'default')
+                key=(scope.get('kind'),(scope.get("spaceId") or scope.get("teamId")),project_id,origin_id or 'default')
                 h=histories.get(key) or {}
                 if h.get('sequence_id')!=v.get('seqCur'):
                     h={}

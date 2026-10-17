@@ -120,7 +120,7 @@ class MemoryData:
         self.docs, self.files = {}, {}
         self.read_only = False
     def scope(self):
-        return dict(kind="personal", teamId="qa-isolated", label="qa", readOnly=self.read_only)
+        return dict(kind="personal", spaceId="qa-isolated", label="qa", readOnly=self.read_only)
     def get(self, key):
         return copy.deepcopy(self.docs.get(key))
     def items(self, prefix=""):

@@ -59,7 +59,7 @@ def build(api, core):
     data=api.data; lock=threading.RLock(); active=set()
     def token():
         s=data.scope()
-        return s.get("kind"),s.get("teamId")
+        return s.get("kind"),(s.get("spaceId") or s.get("teamId"))
     def eligible():
         s=data.scope()
         return s.get("kind") in ("local","personal") and not s.get("readOnly")
