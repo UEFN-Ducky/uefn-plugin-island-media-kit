@@ -2,13 +2,14 @@ const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('ass
 // A teammate's changes synced into the same copy (UEFN Ducky's team sync, reason "synced") are merged into
 // the open project: it stays open. Only a switch of whose data it is (reason "switched", or an older Ducky
 // that sends no reason) starts over on the project list. This PC's own qa.* items never sync, so a note
-// listing only those is ignored.
+// listing only those is ignored. The app's own push of that name (it lists "plugins": every sync round,
+// lock and mode change) is not for panels and never closes the project; the panel doesn't subscribe to it.
 const root=path.join(__dirname,'..','..');
-const listeners={},calls=[],merged=[];let revision=5;
+const listeners={},calls=[],merged=[];let revision=5,subscribed=null;
 const project=()=>({id:'p',name:'Island',revision,thumbs:{vCur:'A',variants:{}},vCur:'A',variants:{},policy:{},video:{seqs:[{id:'s1',name:'Trailer 1',vMode:'trailer',clips:[]}],seqCur:'s1',media:[]}});
 const server={imk_project_get:p=>({ok:true,item:{...project(),id:p.project_id}}),
   imk_project_list:()=>({ok:true,items:[{id:'p',name:'Island',revision}]})};
-const ctx={parent:{postMessage:m=>{if(!m.method)return;setTimeout(()=>{let result;if(m.method==='plugin.call'){calls.push(m.params.method);const f=server[m.params.method];result=f?f(m.params.params||{}):{ok:true}}else result={ok:true};listeners.message({data:{channel:'uefn-plugin-ui',id:m.id,ok:true,result}})},0)}},
+const ctx={parent:{postMessage:m=>{if(!m.method)return;if(m.method==='plugin.subscribe')subscribed=m.params.types;setTimeout(()=>{let result;if(m.method==='plugin.call'){calls.push(m.params.method);const f=server[m.params.method];result=f?f(m.params.params||{}):{ok:true}}else result={ok:true};listeners.message({data:{channel:'uefn-plugin-ui',id:m.id,ok:true,result}})},0)}},
   document:{createElement:()=>({style:{},getContext:()=>({})}),fonts:{add(){},ready:Promise.resolve(),check:()=>true},body:{appendChild(){},append(){}},getElementById:()=>null},
   CanvasRenderingContext2D:function(){},CanvasGradient:function(){},HTMLCanvasElement:function(){},FontFace:function(){},crypto:{randomUUID:()=>'x',subtle:{}},getComputedStyle:()=>({color:''}),
   URL,Blob,TextEncoder,TextDecoder,atob,btoa,setTimeout,clearTimeout,setInterval,clearInterval,console,Promise,Map,Set,WeakMap,JSON,Math,Date,Object,Array,Error,Number,String,Uint8Array,ArrayBuffer,fetch:async()=>({}),
@@ -31,6 +32,11 @@ const scope=e=>listeners.message({data:{channel:'uefn-plugin-ui',event:{type:'pl
   assert.deepEqual(merged,[revision],'merged in place, once');
   calls.length=0;revision++;scope({reason:'synced'});await wait(120);
   assert.equal(app.state.pid,'p','no keys (unknown): read it all, still open');assert.deepEqual(merged.slice(-1),[revision]);
+  assert.ok(Array.isArray(subscribed)&&!subscribed.includes('plugin_scope_changed'),"the app's raw scope push is not subscribed: "+subscribed);
+  for(const raw of [{plugins:[],synced:true},{plugins:['island-media-kit'],status:true},{plugins:['forge'],switched:true}]){
+    listeners.message({data:{channel:'uefn-plugin-ui',event:{type:'plugin_scope_changed',...raw}}});await wait(20);
+    assert.equal(app.state.pid,'p',"the app's raw push "+JSON.stringify(raw)+' keeps the project open');assert.equal(app.state.tab,'video');
+  }
   scope({reason:'switched'});await wait(20);
   assert.equal(app.state.pid,null,'a switch of whose data it is starts over');
   app.state.pid='p';scope({});await wait(20);
