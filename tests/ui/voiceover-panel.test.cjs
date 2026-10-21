@@ -15,7 +15,7 @@ const IMK={attach(){},detach(){},errorSummary:e=>({message:String(e&&e.message||
   host:(m,p)=>{calls.push(['host',m,p]);return hostImpl(m,p)}};
 const timers=[];
 const ctx={console,setTimeout:(f)=>{timers.push(f);return timers.length},clearTimeout(){},setInterval:()=>7,clearInterval(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance:{now:()=>Date.now()},URL:{createObjectURL:()=>'blob:x'},Audio:FakeAudio,
-  React:{Component:RC,createRef:()=>({current:null}),createElement:()=>null},ReactDOM:{createRoot:()=>({render(){}})},document:{getElementById:()=>({})},IMKTemplate:{render:()=>null},IMK,addEventListener(){},removeEventListener(){}};
+  React:{Component:RC,createRef:()=>({current:null}),createElement:()=>null},ReactDOM:{createRoot:()=>({render(){}})},document:{getElementById:()=>({}),body:{getAttribute(){},setAttribute(){}}},IMKTemplate:{render:()=>null},IMK,addEventListener(){},removeEventListener(){}};
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(code,ctx);
 const tick=()=>new Promise(r=>setImmediate(r));
 const c=new ctx.window.IMKComponent({});c.draw=()=>{};c.queue=()=>{};c.zoomFit=()=>{};c.toast=m=>{c.toasted=m};

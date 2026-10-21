@@ -6,7 +6,7 @@ const code=fs.readFileSync(path.join(__dirname,'..','..','ui','logic.js'),'utf8'
 class RC{constructor(p){this.props=p||{};this.state={}}setState(u,cb){const v=typeof u==='function'?u(this.state):u;const prev=this.state;this.state={...this.state,...(v||{})};if(this.componentDidUpdate)this.componentDidUpdate(this.props,prev);cb&&cb()}}
 const timers=[],puts=[];
 const ctx={console,setTimeout:(f,ms)=>{timers.push(f);return timers.length},clearTimeout(){},setInterval:()=>0,clearInterval(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance:{now:()=>Date.now()},URL:{createObjectURL:()=>'blob:x'},
-  React:{Component:RC,createRef:()=>({current:null}),createElement:()=>null},ReactDOM:{createRoot:()=>({render(){}})},document:{getElementById:()=>({})},IMKTemplate:{render:()=>null},
+  React:{Component:RC,createRef:()=>({current:null}),createElement:()=>null},ReactDOM:{createRoot:()=>({render(){}})},document:{getElementById:()=>({}),body:{getAttribute(){},setAttribute(){}}},IMKTemplate:{render:()=>null},
   IMK:{attach(){},detach(){},errorSummary:e=>({message:String(e.message)}),artwork:{ensureSoon(){}},projects:{put:async p=>{puts.push(p);return p},variant:async()=>true}},
   addEventListener(){},removeEventListener(){}};
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(code,ctx);
