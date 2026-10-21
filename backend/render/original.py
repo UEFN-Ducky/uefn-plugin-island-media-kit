@@ -31,7 +31,7 @@ def build(api, core):
                 or job.get("status") != "running" or job.get("cancel_requested")
                 or job.get("executor") != executor or job.get("attempt_token") != attempt_token
                 or job.get("lease_until", 0) <= int(time.time()*1000)
-                or scope.get("kind") != "local" or scope.get("readOnly")):
+                or scope.get("readOnly")):
             raise ValueError("Original decode requires the current scoped render attempt.")
         media = next((m for m in job["request"]["media"] if m.get("id") == media_id), None)
         if (not media or media.get("source_kind") != "linked"
@@ -45,7 +45,7 @@ def build(api, core):
                 or asset.get("sha256") != media.get("sha256")
                 or asset.get("id") == media.get("proxy_asset_ref")):
             raise ValueError("Original identity differs from the frozen source.")
-        resolve_linked_source(data, asset)
+        resolve_linked_source(data, asset, wait=True)
         return job, media, asset
 
     def session_key(job, media):
@@ -159,7 +159,7 @@ def build(api, core):
                 pair = binaries()
                 if not pair:
                     raise ValueError("Managed decoder is unavailable.")
-                path = resolve_linked_source(data, asset)
+                path = resolve_linked_source(data, asset, wait=True)
                 argv = [str(pair[0]), "-nostdin", "-hide_banner", "-v", "error", "-xerror",
                     * (["-ss", str(start)] if kind == "audio" else []),
                     "-protocol_whitelist", "file,pipe", "-i", str(path)]
@@ -315,7 +315,7 @@ def build(api, core):
             if not callable(media_url):
                 return dict(ok=False,code="next_build_required",
                     error="This host does not expose the committed original stream API.")
-            path = resolve_linked_source(data,asset)
+            path = resolve_linked_source(data,asset,wait=True)
             url = media_url(str(path))
             context(job["id"],executor,attempt_token,media["id"])
             if not isinstance(url,str):
@@ -356,7 +356,7 @@ def original_provenance(data, job):
                 or session.get("asset_ref")!=media.get("asset_ref")
                 or session.get("request_sha256")!=job["request"]["sha256"]):
             raise ValueError("Export requires finalized original decode provenance.")
-        resolve_linked_source(data,asset)
+        resolve_linked_source(data,asset,wait=True)
         rows.append({k:session.get(k) for k in ("media_id","asset_ref","sha256","source_stat",
             "request_sha256","verified_at","decoded_segments","original_stream_resolved")})
     return rows

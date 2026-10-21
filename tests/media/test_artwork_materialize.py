@@ -54,7 +54,7 @@ class MaterializeTests(unittest.TestCase):
             self.scope = dict(kind="local", readOnly=False)
             revision = 7
             if case == "revision": revision = 6
-            if case == "scope": self.scope["kind"] = "team"
+            if case == "scope": self.scope["readOnly"] = True  # a read-only copy (a team copy may materialize)
             if case == "stale": self.project["variants"]["B"]["srcName"] = "changed"
             if case == "corrupt": self.data.files["asset-B"] = b"corrupt"
             if case == "foreign": self.data.docs["asset.asset-B"]["project_id"] = "other"

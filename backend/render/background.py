@@ -165,8 +165,8 @@ def build(api,core,actions):
             if not job.get("ok"):
                 return job
             job=job["item"]
-            if data.scope().get("kind") not in ("personal", "local") or data.scope().get("readOnly"):
-                return dict(ok=False,code="local_original_scope_required")
+            if data.scope().get("readOnly"):
+                return dict(ok=False,code="writable_scope_required")
             if job["kind"] not in ("prores", "webm", "mp4"):
                 return dict(ok=False,code="background_kind_unsupported")
             expected_container = {"prores": "mov", "mp4": "mp4"}.get(job["kind"], "webm")
@@ -339,7 +339,7 @@ def build(api,core,actions):
                         or not frozen_stat_matches(asset.get("source_stat"),media.get("source_stat"))
                         or asset.get("linked_source_id")!=media.get("linked_source_id")):
                     raise ValueError("Original ingest identity mismatch.")
-                path=resolve_linked_source(data,asset)
+                path=resolve_linked_source(data,asset,wait=True)
                 if final:
                     # The pre-encode pass hashed every byte; afterwards the frozen stat
                     # identity (size, mtime, inode) proves the file was not replaced.
@@ -373,7 +373,7 @@ def build(api,core,actions):
                 check()
                 if total!=asset["size"] or whole.hexdigest()!=asset["sha256"]:
                     raise ValueError("Original hash changed.")
-                if data.get("asset."+asset["id"])!=asset or resolve_linked_source(data,asset)!=path:
+                if data.get("asset."+asset["id"])!=asset or resolve_linked_source(data,asset,wait=True)!=path:
                     raise ValueError("Original identity changed during hashing.")
                 paths[media["id"]]=path
                 if not final:

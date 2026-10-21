@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -9,6 +9,13 @@
   "data_local": [
     "qa."
   ],
+  "data_locks": {
+    "asset.": "none",
+    "assetundo.": "none",
+    "ingest.": "none",
+    "media/": "none",
+    "original/": "none"
+  },
   "secret_keys": [],
   "contributes": {
     "agent.tools": {

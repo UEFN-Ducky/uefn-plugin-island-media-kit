@@ -1,4 +1,12 @@
-"""Local originals linked in place; all expensive work runs off the panel call."""
+"""Local originals linked in place; all expensive work runs off the panel call.
+
+On a team copy the PC that linked a file also puts its bytes in the team's copy: the
+original as ``original/<asset>/<n>-<sha>.bin`` chunks listed in the asset's ``team_chunks``,
+and its 720p proxy's chunks under their own paths. Teammates' PCs rebuild both in their
+local folder (``team-originals``, ``proxies``) and use them like the linker's own, checked
+against the asset's sha256. The path itself never leaves the PC: ``link.*`` and ``proxy.*``
+are sensitive. A file linked before (in Local, or with an older version) is shared the
+same way when the plugin starts on a team copy (``share_existing``)."""
 from __future__ import annotations
 import copy
 import hashlib
@@ -16,6 +24,10 @@ from ..contracts import lossless_source_stat
 
 CHUNK = 8 * 1024 * 1024
 _SLOTS = threading.BoundedSemaphore(2)
+_LOCAL_DIR = [None]  # api.local_dir (build sets it): where teammates' originals are rebuilt
+_ASSEMBLING = set()
+_ASSEMBLE_LOCK = threading.Lock()
+PENDING = "Original is still on its way from your teammate."
 HEARTBEAT_S = 5
 ORPHAN_MS = 45 * 1000
 
@@ -69,17 +81,90 @@ def _identity(path):
         raise ValueError("Choose a nonempty regular media file.")
     return dict(size=st.st_size, mtime_ns=st.st_mtime_ns, device=st.st_dev, inode=st.st_ino)
 
-def resolve_linked_source(data, asset):
-    """Resolve only the private original behind a frozen linked asset; stat-check it."""
+def resolve_linked_source(data, asset, wait=False):
+    """The original behind a frozen linked asset, stat-checked: the private linked file on
+    the PC that linked it, else this PC's copy of the team's chunks (``wait``: rebuild it
+    now; else start rebuilding it and say it is on its way)."""
     if asset.get("storage") != "linked":
         raise ValueError("Expected an original linked asset.")
     record = data.get("link."+asset["linked_source_id"], sensitive=True)
-    if not record or lossless_source_stat(record.get("source_stat")) != lossless_source_stat(asset.get("source_stat")):
+    if record and lossless_source_stat(record.get("source_stat")) == lossless_source_stat(asset.get("source_stat")):
+        path = Path(record["path"])
+        try:
+            if lossless_source_stat(_identity(path)) == lossless_source_stat(asset["source_stat"]):
+                return path
+        except (OSError, ValueError):
+            pass
+        if not asset.get("team_chunks"):
+            raise ValueError("Original linked file changed or moved.")
+    elif not asset.get("team_chunks"):
         raise ValueError("Original link identity is unavailable.")
-    path = Path(record["path"])
-    if lossless_source_stat(_identity(path)) != lossless_source_stat(asset["source_stat"]):
-        raise ValueError("Original linked file changed or moved.")
-    return path
+    return team_copy(data, asset, wait=wait)
+
+
+def team_copy(data, asset, wait=False):
+    """This PC's copy of an original another PC linked, rebuilt from the team's chunks and
+    checked against the asset's sha256 once (a marker file remembers it)."""
+    local_dir = _LOCAL_DIR[0]
+    if not callable(local_dir):
+        raise ValueError("Teammates' originals need this app's local media folder.")
+    rows = sorted(asset.get("team_chunks") or [], key=lambda r: r.get("index", 0))
+    if not rows or not asset.get("sha256"):
+        raise ValueError("Original is not shared with the team yet.")
+    folder = Path(local_dir("team-originals")).resolve(strict=True)
+    suffix = Path(str(asset.get("name") or "")).suffix.lower()
+    target = folder / (str(asset["id"]) + (suffix if suffix in _EXT else ".bin"))
+    marker = target.with_name(target.name + ".sha256")
+    try:
+        if target.stat().st_size == asset.get("size") and marker.read_text().strip() == asset["sha256"]:
+            return target
+    except OSError:
+        pass
+    if not wait:
+        _assemble_soon(data, asset, rows, target, marker)
+        raise ValueError(PENDING)
+    _assemble(data, asset, rows, target, marker)
+    return target
+
+
+def _assemble(data, asset, rows, target, marker):
+    part = target.with_name(target.name + ".part")
+    whole = hashlib.sha256()
+    total = 0
+    try:
+        with part.open("wb") as out:
+            for index, row in enumerate(rows):
+                raw = data.get_file(row["path"])
+                if (row.get("index") != index or not isinstance(raw, bytes) or len(raw) != row.get("size")
+                        or hashlib.sha256(raw).hexdigest() != row.get("sha256")):
+                    raise ValueError(PENDING)
+                out.write(raw)
+                whole.update(raw)
+                total += len(raw)
+        if total != asset.get("size") or whole.hexdigest() != asset["sha256"]:
+            raise ValueError("The team's copy of the original failed its check.")
+        os.replace(part, target)
+        marker.write_text(asset["sha256"])
+    finally:
+        if part.exists():
+            part.unlink()
+
+
+def _assemble_soon(data, asset, rows, target, marker):
+    """Rebuild a teammate's original in the background, one at a time per file."""
+    with _ASSEMBLE_LOCK:
+        if asset["id"] in _ASSEMBLING:
+            return
+        _ASSEMBLING.add(asset["id"])
+    def work():
+        try:
+            _assemble(data, asset, rows, target, marker)
+        except Exception:
+            pass  # the next read tries again
+        finally:
+            with _ASSEMBLE_LOCK:
+                _ASSEMBLING.discard(asset["id"])
+    threading.Thread(target=work, daemon=True).start()
 
 
 def verified_relink_row(data, row, asset):
@@ -118,13 +203,15 @@ def verified_relink_row(data, row, asset):
     return repaired
 
 def original_media_url(api, asset):
-    """Fresh host URL for the stat-checked original; never return its private path."""
+    """Fresh host URL for the stat-checked original (a teammate's: this PC's copy of it, once
+    it is here); never return its private path."""
     factory = getattr(api, "media_url", None)
     if not callable(factory):
         return dict(ok=False, code="media_url_unavailable", url="")
-    if api.data.scope().get("kind") not in ("personal", "local"):
-        return dict(ok=False, code="local_scope_required", url="")
-    path = resolve_linked_source(api.data, asset)
+    try:
+        path = resolve_linked_source(api.data, asset)
+    except ValueError:
+        return dict(ok=False, code="original_pending", url="")
     try:
         url = factory(str(path)) or ""
     except Exception:
@@ -146,13 +233,18 @@ class _LinkedInput:
             return source.read(CHUNK)
 
 def linked_input(data, asset):
-    """Integrity-pipe adapter for an original; never substitutes its preview proxy."""
-    path = resolve_linked_source(data, asset)
-    record = data.get("link."+asset["linked_source_id"], sensitive=True)
-    if not record.get("chunks") or record.get("sha256") != asset.get("sha256"):
-        raise ValueError("Original background hash is not ready.")
-    manifest = dict(asset, chunks=copy.deepcopy(record["chunks"]))
-    return _LinkedInput(data,path,asset["source_stat"]), manifest
+    """Integrity-pipe adapter for an original (the linked file, else this PC's copy of the
+    team's); never substitutes its preview proxy."""
+    path = resolve_linked_source(data, asset, wait=True)
+    record = data.get("link."+asset["linked_source_id"], sensitive=True) or {}
+    if record.get("path") and Path(record["path"]) == path:
+        if not record.get("chunks") or record.get("sha256") != asset.get("sha256"):
+            raise ValueError("Original background hash is not ready.")
+        manifest = dict(asset, chunks=copy.deepcopy(record["chunks"]))
+        return _LinkedInput(data,path,asset["source_stat"]), manifest
+    rows = [dict(index=r["index"], path="linked/"+str(r["index"]), size=r["size"], sha256=r["sha256"])
+            for r in sorted(asset["team_chunks"], key=lambda r: r["index"])]
+    return _LinkedInput(data,path,_identity(path)), dict(asset, chunks=rows)
 
 def _throttled(check, interval=.25):
     """Scope/cancel checks hydrate project documents; run them at most every interval."""
@@ -226,6 +318,9 @@ def build(api, core):
     data=api.data
     active=set()
     lock=threading.RLock()
+    _LOCAL_DIR[0]=getattr(api,"local_dir",None)
+    def on_team():
+        return data.scope().get("kind")=="shared"
     def token():
         s=data.scope()
         return s.get("kind"),(s.get("spaceId") or s.get("teamId"))
@@ -277,15 +372,18 @@ def build(api, core):
             raise ValueError("Project changed while attaching background results.")
         def derivative(argv,name,mime,duration,stage,local_path=None):
             ident=uuid.uuid4().hex; rows=[]; pending=bytearray(); total=0; whole=hashlib.sha256()
+            team=on_team()
             def flush(raw):
                 index=len(rows); digest=hashlib.sha256(raw).hexdigest()
                 path="media/"+ident+"/"+str(index)+"-"+digest+".bin"
                 check()
                 with lock:
                     if local_path is not None:
-                        # The proxy already lives on disk: store its byte range, not a second copy.
+                        # The proxy already lives on disk: store its byte range, not a second copy
+                        # (on a team copy teammates need the bytes, so they go to the team too).
                         rows.append(dict(index=index,path=path,size=len(raw),sha256=digest,
                             local_path=str(local_path),offset=index*CHUNK))
+                        if team: data.put_file(path,raw)
                     else:
                         data.put_file(path,raw)
                         rows.append(dict(index=index,path=path,size=len(raw),sha256=digest))
@@ -344,13 +442,18 @@ def build(api, core):
             update("runtime",0)
             if not runtime_status().get("available"): raise ValueError("Managed runtime is unavailable.")
             path=resolve_linked_source(data,source);binaries,_=_helper();pair=binaries()
-            update("hash",0);whole=hashlib.sha256();chunks=[];total=0;last=0
+            update("hash",0);whole=hashlib.sha256();chunks=[];total=0;last=0;team_rows=[];team=on_team()
             with path.open("rb") as original:
                 while True:
                     check();raw=original.read(CHUNK)
                     if not raw: break
-                    index=len(chunks);total+=len(raw);whole.update(raw)
-                    chunks.append(dict(index=index,path="linked/"+str(index),size=len(raw),sha256=hashlib.sha256(raw).hexdigest()))
+                    index=len(chunks);total+=len(raw);whole.update(raw);digest=hashlib.sha256(raw).hexdigest()
+                    chunks.append(dict(index=index,path="linked/"+str(index),size=len(raw),sha256=digest))
+                    if team:
+                        # Teammates' PCs rebuild the original from these (team_copy).
+                        name="original/"+aid+"/"+str(index)+"-"+digest+".bin"
+                        data.put_file(name,raw)
+                        team_rows.append(dict(index=index,path=name,size=len(raw),sha256=digest))
                     if time.monotonic()-last>1:
                         update("hash",total/source["size"]);last=time.monotonic()
             check()
@@ -359,6 +462,7 @@ def build(api, core):
             private.update(chunks=chunks,sha256=whole.hexdigest())
             data.put("link."+aid,private,sensitive=True)
             source.update(sha256=whole.hexdigest())
+            if team_rows: source.update(team_chunks=team_rows)
             record_asset(source,"imk_media_ingest")
             if not runtime_status().get("available"): raise ValueError("Managed runtime became unavailable.")
             update("metadata",0)
@@ -515,8 +619,8 @@ def build(api, core):
     def imk_media_link(project_id="",path=""):
         """Link a local original immediately; queue metadata, thumbnails, waveform and720p proxy."""
         try:
-            if data.scope().get("kind") not in ("personal", "local") or data.scope().get("readOnly"):
-                raise ValueError("Original file links require writable Local scope.")
+            if data.scope().get("readOnly"):
+                raise ValueError("Original file links need a writable copy.")
             pid=core.safe_id(project_id);doc=core.get_project(pid)
             if not doc: raise ValueError("Project is unavailable.")
             if not isinstance(path,str) or not Path(path).is_absolute(): raise ValueError("Supply an absolute local media path.")
@@ -552,6 +656,30 @@ def build(api, core):
                 return dict(ok=True,item=media,job=job,revision=result.get("item",{}).get("revision"),original_copied=False)
         except Exception as exc:
             return dict(ok=False,code="link_unavailable",error=str(exc) if isinstance(exc,ValueError) else "Local original could not be linked.")
+    def rebuild_proxy(mid,aid):
+        """This PC's copy of a proxy another PC made, from the team's chunks; None while they
+        are not all here (or there is no proxy)."""
+        from . import read_chunk_bytes
+        asset=data.get("asset."+str(aid or ""))
+        if not isinstance(asset,dict) or asset.get("status")!="ready" or not asset.get("sha256") or not asset.get("chunks"):
+            return None
+        extension=Path(str(asset.get("name") or "proxy.mp4")).suffix or ".mp4"
+        target=Path(api.local_dir("proxies")).resolve(strict=True)/(core.safe_id(mid)+"_720p"+extension)
+        part=target.with_name(target.name+".part");whole=hashlib.sha256()
+        try:
+            with part.open("wb") as out:
+                for row in sorted(asset["chunks"],key=lambda r:r["index"]):
+                    raw=read_chunk_bytes(data,row)
+                    if not isinstance(raw,bytes) or len(raw)!=row["size"] or hashlib.sha256(raw).hexdigest()!=row["sha256"]:
+                        return None
+                    out.write(raw);whole.update(raw)
+            if whole.hexdigest()!=asset["sha256"]: return None
+            os.replace(part,target)
+        finally:
+            if part.exists(): part.unlink()
+        record=dict(path=str(target),source_stat=_identity(target),sha256=asset["sha256"],asset_ref=asset["id"],media_id=mid)
+        data.put("proxy."+mid,record,sensitive=True)
+        return record
     def proxy_transport(job):
         aid=(job.get("result") or {}).get("proxy_asset_ref")
         base=dict(ok=False,url="",asset_ref=aid,source="proxy")
@@ -559,11 +687,16 @@ def build(api, core):
         if not callable(getattr(api,"local_dir",None)) or not callable(factory):
             return dict(base,code="next_build_required")
         record=data.get("proxy."+job["media_id"],sensitive=True)
-        if not record:
-            return dict(base,code="proxy_pending")
+        try:
+            fresh=bool(record) and _identity(Path(record["path"]))==record["source_stat"]
+        except (OSError,ValueError):
+            fresh=False
+        if not fresh:
+            # Not made on this PC (a teammate's link), or its file went: rebuild it from the team's copy.
+            record=rebuild_proxy(job["media_id"],aid)
+            if not record:
+                return dict(base,code="proxy_pending")
         path=Path(record["path"])
-        if _identity(path)!=record["source_stat"]:
-            return dict(base,code="proxy_rebuild_required")
         asset=data.get("asset."+record["asset_ref"])
         if not asset or asset.get("status")!="ready" or asset.get("sha256")!=record["sha256"]:
             return dict(base,code="proxy_rebuild_required")
@@ -578,7 +711,7 @@ def build(api, core):
         try:
             job=data.get("ingest."+core.safe_id(job_id))
             if not job: return dict(ok=False,code="not_found")
-            if orphaned(job) and data.scope().get("kind") in ("personal","local") and not data.scope().get("readOnly"):
+            if orphaned(job) and not data.scope().get("readOnly"):
                 job=resume(job)
             source=data.get("asset."+job["asset_id"])
             transport=original_media_url(api,source) if source else dict(ok=False,code="source_unavailable",url="")
@@ -591,8 +724,8 @@ def build(api, core):
     def imk_media_ingest_retry(project_id="",media_id=""):
         """Requeue a failed or stalled linked-media ingest for one media row; the original is read again in place."""
         try:
-            if data.scope().get("kind") not in ("personal","local") or data.scope().get("readOnly"):
-                raise ValueError("Original file ingest requires writable Local scope.")
+            if data.scope().get("readOnly"):
+                raise ValueError("Original file ingest needs a writable copy.")
             pid=core.safe_id(project_id);mid=core.safe_id(media_id)
             project=core.get_project(pid)
             row=next((m for m in (project or {}).get("video",{}).get("media",[]) if m.get("id")==mid),None)
@@ -677,8 +810,8 @@ def build(api, core):
     def imk_media_demo(project_id=""):
         """Add real demo footage (three rendered clips and a music bed) to a project as linked originals."""
         try:
-            if data.scope().get("kind") not in ("personal","local") or data.scope().get("readOnly"):
-                raise ValueError("Demo footage needs writable Local scope.")
+            if data.scope().get("readOnly"):
+                raise ValueError("Demo footage needs a writable copy.")
             pid=core.safe_id(project_id)
             if not core.get_project(pid): raise ValueError("Project is unavailable.")
             items=[];jobs=[];revision=None
@@ -696,4 +829,45 @@ def build(api, core):
             return dict(ok=True,items=items,jobs=jobs,revision=revision,changed=bool(items))
         except Exception as exc:
             return dict(ok=False,code="demo_unavailable",error=str(exc) if isinstance(exc,ValueError) else "Demo footage could not be added.")
+    def share_existing():
+        """On a team copy, files this PC linked before (in Local, or with an older version)
+        go to the team too: their ingest record, the original's chunks and the proxy's, so
+        teammates can play and render them. Only the PC that linked a file has it."""
+        from . import read_chunk_bytes
+        if not on_team() or data.scope().get("readOnly"): return
+        mine=data.personal()
+        for pkey in data.keys("project."):
+            try: project=core.get_project(pkey.split(".",1)[1])
+            except Exception: continue
+            for row in ((project or {}).get("video") or {}).get("media") or []:
+                if row.get("source_kind")!="linked": continue
+                asset=data.get("asset."+str(row.get("asset_ref") or ""))
+                if not isinstance(asset,dict) or asset.get("storage")!="linked" or asset.get("status")!="ready": continue
+                record=data.get("link."+asset["linked_source_id"],sensitive=True)
+                if not record or not record.get("chunks") or record.get("sha256")!=asset.get("sha256"): continue
+                try:
+                    path=resolve_linked_source(data,asset)
+                    if path!=Path(record["path"]): continue
+                    jid=str(row.get("ingest_job_id") or "")
+                    if jid and not data.get("ingest."+jid) and mine.get("ingest."+jid):
+                        data.put("ingest."+jid,mine.get("ingest."+jid))
+                    if not asset.get("team_chunks"):
+                        rows=[]
+                        with path.open("rb") as original:
+                            for chunk in record["chunks"]:
+                                raw=original.read(CHUNK)
+                                if len(raw)!=chunk["size"] or hashlib.sha256(raw).hexdigest()!=chunk["sha256"]: raise ValueError("Original changed.")
+                                name="original/"+asset["id"]+"/"+str(chunk["index"])+"-"+chunk["sha256"]+".bin"
+                                data.put_file(name,raw)
+                                rows.append(dict(index=chunk["index"],path=name,size=chunk["size"],sha256=chunk["sha256"]))
+                        data.put("asset."+asset["id"],dict(asset,team_chunks=rows))
+                    proxy=data.get("asset."+str(row.get("proxy_asset_ref") or ""))
+                    for chunk in (proxy or {}).get("chunks") or []:
+                        if chunk.get("local_path") and not data.has_file(chunk["path"]):
+                            raw=read_chunk_bytes(data,chunk)
+                            if isinstance(raw,bytes) and hashlib.sha256(raw).hexdigest()==chunk["sha256"]:
+                                data.put_file(chunk["path"],raw)
+                except Exception:
+                    continue  # moved, changed or unreadable here: the next start tries again
+    if on_team(): threading.Thread(target=share_existing,daemon=True).start()
     return {fn.__name__:fn for fn in (imk_media_link,imk_media_demo,imk_media_ingest_get,imk_media_ingest_retry)}

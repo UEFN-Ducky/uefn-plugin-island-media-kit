@@ -62,7 +62,7 @@ def build(api, core):
         return s.get("kind"),(s.get("spaceId") or s.get("teamId"))
     def eligible():
         s=data.scope()
-        return s.get("kind") in ("local","personal") and not s.get("readOnly")
+        return not s.get("readOnly")
     def save(job, command, before=None):
         data.put("shots."+job["id"],copy.deepcopy(job))
         inverse=(dict(command="imk_shots_start",params=dict(project_id=job["project_id"],
@@ -118,7 +118,7 @@ def build(api, core):
     def imk_shots_start(project_id="",media_id="",threshold=.3,start=0,end=0):
         """Queue visual shot detection on a ready linked video (optionally only start..end source seconds); poll imk_shots_get."""
         try:
-            if not eligible(): raise ValueError("Writable Local scope required.")
+            if not eligible(): raise ValueError("A writable copy is required.")
             if isinstance(threshold,bool) or not isinstance(threshold,(int,float)) or not math.isfinite(threshold) or not .01<=threshold<=.99:
                 raise ValueError("Threshold must be 0.01 through 0.99.")
             for value in (start,end):
@@ -145,7 +145,7 @@ def build(api, core):
                     active.discard(jid);job.update(status="failed",error="Analysis worker unavailable.")
                     data.put("shots."+jid,job)
                 return dict(ok=True,item=job)
-        except (ValueError,KeyError): return dict(ok=False,code="shot_source_unavailable",error="Choose a ready linked video in writable Local scope and a threshold from 0.01 through 0.99.")
+        except (ValueError,KeyError): return dict(ok=False,code="shot_source_unavailable",error="Choose a ready linked video in a writable copy and a threshold from 0.01 through 0.99.")
         except Exception: return dict(ok=False,code="shot_start_failed")
     def imk_shots_get(job_id=""):
         """Read measured cut timestamps and background visual-analysis status."""

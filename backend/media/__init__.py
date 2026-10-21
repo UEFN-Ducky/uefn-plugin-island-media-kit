@@ -34,16 +34,20 @@ def read_chunk_bytes(data, row):
     A 720p playback proxy used to be written twice: once as the local file the
     panel streams and again as 8 MiB chunk files in plugin data. Its manifest rows
     now carry ``local_path`` and ``offset``; the row hash still verifies every read.
+    On a team copy the chunk files are there too (teammates have no local file):
+    a row whose local file isn't on this PC reads them.
     """
     local = row.get("local_path")
-    if not local:
-        return data.get_file(row["path"])
-    try:
-        with open(local, "rb") as stream:
-            stream.seek(int(row.get("offset", 0)))
-            return stream.read(int(row["size"]))
-    except OSError:
-        return None
+    if local:
+        try:
+            with open(local, "rb") as stream:
+                stream.seek(int(row.get("offset", 0)))
+                raw = stream.read(int(row["size"]))
+            if len(raw) == int(row["size"]):
+                return raw
+        except OSError:
+            pass
+    return data.get_file(row["path"])
 
 
 def same_file_identity(row_stat, asset_stat):

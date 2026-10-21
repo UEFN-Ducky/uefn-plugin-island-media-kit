@@ -14,8 +14,8 @@ def build(api, core, link):
         try:
             scope = api.data.scope()
             token = (scope.get("kind"), (scope.get("spaceId") or scope.get("teamId")), scope.get("label"))
-            if scope.get("kind") not in ("local", "personal") or scope.get("readOnly"):
-                raise ValueError("Materialization requires writable Local scope.")
+            if scope.get("readOnly"):
+                raise ValueError("Materialization needs a writable copy.")
             if variant not in ("A", "B") or not isinstance(key, str):
                 raise ValueError("Select one A/B artwork output.")
             if type(expected_revision) is not int or expected_revision < 0:
@@ -59,7 +59,7 @@ def build(api, core, link):
                     bytes_verified=True, original_checks_preserved=True)
         except (ValueError, KeyError, TypeError):
             return dict(ok=False, code="artwork_unavailable",
-                error="Verified artwork, current revision and writable Local scope are required.")
+                error="Verified artwork, current revision and a writable copy are required.")
         except Exception:
             return dict(ok=False, code="materialization_failed",
                 error="Artwork could not be materialized into local media storage.")
