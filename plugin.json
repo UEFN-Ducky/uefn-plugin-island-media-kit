@@ -6,6 +6,7 @@
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
   "default_enabled": false,
+  "data_sharing": true,
   "data_local": [
     "qa."
   ],
