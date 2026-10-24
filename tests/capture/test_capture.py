@@ -73,10 +73,12 @@ class SessionTests(unittest.TestCase):
 
     def test_fallback_and_stop(self):
         ff = self.fake()
-        orig = (session.ffmpeg_path, session.STARTUP_SECONDS, session.device_text)
+        orig = (session.ffmpeg_path, session.STARTUP_SECONDS, session.device_text, session.pick_encoder)
         session.ffmpeg_path = lambda: ff
-        session.STARTUP_SECONDS = 4.0
+        session.STARTUP_SECONDS = 10.0  # the fake (cmd -> python) can need several seconds to exit on a busy PC
         session.device_text = lambda f: ""
+        session.pick_encoder = lambda f: "libx264"
+        s = None
         try:
             s = session.Session("record", "screen", "", 30, "none", base=self.tmp.name).start()
             self.assertEqual(s.backend, "gdigrab")
@@ -85,7 +87,16 @@ class SessionTests(unittest.TestCase):
             self.assertFalse(s.running)
             self.assertTrue(s.output.exists())
         finally:
-            session.ffmpeg_path, session.STARTUP_SECONDS, session.device_text = orig
+            if s is not None:
+                s.stop(kill=True)
+            session.ffmpeg_path, session.STARTUP_SECONDS, session.device_text, session.pick_encoder = orig
+
+    def test_encoder_args(self):
+        self.assertEqual(command.encode_args("libx264"), command.ENCODE)
+        self.assertEqual(command.encode_args("libopenh264")[:2], ["-c:v", "libopenh264"])
+        rec = command.record_command("ff", ["-i", "x"], False, "o.mp4", 60, "h264_nvenc")
+        self.assertIn("h264_nvenc", rec)
+        self.assertNotIn("libx264", rec)
 
     def test_replay_save_needs_segments(self):
         s = session.Session("replay", "screen", "", 30, "none", base=self.tmp.name)

@@ -138,6 +138,17 @@ def build_command(ffmpeg: str, urls: list[str], preset: str = "1080p30", source:
                "-f", "tee", tee_spec(urls)])
 
 
+LIVE: set = set()  # running Streamers, so shutdown() can end them all
+
+
+def shutdown(timeout: float = 10.0) -> int:
+    """Stop every running stream (plugin unload). Returns how many were stopped."""
+    running = list(LIVE)
+    for streamer in running:
+        streamer.stop(timeout)
+    return len(running)
+
+
 class Streamer:
     """Runs ffmpeg and restarts it with backoff when it exits (auto-reconnect) until stop()."""
 
@@ -159,21 +170,27 @@ class Streamer:
         self._thread = threading.Thread(target=self._run, name="imk-stream", daemon=True)
 
     def start(self):
+        LIVE.add(self)
         self._thread.start()
         return self
 
     def stop(self, timeout: float = 10.0):
+        """End the stream: ffmpeg is killed, the supervisor and reader threads have exited on return."""
         self._stop.set()
         with self._lock:
             proc = self._proc
         if proc and proc.poll() is None:
-            try:
-                proc.stdin and proc.stdin.close()
-            except OSError:
-                pass
             proc.terminate()
         self._thread.join(timeout)
+        if proc and proc.poll() is None:  # ponytail: terminate is TerminateProcess on Windows; belt and braces
+            proc.kill()
+            proc.wait(5)
         self.state = "stopped"
+        LIVE.discard(self)
+
+    @property
+    def alive(self) -> bool:
+        return self._thread.is_alive()
 
     def _note(self, line: str):
         line = self.scrub(line.strip())
@@ -203,6 +220,12 @@ class Streamer:
             self._note(raw)
 
     def _run(self):
+        try:
+            self._supervise()
+        finally:
+            LIVE.discard(self)  # stopped, gave up or failed to start: nothing of it keeps running
+
+    def _supervise(self):
         backoff = 1.0
         while not self._stop.is_set():
             began = time.time()
@@ -217,7 +240,7 @@ class Streamer:
                 return
             with self._lock:
                 self._proc = proc
-            readers = [threading.Thread(target=f, args=(proc,), daemon=True)
+            readers = [threading.Thread(target=f, args=(proc,), daemon=True, name="imk-stream-reader")
                        for f in (self._read_progress, self._read_errors)]
             for t in readers:
                 t.start()
@@ -226,14 +249,21 @@ class Streamer:
                     code = proc.wait(1)
                     break
                 except subprocess.TimeoutExpired:
+                    if self._stop.is_set():  # also covers a stop() that raced this Popen
+                        proc.kill()
                     # tee never re-adds a dropped slave: after rejoin_after, restart so it comes back.
                     # ponytail: costs the healthy targets a ~2 s blip; per-target relays if that matters.
-                    if (self.dropped and len(self.dropped) < len(self.names) and not self._stop.is_set()
+                    elif (self.dropped and len(self.dropped) < len(self.names)
                             and time.time() - min(self.dropped.values()) >= self.rejoin_after):
                         self._note("Restarting to bring dropped targets back.")
                         proc.terminate()
             for t in readers:
-                t.join(2)
+                t.join(5)
+            for pipe in (proc.stdin, proc.stdout, proc.stderr):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
             if self._stop.is_set():
                 break
             if time.time() - began > 60:

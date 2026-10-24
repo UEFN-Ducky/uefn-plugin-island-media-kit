@@ -10,6 +10,11 @@ import threading
 from . import engine, targets
 
 
+def shutdown() -> int:
+    """Unload hook: stop every live stream; no ffmpeg or stream thread is left on return."""
+    return engine.shutdown()
+
+
 def build(api, core) -> dict:
     def _secrets():
         from backend.agent.secrets import get_key_fresh, set_key

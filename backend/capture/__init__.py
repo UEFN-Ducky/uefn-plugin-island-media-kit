@@ -8,6 +8,11 @@ from . import command, session as _session
 MAX_RUNNING = 3
 
 
+def shutdown():
+    """Unload hook: stop every recording and replay buffer; no ffmpeg is left on return."""
+    return _session.shutdown()
+
+
 def build(api, core):
     live = {}   # id -> Session
     runs = {}   # play tester run id -> record id
@@ -46,8 +51,10 @@ def build(api, core):
         if s is None:
             return fail("not_found", "No capture with that id.")
         try:
-            saved = s.save_replay(save_seconds) if s.mode == "replay" and s.running else None
-            s.stop()
+            try:
+                saved = s.save_replay(save_seconds) if s.mode == "replay" and s.running else None
+            finally:
+                s.stop()  # a failed save still ends ffmpeg
             path = saved or s.output
             if path is None or not path.exists() or path.stat().st_size == 0:
                 return fail("record_failed", "Nothing was recorded; check the window title.")

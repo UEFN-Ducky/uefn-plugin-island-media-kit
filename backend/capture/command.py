@@ -16,6 +16,15 @@ ENCODE = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "
 EVEN = "scale=trunc(iw/2)*2:trunc(ih/2)*2"
 
 
+def encode_args(encoder="libx264"):
+    """Video encode args. The app's bundled ffmpeg has no libx264, so the session picks one that works."""
+    if encoder == "libx264":
+        return ENCODE
+    if encoder == "h264_nvenc":
+        return ["-c:v", encoder, "-preset", "p1", "-cq", "23", "-pix_fmt", "yuv420p"]
+    return ["-c:v", encoder, "-b:v", "8M", "-pix_fmt", "yuv420p"]
+
+
 def audio_input(audio, devices_text):
     """ffmpeg input args for the audio choice, or [] when none can be used."""
     audio = str(audio or "auto").strip()
@@ -47,17 +56,17 @@ def candidates(target, title, fps, audio_args):
     return out
 
 
-def record_command(ffmpeg, inputs, has_audio, out, max_seconds):
-    cmd = [str(ffmpeg), "-hide_banner", "-y", *inputs, "-vf", EVEN, *ENCODE]
+def record_command(ffmpeg, inputs, has_audio, out, max_seconds, encoder="libx264"):
+    cmd = [str(ffmpeg), "-hide_banner", "-y", *inputs, "-vf", EVEN, *encode_args(encoder)]
     if has_audio:
         cmd += ["-c:a", "aac", "-b:a", "160k"]
     return cmd + ["-t", str(max_seconds), "-movflags", "+frag_keyframe+empty_moov+default_base_moof", str(out)]
 
 
-def replay_command(ffmpeg, inputs, has_audio, pattern, seconds):
+def replay_command(ffmpeg, inputs, has_audio, pattern, seconds, encoder="libx264"):
     """Ring of MPEG-TS segments: ``seconds`` of history plus the one being written."""
     keep = int(math.ceil(seconds / SEGMENT_SECONDS)) + 2
-    cmd = [str(ffmpeg), "-hide_banner", "-y", *inputs, "-vf", EVEN, *ENCODE, "-g", "30"]
+    cmd = [str(ffmpeg), "-hide_banner", "-y", *inputs, "-vf", EVEN, *encode_args(encoder), "-g", "30"]
     if has_audio:
         cmd += ["-c:a", "aac", "-b:a", "160k"]
     return cmd + ["-f", "segment", "-segment_format", "mpegts", "-segment_time", str(SEGMENT_SECONDS),

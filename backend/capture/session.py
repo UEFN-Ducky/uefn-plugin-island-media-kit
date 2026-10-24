@@ -24,6 +24,12 @@ def ffmpeg_path():
     return ffmpeg_install.ensure_installed()[0]
 
 
+def pick_encoder(ffmpeg):
+    """First H.264 encoder that really encodes here (trial-encode probe, cached per ffmpeg)."""
+    from ..stream.engine import pick_encoder as pick
+    return pick(str(ffmpeg))
+
+
 _devices = {}
 
 
@@ -36,6 +42,17 @@ def device_text(ffmpeg):
         except (OSError, subprocess.TimeoutExpired):
             _devices["text"] = ""
     return _devices["text"]
+
+
+LIVE = set()  # started Sessions not yet stopped (even if ffmpeg died on its own), for shutdown()
+
+
+def shutdown():
+    """Stop every capture (plugin unload): recordings are finished cleanly, then ffmpeg is gone."""
+    running = list(LIVE)
+    for s in running:
+        s.stop()
+    return len(running)
 
 
 class Session:
@@ -53,10 +70,11 @@ class Session:
         self.lock = threading.Lock()
 
     def _command(self, ffmpeg, inputs, has_audio):
+        encoder = pick_encoder(ffmpeg)
         if self.mode == "replay":
-            return command.replay_command(ffmpeg, inputs, has_audio, self.folder / "seg%03d.ts", self.seconds)
+            return command.replay_command(ffmpeg, inputs, has_audio, self.folder / "seg%03d.ts", self.seconds, encoder)
         self.output = self.folder / "recording.mp4"
-        return command.record_command(ffmpeg, inputs, has_audio, self.output, self.max_seconds)
+        return command.record_command(ffmpeg, inputs, has_audio, self.output, self.max_seconds, encoder)
 
     def start(self):
         """Try each capture backend until one stays up past the startup window."""
@@ -77,6 +95,7 @@ class Session:
             except subprocess.TimeoutExpired:
                 self.proc, self.has_audio, self.log = proc, has_audio, log
                 self.backend = "ddagrab" if any("ddagrab" in a for a in inputs) else "gdigrab"
+                LIVE.add(self)
                 return self
             log.close()
             proc.stdin.close()
@@ -115,13 +134,16 @@ class Session:
             raise ValueError("The replay could not be saved.")
         return out
 
-    def stop(self):
-        """Finish cleanly: ffmpeg reads q on stdin and closes the file."""
+    def stop(self, kill=False):
+        """Finish cleanly: ffmpeg reads q on stdin and closes the file (kill=True: end it at once)."""
         with self.lock:
+            LIVE.discard(self)
             if self.proc is None:
                 return
             if self.proc.poll() is None:
                 try:
+                    if kill:
+                        raise OSError("cancel")
                     self.proc.stdin.write(b"q\n")
                     self.proc.stdin.flush()
                     self.proc.wait(timeout=10)
@@ -133,6 +155,10 @@ class Session:
                     handle.close()
                 except (OSError, AttributeError):
                     pass
+
+    def cancel(self):
+        """Throw the capture away: ffmpeg is killed, nothing is saved."""
+        self.stop(kill=True)
 
     def info(self):
         size = self.output.stat().st_size if self.output and self.output.exists() else 0
