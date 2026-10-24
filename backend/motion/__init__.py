@@ -1,0 +1,169 @@
+"""Code-made motion graphics: ``.motion.html`` scenes drawn by ``render(t)``.
+
+``imk_motion_generate`` makes a scene from a template (or from HTML the agent wrote) and keeps it
+in the project's data; ``imk_motion_edit`` changes its parameters, text or code and keeps the
+scene valid; ``imk_motion_list`` lists them; ``imk_motion_render`` writes a frame-exact video
+through ffmpeg. Scenes may not reach outside themselves (see ``scene``).
+"""
+from __future__ import annotations
+import re
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+from . import render as renderer
+from . import scene, templates
+from .scene import SceneError
+
+DEFAULT_FPS = 30
+MAX_SCENES = 200
+KEYWORDS = (("countdown", "countdown"), ("count down", "countdown"), ("lower third", "lower_third"),
+            ("lower-third", "lower_third"), ("name bar", "lower_third"), ("kinetic", "kinetic_text"),
+            ("lyric", "kinetic_text"), ("beat", "beat_pulse"), ("equalizer", "beat_pulse"),
+            ("pulse", "beat_pulse"), ("logo", "logo_reveal"), ("reveal", "logo_reveal"),
+            ("title", "title_card"), ("intro", "title_card"))
+
+
+def pick_template(prompt):
+    low = str(prompt or "").lower()
+    return next((name for word, name in KEYWORDS if word in low), "title_card")
+
+
+def _scene_info(row, fps=DEFAULT_FPS):
+    clock = scene.parse_scene(row["html"])
+    return dict(id=row["id"], name=row["name"], template=row.get("template"), params=row.get("params"),
+                duration=clock["duration"], bpm=clock["bpm"], size=list(clock["size"]),
+                frames=scene.frame_count(clock["duration"], fps), fps=fps, revision=row.get("revision", 1))
+
+
+def build(api, core, actions=None):
+    data = api.data
+
+    def key(pid, sid=""):
+        return "motion." + core.safe_id(pid) + "." + (core.safe_id(sid) if sid else "")
+
+    def load(pid, sid):
+        row = data.get(key(pid, sid))
+        if not isinstance(row, dict) or "html" not in row:
+            raise SceneError("That motion scene is not in this project.")
+        return row
+
+    def fail(code, exc):
+        return dict(ok=False, code=code, error=str(exc))
+
+    def imk_motion_generate(project_id="", prompt="", template="", params=None, html="", name="", fps=DEFAULT_FPS):
+        """Make a motion scene (.motion.html: duration, bpm, size and a render(t) that draws one frame).
+        template is one of title_card, lower_third, kinetic_text, countdown, beat_pulse, logo_reveal
+        (chosen from prompt when empty); params overrides its title, subtitle, colors bg/bg2/fg/accent,
+        duration, bpm, size and, for countdown, from. Or pass html you wrote: it is checked and refused
+        when it needs anything from outside (remote URLs, imports, network calls)."""
+        try:
+            if not isinstance(project_id, str) or not project_id:
+                raise SceneError("Open a project first.")
+            if len(data.items(key(project_id))) >= MAX_SCENES:
+                raise SceneError("This project already has %d motion scenes." % MAX_SCENES)
+            given = dict(params or {})
+            if html:
+                checked = scene.validate_scene(html)
+                if not checked["ok"]:
+                    return dict(ok=False, code="invalid_scene", error="; ".join(checked["errors"]), errors=checked["errors"])
+                chosen, source = None, str(html)
+            else:
+                chosen = template or pick_template(prompt)
+                if "title" not in given and prompt and chosen in ("title_card", "kinetic_text", "lower_third", "logo_reveal", "countdown", "beat_pulse"):
+                    given["title"] = re.sub(r"\s+", " ", str(prompt)).strip()[:templates.MAX_TEXT]
+                source = templates.build_scene(chosen, given)
+            sid = uuid.uuid4().hex[:10]
+            label = str(name or "").strip()[:80] or (templates.SPECS[chosen]["label"] if chosen else "Motion scene")
+            row = dict(id=sid, name=label, template=chosen, params=templates.resolve_params(chosen, given) if chosen else None,
+                       html=source, revision=1, created=time.time())
+            data.put(key(project_id, sid), row)
+            return dict(ok=True, scene=_scene_info(row, int(fps or DEFAULT_FPS)))
+        except SceneError as exc:
+            return fail("motion_failed", exc)
+        except Exception:
+            return dict(ok=False, code="motion_failed", error="The motion scene could not be made.")
+
+    def imk_motion_edit(project_id="", scene_id="", params=None, replace=None, html="", name="", fps=DEFAULT_FPS):
+        """Change a motion scene. params re-builds a template scene with new values (only the keys you
+        give change); replace=[{find, replace}] edits the scene's code in place (the scene then stops
+        being a template); html swaps in a whole new scene. The result is validated before it is kept."""
+        try:
+            row = load(project_id, scene_id)
+            new = dict(row)
+            if html:
+                source, template, merged = str(html), None, None
+            else:
+                source, template, merged = row["html"], row.get("template"), row.get("params")
+            if params:
+                if not template:
+                    raise SceneError("Only template scenes take params; use replace to edit code.")
+                merged = dict(merged or {})
+                merged.update(params)
+                source = templates.build_scene(template, merged)
+                merged = templates.resolve_params(template, merged)
+            for step in replace or []:
+                find, repl = str((step or {}).get("find") or ""), str((step or {}).get("replace") or "")
+                if not find or find not in source:
+                    raise SceneError("Text to replace was not found: %r." % find[:40])
+                source = source.replace(find, repl, 1)
+                template, merged = None, None
+            checked = scene.validate_scene(source)
+            if not checked["ok"]:
+                return dict(ok=False, code="invalid_scene", error="; ".join(checked["errors"]), errors=checked["errors"])
+            new.update(html=source, template=template, params=merged, revision=int(row.get("revision", 1)) + 1)
+            if name:
+                new["name"] = str(name).strip()[:80] or row["name"]
+            data.put(key(project_id, scene_id), new)
+            return dict(ok=True, scene=_scene_info(new, int(fps or DEFAULT_FPS)))
+        except SceneError as exc:
+            return fail("motion_failed", exc)
+        except Exception:
+            return dict(ok=False, code="motion_failed", error="The motion scene could not be changed.")
+
+    def imk_motion_list(project_id="", scene_id="", include_html=False):
+        """List a project's motion scenes (or one, with its html when include_html), plus the templates."""
+        try:
+            if scene_id:
+                row = load(project_id, scene_id)
+                out = dict(_scene_info(row))
+                if include_html:
+                    out["html"] = row["html"]
+                return dict(ok=True, scenes=[out], templates=templates.describe())
+            rows = sorted(data.items(key(project_id)).values(), key=lambda r: r.get("created", 0))
+            return dict(ok=True, scenes=[_scene_info(r) for r in rows if isinstance(r, dict) and "html" in r],
+                        templates=templates.describe())
+        except SceneError as exc:
+            return fail("motion_failed", exc)
+        except Exception:
+            return dict(ok=False, code="motion_failed", error="The motion scenes could not be listed.")
+
+    def imk_motion_render(project_id="", scene_id="", fps=DEFAULT_FPS, out_path=""):
+        """Render a motion scene to an mp4, frame for frame (duration x fps frames: 5 s at 30 fps is
+        150). Needs the panel's rasterizer and ffmpeg."""
+        try:
+            row = load(project_id, scene_id)
+            rasterizer = getattr(core, "motion_rasterizer", None)
+            if not callable(rasterizer):
+                return dict(ok=False, code="no_rasterizer", error="Open the Island Media Kit panel so it can draw the frames.")
+            clock = scene.parse_scene(row["html"])
+            ffmpeg = "ffmpeg"
+            try:
+                from backend.ffmpeg_install import ensure_installed
+                found = ensure_installed()
+                ffmpeg = str(getattr(found, "path", None) or (found.get("path") if isinstance(found, dict) else found) or "ffmpeg")
+            except Exception:
+                pass
+            target = Path(out_path) if out_path else Path(tempfile.gettempdir()) / ("motion-" + row["id"] + ".mp4")
+            draw = lambda t, i: rasterizer(row["html"], t, i, clock["size"])
+            done = renderer.render_scene(dict(duration=clock["duration"], size=clock["size"]), draw, target,
+                                         fps=int(fps or DEFAULT_FPS), ffmpeg=ffmpeg)
+            return dict(ok=True, **done)
+        except (SceneError, renderer.RenderError) as exc:
+            return fail("motion_render_failed", exc)
+        except Exception:
+            return dict(ok=False, code="motion_render_failed", error="The motion scene could not be rendered.")
+
+    return {"imk_motion_generate": imk_motion_generate, "imk_motion_edit": imk_motion_edit,
+            "imk_motion_list": imk_motion_list, "imk_motion_render": imk_motion_render}

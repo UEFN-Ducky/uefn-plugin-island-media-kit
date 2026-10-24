@@ -1,0 +1,89 @@
+"""Frame-exact render of a motion scene, piped to ffmpeg.
+
+Frame ``i`` of a ``fps`` render is the scene drawn at ``t = i / fps``; a 5 s scene at 30 fps is
+exactly 150 frames. A *rasterizer* turns ``(t, index)`` into one raw RGBA frame (``width * height * 4``
+bytes); the panel's canvas, or any other engine, supplies it. Frames go to ffmpeg's stdin as
+``rawvideo`` in order, and the render fails unless exactly the planned number was written.
+"""
+from __future__ import annotations
+import subprocess
+from pathlib import Path
+
+from .scene import frame_count, frame_times
+
+MAX_FPS = 120
+MAX_FRAMES = 36000
+
+
+class RenderError(RuntimeError):
+    pass
+
+
+def encoder_command(ffmpeg, out_path, size, fps, frames):
+    """ffmpeg reads RGBA frames from stdin and stops after exactly ``frames`` of them."""
+    w, h = size
+    return [str(ffmpeg), "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % (w, h), "-framerate", str(fps),
+            "-i", "-", "-frames:v", str(frames), "-an",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_path)]
+
+
+def plan(duration, fps):
+    fps = float(fps)
+    if not 1 <= fps <= MAX_FPS:
+        raise RenderError("fps must be between 1 and %d" % MAX_FPS)
+    n = frame_count(duration, fps)
+    if n > MAX_FRAMES:
+        raise RenderError("A render is limited to %d frames." % MAX_FRAMES)
+    return n
+
+
+def render_scene(scene, rasterizer, out_path, fps=30, ffmpeg="ffmpeg", command=None, on_progress=None):
+    """Render ``scene`` (dict with duration and size) to ``out_path``. Returns dict(frames, fps, path).
+
+    ``command`` replaces the ffmpeg command line (tests, custom encoders). Raises RenderError.
+    """
+    w, h = scene["size"]
+    n = plan(scene["duration"], fps)
+    size_bytes = w * h * 4
+    cmd = list(command) if command else encoder_command(ffmpeg, out_path, (w, h), fps, n)
+    Path(str(out_path)).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError as exc:
+        raise RenderError("ffmpeg could not start: %s" % exc)
+    written = 0
+    try:
+        for index, t in enumerate(frame_times(scene["duration"], fps)):
+            frame = rasterizer(t, index)
+            if not isinstance(frame, (bytes, bytearray, memoryview)) or len(frame) != size_bytes:
+                raise RenderError("Frame %d must be %d bytes of RGBA (%dx%d)." % (index, size_bytes, w, h))
+            try:
+                proc.stdin.write(frame)
+            except (BrokenPipeError, OSError):
+                raise RenderError("ffmpeg stopped after %d of %d frames." % (written, n))
+            written += 1
+            if on_progress and (written % 15 == 0 or written == n):
+                on_progress(written, n)
+        proc.stdin.close()
+        err = proc.stderr.read().decode("utf-8", "replace").strip()
+        code = proc.wait(timeout=600)
+    except RenderError:
+        proc.kill()
+        proc.wait()
+        raise
+    except Exception as exc:
+        proc.kill()
+        proc.wait()
+        raise RenderError("The render failed: %s" % exc)
+    finally:
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                pipe.close()
+            except Exception:
+                pass
+    if code != 0:
+        raise RenderError("ffmpeg failed (%s): %s" % (code, err[-300:]))
+    if written != n:
+        raise RenderError("Wrote %d frames, expected %d." % (written, n))
+    return dict(frames=written, fps=fps, path=str(out_path))
