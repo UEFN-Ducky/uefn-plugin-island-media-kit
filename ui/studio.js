@@ -48,7 +48,8 @@ window.IMKStudioMixin=Base=>class extends Base{
     return IMK.rpc(method,params).then(r=>{if(then)then(r);return r}).catch(e=>{this.setState({stError:said(e)})}).finally(()=>this.setState({[busyKey]:false}))}
   // Runs when a studio tab is opened (and Motion again when the project changes); polls stop on their own.
   stLoad(kind){const s=this.state;
-    if(kind==='motion'&&s.pid&&this.stMotionFor!==s.pid){this.stMotionFor=s.pid;this.stCall('stMotionBusy','imk_motion_list',{project_id:s.pid},r=>this.setState({stScenes:r.scenes||[],stTemplates:r.templates||[]}))}
+    if(kind==='motion'&&s.pid&&this.stMotionFor!==s.pid){this.stMotionFor=s.pid;this.stCall('stMotionBusy','imk_motion_list',{project_id:s.pid},r=>this.setState({stScenes:r.scenes||[],stTemplates:r.templates||[]}));
+      IMK.rpc('imk_gateway_capabilities',{}).then(r=>this.setState({stGateways:{video:r.video_gateways||[],music:r.music_gateways||[]}})).catch(()=>{})}
     if(this.stOpened===kind)return;this.stOpened=kind;
     if(kind==='record')this.stRecPoll();
     if(kind==='live'){
@@ -62,6 +63,15 @@ window.IMKStudioMixin=Base=>class extends Base{
     try{await IMK.projects.idle();const r=await IMK.rpc('imk_motion_place',{project_id:s.pid,scene_id:sc.id,sequence_id:s.seqCur||'',at:t,fps:30});
       await IMK.projects.refresh();this.toast(r.placed?'Motion clip placed at '+at(t):(r.place_error||'Added to Media'))}
     catch(e){this.setState({stError:said(e)})}finally{this.setState({stPlacing:null})}};
+  // A connected provider's video or music. A paid maker answers its cost first; Generate again confirms.
+  stProviders(s){const g=s.stGateways||{};return(g[s.stGenKind||'video']||[]).filter(x=>x&&x.available!==false)}
+  stProviderGenerate=async confirm=>{const s=this.state,kind=s.stGenKind||'video',list=this.stProviders(s),prompt=(s.stGenPrompt||'').trim();
+    const g=list.find(x=>x.id===s.stGenProvider)||list[0];if(!s.pid||!g||!prompt||s.stGenBusy)return;const pid=s.pid;
+    this.setState({stGenBusy:true,stError:'',...(confirm?{}:{stGenCost:null})});
+    try{const r=await IMK.rpc('imk_gateway_generate',{kind,prompt,gateway_id:g.id,project_id:pid,confirm:!!confirm,...(kind==='video'?{duration:+(s.stGenSeconds||5)}:{})});
+      if(this.state.pid!==pid)return;this.setState({stGenCost:null,stGenPrompt:''});await IMK.projects.refresh();this.toast((kind==='video'?'Video':'Music')+' added to Media')}
+    catch(e){if(e&&e.code==='spend_confirmation_required')this.setState({stGenCost:String((e.result||{}).cost||'unknown cost')});else this.setState({stError:said(e)})}
+    finally{this.setState({stGenBusy:false})}};
   // ── Record ─────────────────────────────────────────────
   stRecPoll(){clearTimeout(this.stRecTimer);if(IMK.hidden)return;
     IMK.rpc('imk_record_list',{}).then(r=>{const recs=r.records||[];this.setState({stRecs:recs});
@@ -82,6 +92,14 @@ window.IMKStudioMixin=Base=>class extends Base{
     return this.stCall('stLiveBusy','imk_stream_start',{preset,source,overlay},r=>{this.toast(r.message||'Live');this.stLivePoll()})};
   stStopLive=()=>this.stCall('stLiveBusy','imk_stream_stop',{},r=>{this.toast(r.message||'Stream ended');this.stLivePoll()});
   stOverlayRender=sc=>{const s=this.state;if(!s.pid)return;this.stCall('stOverlayBusy','imk_motion_render',{project_id:s.pid,scene_id:sc,fps:30,out_path:''},r=>this.toast('Rendered '+r.frames+' frames'))};
+  stProviderVals(s,chip){const list=this.stProviders(s),g=list.find(x=>x.id===s.stGenProvider)||list[0],kind=s.stGenKind||'video',ready=!!s.pid&&!!g&&!!(s.stGenPrompt||'').trim()&&!s.stGenBusy;
+    return{stGenKinds:[['video','Video'],['music','Music']].map(([v,l])=>({label:l,...chip(kind===v),onClick:()=>this.setState({stGenKind:v,stGenProvider:'',stGenCost:null})})),
+      stHasProviders:!!list.length,stNoProviders:!list.length,stProviderOpts:list.map(x=>({v:x.id,label:x.label+(x.paid?' · paid':'')})),stGenProvider:g?g.id:'',
+      stOnGenProvider:e=>this.setState({stGenProvider:e.target.value,stGenCost:null}),stGenPrompt:s.stGenPrompt||'',stOnGenPrompt:e=>this.setState({stGenPrompt:e.target.value,stGenCost:null}),
+      stGenIsVideo:kind==='video',stGenSeconds:String(s.stGenSeconds||5),stOnGenSeconds:e=>this.setState({stGenSeconds:e.target.value}),
+      stProviderGo:()=>this.stProviderGenerate(false),stCantProvider:!ready,stProviderLabel:s.stGenBusy?'Generating…':'Generate',
+      stHasCost:!!s.stGenCost,stCostNote:s.stGenCost?s.stGenCost+'. Generate?':'',stConfirmCost:()=>this.stProviderGenerate(true),stCancelCost:()=>this.setState({stGenCost:null}),
+      stProviderNote:'Connect a video or music provider (for example Higgsfield or ElevenLabs) in the Store to generate clips here.'}}
   stPanel(s,kind){
     if(s.lTab===kind&&s.lOpen)Promise.resolve().then(()=>this.stLoad(kind));
     else if(this.stOpened===kind)this.stOpened=null;
@@ -92,7 +110,7 @@ window.IMKStudioMixin=Base=>class extends Base{
         placeLabel:s.stPlacing===sc.id?'Rendering…':'Place at playhead',cantPlace:!!s.stPlacing||!s.pid,onPlace:()=>this.stMotionPlace(sc)}));
       return{...base,stTemplateOpts:tpls.length?tpls:[{v:'title_card',label:'Title card'}],stTemplate:s.stTemplate||'title_card',stOnTemplate:e=>this.setState({stTemplate:e.target.value}),
         stMotionTitle:s.stMotionTitle||'',stOnMotionTitle:e=>this.setState({stMotionTitle:e.target.value}),stMotionGenerate:this.stMotionGenerate,stCantGen:!s.pid||!!s.stMotionBusy,
-        stGenLabel:s.stMotionBusy?'Working…':'Make scene',stScenes:scenes,stNoScenes:!scenes.length,stAtLabel:'Playhead '+at(s.t)}}
+        stGenLabel:s.stMotionBusy?'Working…':'Make scene',stScenes:scenes,stNoScenes:!scenes.length,stAtLabel:'Playhead '+at(s.t),...this.stProviderVals(s,chip)}}
     if(kind==='record'){const recs=(s.stRecs||[]).slice().reverse().map(r=>({label:(r.mode==='replay'?'Replay buffer':'Recording')+' · '+(TARGETS.find(x=>x[0]===r.target)||[0,r.target])[1],
         meta:(r.running?'● ':'')+Math.round(r.seconds||0)+' s · '+((r.bytes||0)/1048576).toFixed(1)+' MB'+(r.audio?'':' · no sound'),running:!!r.running,isReplay:r.mode==='replay'&&!!r.running,
         onStop:()=>this.stRecStop(r),onReplay:()=>this.stRecReplay(r),onStream:()=>this.setState({lTab:'live',stSourceKind:r.target==='window'||r.target==='uefn'||r.target==='fortnite'?'window':'screen',stSourceWindow:r.target==='uefn'?'Unreal Editor for Fortnite':r.target==='fortnite'?'Fortnite':''})}));

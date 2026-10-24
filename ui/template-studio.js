@@ -18,6 +18,22 @@ window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_STUDIO@@',()=>String
       <button sc-camel-on-click="{{ bk.stMotionGenerate }}" disabled="{{ bk.stCantGen }}" title="Make a code-drawn scene from the template" style="${main}">{{ bk.stGenLabel }}</button>
       <span style="${note}">Scenes are drawn by code, frame by frame. Place one and it is rendered to a video clip at the playhead.</span>
     </div>
+    <div style="${card}">
+      <span style="${head}">Generate with a provider</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ bk.stGenKinds }}" as="m" hint-placeholder-count="0"><button sc-camel-on-click="{{ m.onClick }}" style="${pill};background:{{ m.bg }};color:{{ m.fg }}">{{ m.label }}</button></sc-for></div>
+      <sc-if value="{{ bk.stNoProviders }}"><span style="${note}">{{ bk.stProviderNote }}</span></sc-if>
+      <sc-if value="{{ bk.stHasProviders }}"><div style="display:flex;flex-direction:column;gap:10px">
+        <sc-raw-select value="{{ bk.stGenProvider }}" sc-camel-on-change="{{ bk.stOnGenProvider }}" title="Provider" style="${field};cursor:pointer"><sc-for list="{{ bk.stProviderOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select>
+        <textarea value="{{ bk.stGenPrompt }}" sc-camel-on-change="{{ bk.stOnGenPrompt }}" rows="2" placeholder="What to make, e.g. a duck surfing a neon wave" style="${field};border-radius:10px;resize:vertical" style-focus="border-color:var(--accent)"></textarea>
+        <sc-if value="{{ bk.stGenIsVideo }}"><input type="number" min="1" max="60" value="{{ bk.stGenSeconds }}" sc-camel-on-change="{{ bk.stOnGenSeconds }}" title="Seconds" style="${field}"></sc-if>
+        <sc-if value="{{ bk.stHasCost }}"><div role="alert" style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:10px;border:1px solid color-mix(in srgb, var(--amber) 45%, var(--border));background:color-mix(in srgb, var(--amber) 9%, var(--bg))">
+          <span style="font-size:11px;color:var(--fg);flex:1">{{ bk.stCostNote }}</span>
+          <button sc-camel-on-click="{{ bk.stConfirmCost }}" style="${pill};background:var(--accent);color:var(--fg-inverse);border-color:transparent">Generate</button>
+          <button sc-camel-on-click="{{ bk.stCancelCost }}" style="${pill};background:var(--card);color:var(--fg)">Cancel</button>
+        </div></sc-if>
+        <button sc-camel-on-click="{{ bk.stProviderGo }}" disabled="{{ bk.stCantProvider }}" style="${main}">{{ bk.stProviderLabel }}</button>
+      </div></sc-if>
+    </div>
     <span style="${label}">Scenes</span>
     <sc-if value="{{ bk.stNoScenes }}"><div style="padding:16px 14px;border-radius:10px;border:1px dashed var(--border-light);text-align:center;font-size:12px;line-height:1.5;color:var(--muted)">No motion scenes yet. Make one above, or ask the chat for a title card.</div></sc-if>
     <sc-for list="{{ bk.stScenes }}" as="it" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg)">

@@ -9,6 +9,8 @@ const calls=[];const answers={
   imk_motion_list:()=>({ok:true,scenes:[],templates:[{id:'title_card',label:'Title card'},{id:'countdown',label:'Countdown'}]}),
   imk_motion_generate:p=>({ok:true,scene:{id:'m1',name:'Title card',template:p.template,duration:5,size:[1920,1080]}}),
   imk_motion_place:()=>({ok:true,placed:true,frames:150}),
+  imk_gateway_capabilities:()=>({ok:true,video_gateways:[{id:'higgsfield',label:'Higgsfield',paid:true,available:true}],music_gateways:[]}),
+  imk_gateway_generate:p=>{if(!p.confirm){const e=Error('needs confirm');e.code='spend_confirmation_required';e.result={ok:false,needs_confirm:true,cost:'~12 credits'};throw e}return{ok:true,state:'media_added',media_id:'g1'}},
   imk_record_list:()=>({ok:true,records:[{id:'r1',mode:'replay',target:'uefn',running:true,seconds:12,bytes:1048576,audio:true}]}),
   imk_record_start:()=>({ok:true,record:{id:'r1'}}),imk_record_stop:()=>({ok:true,file:'C:/r.mp4',media:{ok:true}}),imk_record_save_replay:()=>({ok:true,file:'C:/x.mp4',media:{ok:true}}),
   imk_stream_targets:()=>({ok:true,targets:[{service:'youtube',label:'YouTube',enabled:false,server:'rtmps://a',has_key:true},{service:'twitch',label:'Twitch',enabled:false,server:'rtmps://b',has_key:false}]}),
@@ -43,6 +45,13 @@ const did=m=>calls.filter(x=>x[0]===m);
   assert.deepEqual(did('imk_motion_place')[0][1],{project_id:'p',scene_id:'m1',sequence_id:'s1',at:3.5,fps:30});
   assert.ok(calls.findIndex(x=>x[0]==='idle')<calls.findIndex(x=>x[0]==='imk_motion_place'),'pending saves flush before the backend edits');
   assert.equal(did('refresh').length,1);assert.match(c.toasted,/0:03\.5/);
+  // 1b. Provider video: a paid maker answers its cost first; Generate again sends confirm=true and refreshes Media.
+  bk=panel('motion');assert.equal(bk.stHasProviders,true);assert.deepEqual(bk.stProviderOpts,[{v:'higgsfield',label:'Higgsfield · paid'}]);
+  bk.stOnGenPrompt({target:{value:'duck surfing'}});await panel('motion').stProviderGo();
+  assert.deepEqual(did('imk_gateway_generate')[0][1],{kind:'video',prompt:'duck surfing',gateway_id:'higgsfield',project_id:'p',confirm:false,duration:5});
+  bk=panel('motion');assert.equal(bk.stHasCost,true);assert.equal(bk.stCostNote,'~12 credits. Generate?');
+  await bk.stConfirmCost();assert.equal(did('imk_gateway_generate')[1][1].confirm,true);assert.equal(c.toasted,'Video added to Media');assert.equal(panel('motion').stHasCost,false);
+  panel('motion').stGenKinds[1].onClick();assert.equal(panel('motion').stNoProviders,true,'no music provider connected');
   // 2. Rasterizer: claims frames until none waits, puts each as base64 RGBA.
   jobs=[{id:'j1',html:'<canvas>',t:0,index:0,w:2,h:1},{id:'j2',html:'<canvas>',t:1/30,index:1,w:2,h:1}];
   ctx.IMKStudio.draw=async job=>new Uint8Array([job.index,0,0,255,job.index,0,0,255]).buffer;

@@ -1817,7 +1817,7 @@
           "id": "island-media-kit.imk_gateway_generate",
           "label": "Gateway generate",
           "group": "Island Media Kit",
-          "description": "Call an existing registered image handler and persist actual returned bytes as scoped assets.",
+          "description": "Make a picture (kind='image'), video or music with a connected provider and keep it in the project; a paid video/music call answers {needs_confirm, cost} until confirm=true.",
           "inputs": [
             {
               "id": "arguments",
@@ -1870,6 +1870,41 @@
             {
               "id": "project_id",
               "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "kind",
+              "label": "Kind",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "confirm",
+              "label": "Confirm",
+              "type": "boolean",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "duration",
+              "label": "Duration",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "aspect_ratio",
+              "label": "Aspect ratio",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "image",
+              "label": "Image",
               "type": "text",
               "required": false,
               "description": "Optional action argument."
