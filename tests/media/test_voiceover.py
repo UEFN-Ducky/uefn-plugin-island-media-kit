@@ -104,6 +104,25 @@ class VoField(unittest.TestCase):
         self.assertFalse(refused["ok"])
 
 
+class MusicAndSfxFields(unittest.TestCase):
+    def test_music_and_sfx_settings_are_kept_on_audio_rows(self):
+        f = Fixture()
+        aid = f.asset(wav(1), "audio/wav", "beat.wav")
+        put = lambda mid, fields: f.media["imk_media_put"](f.pid, mid, fields, f.rev())
+        base = dict(asset_ref=aid, name="beat.wav", kind="audio", duration=1)
+        self.assertTrue(put("beat", dict(base, music=dict(bpm=128, style="edm")))["ok"])
+        got = f.media["imk_media_get"](f.pid, "beat")["item"]
+        self.assertEqual(got["music"], dict(bpm=128, style="edm"))
+        self.assertTrue(put("beat", dict(base, name="renamed.wav"))["ok"])  # a rename keeps it
+        self.assertEqual(f.row("beat")["music"]["bpm"], 128)
+        self.assertTrue(put("pop", dict(base, sfx=dict(preset="pop")))["ok"])
+        self.assertEqual(f.row("pop")["sfx"], dict(preset="pop"))
+        self.assertFalse(put("bad", dict(base, music="edm"))["ok"])
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+        still = f.asset(png, "image/png", "still.png")
+        self.assertFalse(put("still", dict(asset_ref=still, name="still.png", kind="image", duration=5, music=dict(bpm=1)))["ok"])
+
+
 class GenerateAndPlace(unittest.TestCase):
     def test_each_call_speaks_one_line_and_places_it_on_the_voice_over_track(self):
         f = Fixture()

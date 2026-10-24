@@ -25,6 +25,7 @@ MIMES = {
     "audio/x-wav", "audio/webm", "audio/ogg", "audio/flac", "audio/x-flac",
     "audio/aac", "image/png", "image/jpeg", "image/webp", "image/gif", "image/avif",
 }
+AUDIO_META = ("music", "sfx")
 HASH = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -522,6 +523,13 @@ def build(api, core):
                 "scene_origin": "source_or_manual_unverified" if fields.get("scenes") is not None else None}
         if vo is not None:
             row["vo"] = vo
+        for extra in AUDIO_META:  # generated music/SFX settings (bpm, style, preset…)
+            value = fields.get(extra)
+            if value is None:
+                continue
+            if kind != "audio" or not isinstance(value, dict) or len(repr(value)) > 4000:
+                raise ValueError(extra + " must be a small object on an audio row.")
+            row[extra] = copy.deepcopy(value)
         return row
 
     def revive(aid):
@@ -561,6 +569,8 @@ def build(api, core):
             # A put that does not mention vo (a rename, scene rows) keeps the line's words; vo=None clears them.
             if previous and previous.get("asset_ref") == row.get("asset_ref") and previous.get("vo") and "vo" not in fields:
                 row["vo"] = previous["vo"]
+            if previous and previous.get("asset_ref") == row.get("asset_ref"):
+                row.update({k: previous[k] for k in AUDIO_META if k in previous and k not in fields})
             if previous and previous.get("asset_ref") == row.get("asset_ref") and previous.get("metadata_verified") is True and previous.get("metadata_sha256") == row.get("sha256"):
                 native_keys = ("metadata_verified", "metadata_origin", "decode_verified", "metadata_sha256",
                     "fps", "nativeFPS", "timebase", "duration", "w", "h", "has_audio", "audio_channels",
