@@ -1,8 +1,8 @@
 """Glue between the studio packages (motion, music, capture, stream) and the kit's own actions.
 
-- The panel draws motion frames: ``core.motion_rasterizer`` posts one frame request, the panel
-  claims it (``imk_motion_frame_claim``), draws ``render(t)`` in a sandboxed iframe and hands
-  back the RGBA pixels (``imk_motion_frame_put``).
+- The panel draws motion frames: ``core.motion_rasterizer`` posts a batch of frame requests, the
+  panel claims it (``imk_motion_frame_claim``), draws ``render(t)`` in a sandboxed iframe and
+  hands back each frame as a PNG (``imk_motion_frame_put``).
 - ``imk_motion_place`` renders a scene to mp4, keeps it as video media and puts it on the timeline.
 - Music places its clips through the timeline's payload contract (``place_at``).
 - Recordings land in the media library as linked originals (``core.store_recording``).
@@ -21,58 +21,91 @@ import uuid
 from pathlib import Path
 
 FRAME_WAIT = 20.0
+BATCH = 30
 CHUNK = 8 * 1024 * 1024
 NO_PANEL = dict(ok=False, code="no_rasterizer",
                 error="Open the Island Media Kit panel (and keep its tab on screen) so it can draw the motion frames.")
 
 
 class FrameBridge:
-    """One frame request at a time between a backend render and the panel that draws it."""
+    """Frame requests between a backend render and the panel that draws them.
 
-    def __init__(self, notify=lambda: None, wait=FRAME_WAIT):
+    A render that calls ``prepare(html, times, size)`` first gets its frames in batches: one job
+    asks for up to ``batch`` frames (``frames: [{id, index, t}]``) and the panel puts each one back
+    as PNG (or raw RGBA) under its frame id ``<job>:<index>``. Without prepare a job is one frame.
+    """
+
+    def __init__(self, notify=lambda: None, wait=FRAME_WAIT, batch=BATCH):
         self.cv = threading.Condition()
-        self.want = None
-        self.got = {}
-        self.notify = notify
-        self.wait = wait
+        self.want = None      # the job the panel should draw
+        self.pending = set()  # its frame indexes not yet put
+        self.got = {}         # index -> frame bytes, for the current render
+        self.plan = None      # (html, times, size) from prepare
+        self.notify, self.wait, self.batch = notify, wait, batch
+
+    def prepare(self, html, times, size):
+        with self.cv:
+            self.plan = (str(html), list(times), (int(size[0]), int(size[1])))
+            self.got.clear()
+
+    def __call__(self, html, t, index, size):
+        return self.rasterize(html, t, index, size)
 
     def rasterize(self, html, t, index, size):
         w, h = int(size[0]), int(size[1])
-        job = dict(id=uuid.uuid4().hex, html=str(html), t=float(t), index=int(index), w=w, h=h)
-        with self.cv:
-            self.want = job
-            self.cv.notify_all()
-        self.notify()
         deadline = time.monotonic() + self.wait
         with self.cv:
-            while job["id"] not in self.got:
+            if index not in self.got and not (self.want and index in self.pending):
+                frames = [(int(index), float(t))]
+                if self.plan and self.plan[0] == str(html) and self.plan[2] == (w, h):
+                    times = self.plan[1]
+                    frames += [(i, times[i]) for i in range(int(index) + 1, min(int(index) + self.batch, len(times)))]
+                jid = uuid.uuid4().hex
+                self.want = dict(id=jid, html=str(html), w=w, h=h, index=int(index), t=float(t),
+                                 frames=[dict(id="%s:%d" % (jid, i), index=i, t=ft) for i, ft in frames])
+                self.pending = {i for i, _ in frames}
+                self.cv.notify_all()
+                posted = True
+            else:
+                posted = False
+        if posted:
+            self.notify()
+        with self.cv:
+            while index not in self.got:
                 left = deadline - time.monotonic()
                 if left <= 0:
-                    if self.want is job:
-                        self.want = None
+                    self.want, self.pending = None, set()
                     raise RuntimeError("The Media Kit panel stopped drawing frames; keep its tab open.")
                 self.cv.wait(left)
-            return self.got.pop(job["id"])
+            return self.got.pop(index)
 
     def claim(self):
         with self.cv:
             return dict(ok=True, job=dict(self.want) if self.want else None)
 
     def put(self, job_id, rgba_b64):
+        jid, _, at = str(job_id).partition(":")
         with self.cv:
             job = self.want
-        if not job or job["id"] != job_id:
+        if not job or job["id"] != jid:
+            return dict(ok=False, code="not_found", error="That frame is no longer wanted.")
+        index = int(at) if at.isdigit() else job["index"]
+        if index not in self.pending:
             return dict(ok=False, code="not_found", error="That frame is no longer wanted.")
         try:
             raw = base64.b64decode(str(rgba_b64 or ""), validate=True)
         except ValueError:
-            return dict(ok=False, code="invalid_arguments", error="Frame pixels must be base64.")
-        if len(raw) != job["w"] * job["h"] * 4:
-            return dict(ok=False, code="invalid_arguments", error="Frame must be %dx%d RGBA." % (job["w"], job["h"]))
+            return dict(ok=False, code="invalid_arguments", error="Frame must be base64.")
+        from .motion.render import png_size
+        if png_size(raw) != (job["w"], job["h"]) and len(raw) != job["w"] * job["h"] * 4:
+            return dict(ok=False, code="invalid_arguments",
+                        error="Frame must be a %dx%d PNG or RGBA." % (job["w"], job["h"]))
         with self.cv:
             if self.want is job:
-                self.want = None
-            self.got[job_id] = raw
+                self.pending.discard(index)
+                self.got[index] = raw
+                if not self.pending:
+                    self.want = None
             self.cv.notify_all()
         return dict(ok=True)
 
@@ -106,7 +139,7 @@ def build(api, core, actions) -> dict:
             pass
 
     frames = FrameBridge(notify)
-    core.motion_rasterizer = frames.rasterize
+    core.motion_rasterizer = frames  # callable, with prepare() for batches
 
     def panel_visible():
         state = getattr(api, "panel_state", None)
@@ -211,11 +244,11 @@ def build(api, core, actions) -> dict:
             return dict(ok=False, code="motion_place_failed", error="The motion clip could not be placed.")
 
     def imk_motion_frame_claim():
-        """The motion frame the backend is waiting for (scene html, t, size), for the panel to draw."""
+        """The batch of motion frames the backend is waiting for (scene html, size, frames), for the panel to draw."""
         return frames.claim()
 
     def imk_motion_frame_put(job_id="", rgba_b64=""):
-        """Hand back one drawn motion frame as base64 RGBA pixels (width x height x 4 bytes)."""
+        """Hand back one drawn motion frame under its frame id: a base64 PNG, or raw RGBA (width x height x 4)."""
         return frames.put(job_id, rgba_b64)
 
     return dict(imk_motion_place=imk_motion_place, imk_motion_frame_claim=imk_motion_frame_claim,

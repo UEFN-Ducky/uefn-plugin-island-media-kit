@@ -37,6 +37,22 @@ def _scene_info(row, fps=DEFAULT_FPS):
                 frames=scene.frame_count(clock["duration"], fps), fps=fps, revision=row.get("revision", 1))
 
 
+class _Draw:
+    """One scene's frames from ``core.motion_rasterizer(html, t, index, size)``; passes the frame
+    times on to a rasterizer that has ``prepare(html, times, size)`` so it can batch."""
+
+    def __init__(self, rasterizer, html, size):
+        self.rasterizer, self.html, self.size = rasterizer, html, size
+
+    def __call__(self, t, index):
+        return self.rasterizer(self.html, t, index, self.size)
+
+    def prepare(self, times):
+        prepare = getattr(self.rasterizer, "prepare", None)
+        if prepare:
+            prepare(self.html, times, self.size)
+
+
 def build(api, core, actions=None):
     data = api.data
 
@@ -155,7 +171,7 @@ def build(api, core, actions=None):
             except Exception:
                 pass
             target = Path(out_path) if out_path else Path(tempfile.gettempdir()) / ("motion-" + row["id"] + ".mp4")
-            draw = lambda t, i: rasterizer(row["html"], t, i, clock["size"])
+            draw = _Draw(rasterizer, row["html"], clock["size"])
             done = renderer.render_scene(dict(duration=clock["duration"], size=clock["size"]), draw, target,
                                          fps=int(fps or DEFAULT_FPS), ffmpeg=ffmpeg)
             return dict(ok=True, **done)

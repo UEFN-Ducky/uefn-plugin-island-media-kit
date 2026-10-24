@@ -1,11 +1,11 @@
 /* Studio tabs (left rail): Motion scenes, Record and Go Live, plus the motion rasterizer.
-   The rasterizer draws the frames a backend motion render asks for: each scene runs in a sandboxed
-   iframe (no same-origin, CSP allows nothing from outside), render(t, ctx, w, h) draws one frame and
-   the iframe posts its RGBA pixels back. Mixed into the panel component like voiceover.js. */
+   The rasterizer draws the frames a backend motion render asks for, a batch per claim: each scene
+   runs in a sandboxed iframe (no same-origin, CSP allows nothing from outside), render(t, ctx, w, h)
+   draws one frame and the iframe posts it back as PNG bytes. Mixed into the panel component like voiceover.js. */
 (()=>{
 'use strict';
 const CSP="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
-const HARNESS='<script>addEventListener("message",e=>{const q=e.data||{};if(q.imkDraw==null)return;try{let c=document.getElementById("stage");if(!c){c=document.createElement("canvas");document.body.appendChild(c)}c.width=q.w;c.height=q.h;const x=c.getContext("2d");x.clearRect(0,0,q.w,q.h);render(q.t,x,q.w,q.h);const d=x.getImageData(0,0,q.w,q.h).data;parent.postMessage({imkFrame:q.imkDraw,buf:d.buffer},"*",[d.buffer])}catch(err){parent.postMessage({imkFrame:q.imkDraw,error:String(err&&err.message||err)},"*")}})<\/script>';
+const HARNESS='<script>addEventListener("message",e=>{const q=e.data||{};if(q.imkDraw==null)return;try{let c=document.getElementById("stage");if(!c){c=document.createElement("canvas");document.body.appendChild(c)}c.width=q.w;c.height=q.h;const x=c.getContext("2d");x.clearRect(0,0,q.w,q.h);render(q.t,x,q.w,q.h);c.toBlob(b=>{if(!b){parent.postMessage({imkFrame:q.imkDraw,error:"The frame could not be encoded."},"*");return}b.arrayBuffer().then(buf=>parent.postMessage({imkFrame:q.imkDraw,buf},"*",[buf]))},"image/png")}catch(err){parent.postMessage({imkFrame:q.imkDraw,error:String(err&&err.message||err)},"*")}})<\/script>';
 const said=e=>{try{return IMK.errorSummary(e).message}catch(_){return String(e&&e.message||e||'Something went wrong.')}};
 const at=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
 const PRESETS=['720p30','1080p30','1080p60'];
@@ -37,8 +37,11 @@ async function drain(){
   if(drawing){again=true;return}
   drawing=(async()=>{do{again=false;
     for(;;){const job=(await IMK.rpc('imk_motion_frame_claim',{}).catch(()=>({}))).job;if(!job)break;
-      let pixels;try{pixels=await window.IMKStudio.draw(job)}catch(e){window.IMKStudio.lastError=said(e);break}
-      await IMK.rpc('imk_motion_frame_put',{job_id:job.id,rgba_b64:b64(pixels)}).catch(()=>{})}}while(again)})();
+      // A batch of frames; each is a PNG put under its own frame id while the next one draws.
+      const frames=job.frames||[{id:job.id,index:job.index,t:job.t}];let sent=Promise.resolve(),failed=false;
+      for(const f of frames){let png;try{png=await window.IMKStudio.draw({...job,id:f.id,index:f.index,t:f.t})}catch(e){window.IMKStudio.lastError=said(e);failed=true;break}
+        await sent;sent=IMK.rpc('imk_motion_frame_put',{job_id:f.id,rgba_b64:b64(png)}).catch(()=>{})}
+      await sent;if(failed)break}}while(again)})();
   try{await drawing}finally{drawing=null}}
 if(typeof addEventListener==='function')addEventListener('message',ev=>{if(ev.source!==parent)return;const e=ev.data&&ev.data.event;if(e&&e.type==='imk_motion_frames')drain()});
 window.IMKStudio={drain,draw,b64,lastError:''};

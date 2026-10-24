@@ -52,11 +52,13 @@ const did=m=>calls.filter(x=>x[0]===m);
   bk=panel('motion');assert.equal(bk.stHasCost,true);assert.equal(bk.stCostNote,'~12 credits. Generate?');
   await bk.stConfirmCost();assert.equal(did('imk_gateway_generate')[1][1].confirm,true);assert.equal(c.toasted,'Video added to Media');assert.equal(panel('motion').stHasCost,false);
   panel('motion').stGenKinds[1].onClick();assert.equal(panel('motion').stNoProviders,true,'no music provider connected');
-  // 2. Rasterizer: claims frames until none waits, puts each as base64 RGBA.
-  jobs=[{id:'j1',html:'<canvas>',t:0,index:0,w:2,h:1},{id:'j2',html:'<canvas>',t:1/30,index:1,w:2,h:1}];
-  ctx.IMKStudio.draw=async job=>new Uint8Array([job.index,0,0,255,job.index,0,0,255]).buffer;
-  await ctx.IMKStudio.drain();const puts=did('imk_motion_frame_put');assert.equal(puts.length,2);
-  assert.deepEqual([...Buffer.from(puts[1][1].rgba_b64,'base64')],[1,0,0,255,1,0,0,255]);assert.equal(puts[0][1].job_id,'j1');
+  // 2. Rasterizer: claims jobs until none waits; a batch job's frames are each put under their own id.
+  jobs=[{id:'j1',html:'<canvas>',t:0,index:0,w:2,h:1},
+    {id:'j2',html:'<canvas>',t:1/30,index:1,w:2,h:1,frames:[{id:'j2:1',index:1,t:1/30},{id:'j2:2',index:2,t:2/30},{id:'j2:3',index:3,t:3/30}]}];
+  ctx.IMKStudio.draw=async job=>new Uint8Array([137,80,78,71,job.index]).buffer;
+  await ctx.IMKStudio.drain();const puts=did('imk_motion_frame_put');
+  assert.deepEqual(puts.map(p=>p[1].job_id),['j1','j2:1','j2:2','j2:3']);
+  assert.deepEqual([...Buffer.from(puts[3][1].rgba_b64,'base64')],[137,80,78,71,3]);
   // 3. Record: opening polls the list; Start passes the choices; Stop and Save last 30 s add to Media.
   c.setState({lTab:'record'});panel('record');await tick();assert.equal(did('imk_record_list').length,1);
   bk=panel('record');assert.equal(bk.stRecs[0].label,'Replay buffer · UEFN window');assert.equal(bk.stRecs[0].isReplay,true);

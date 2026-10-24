@@ -134,14 +134,17 @@ class Host:
         self._panel.start()
 
     def _draw(self):
+        """Like the panel: claim a batch, put each frame back as a PNG."""
         claim, put = self.tools["imk_motion_frame_claim"], self.tools["imk_motion_frame_put"]
         while not self._stop.is_set():
             job = claim().get("job")
             if not job:
                 self._stop.wait(.002)
                 continue
-            pixel = bytes([*self.paint(job), 255])
-            put(job_id=job["id"], rgba_b64=base64.b64encode(pixel * (job["w"] * job["h"])).decode("ascii"))
+            for frame in job.get("frames") or [dict(id=job["id"], index=job["index"], t=job["t"])]:
+                rgb = tuple(self.paint(dict(job, index=frame["index"], t=frame["t"])))
+                png = flat_png(job["w"], job["h"], rgb)
+                put(job_id=frame["id"], rgba_b64=base64.b64encode(png).decode("ascii"))
 
     def close(self):
         import shutil
@@ -190,6 +193,23 @@ class Host:
             if time.monotonic() > deadline:
                 raise AssertionError("%s never finished: %s" % (tool, json.dumps(out, default=str)[:600]))
             time.sleep(.25)
+
+
+_PNGS = {}
+
+
+def flat_png(w, h, rgb):
+    """A w x h RGBA PNG of one colour (cached; a browser's canvas.toBlob stands here)."""
+    import struct
+    import zlib
+    key = (w, h, rgb)
+    if key not in _PNGS:
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff)
+        row = b"\x00" + bytes([*rgb, 255]) * w
+        _PNGS[key] = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+                      + chunk(b"IDAT", zlib.compress(row * h, 6)) + chunk(b"IEND", b""))
+    return _PNGS[key]
 
 
 def probe(path):

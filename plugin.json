@@ -7831,7 +7831,7 @@
           "id": "island-media-kit.imk_motion_frame_claim",
           "label": "Motion frame claim",
           "group": "Island Media Kit",
-          "description": "Panel helper: the motion frame a render is waiting for (scene html, t and size), or none.",
+          "description": "Panel helper: the batch of motion frames a render is waiting for (scene html, size, frames [{id, index, t}]), or none.",
           "inputs": [
             {
               "id": "arguments",
@@ -7863,7 +7863,7 @@
           "id": "island-media-kit.imk_motion_frame_put",
           "label": "Motion frame put",
           "group": "Island Media Kit",
-          "description": "Panel helper: hand back one drawn motion frame as base64 RGBA pixels.",
+          "description": "Panel helper: hand back one drawn motion frame (its frame id) as a base64 PNG, or raw RGBA.",
           "inputs": [
             {
               "id": "arguments",

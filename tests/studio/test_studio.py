@@ -3,6 +3,7 @@ import base64
 from pathlib import Path
 import sys
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 
@@ -106,6 +107,43 @@ class Frames(unittest.TestCase):
         self.assertEqual(len(got), 150)
         self.assertTrue(all(len(f) == 4 * 2 * 4 for f in got))
         self.assertEqual(got[149][0], 149)
+
+    def test_prepared_render_claims_batches_of_png(self):
+        import struct
+        import zlib
+
+        def chunk(kind, body):
+            return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff)
+        png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 2, 8, 6, 0, 0, 0))
+               + chunk(b"IDAT", zlib.compress(b"\x00" + b"\x01\x02\x03\xff" * 4 + b"\x00" + b"\x01\x02\x03\xff" * 4)) + chunk(b"IEND", b""))
+        bridge = studio.FrameBridge(wait=5)
+        times = [i / 30 for i in range(150)]
+        bridge.prepare("<canvas>", times, (4, 2))
+        claims, stop = [], threading.Event()
+
+        def panel():
+            while not stop.is_set():
+                job = bridge.claim()["job"]
+                if job and (not claims or claims[-1] != job["id"]):
+                    claims.append(job["id"])
+                    for f in job["frames"]:
+                        self.assertTrue(bridge.put(f["id"], base64.b64encode(png).decode())["ok"])
+        worker = threading.Thread(target=panel, daemon=True)
+        worker.start()
+        try:
+            got = [bridge.rasterize("<canvas>", t, i, (4, 2)) for i, t in enumerate(times)]
+        finally:
+            stop.set()
+            worker.join(2)
+        self.assertEqual(len(got), 150)
+        self.assertTrue(all(f == png for f in got))
+        self.assertEqual(len(claims), 150 // studio.BATCH)
+        bad = studio.FrameBridge(wait=.2)
+        bad.prepare("<canvas>", times, (8, 8))
+        threading.Thread(target=lambda: (time.sleep(.05), bad.put(bad.claim()["job"]["frames"][0]["id"],
+                                                                  base64.b64encode(png).decode())), daemon=True).start()
+        with self.assertRaises(RuntimeError):  # a 4x2 PNG is refused for an 8x8 render; the frame never arrives
+            bad.rasterize("<canvas>", 0, 0, (8, 8))
 
     def test_wrong_size_and_stale_job_refused(self):
         bridge = studio.FrameBridge(wait=.2)

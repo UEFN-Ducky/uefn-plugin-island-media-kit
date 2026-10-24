@@ -64,7 +64,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_motion_frame_claim", listener=False)
     def imk_motion_frame_claim():
-        """Panel helper: the motion frame a render is waiting for (scene html, t and size), or none."""
+        """Panel helper: the batch of motion frames a render is waiting for (scene html, size, frames [{id, index, t}]), or none."""
         return actions["imk_motion_frame_claim"]()
     api.register_panel_rpc("imk_motion_frame_claim", imk_motion_frame_claim)
     @api.register_pipeline_node("island-media-kit.imk_motion_frame_claim")
@@ -73,7 +73,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_motion_frame_put", listener=False)
     def imk_motion_frame_put(job_id="", rgba_b64=""):
-        """Panel helper: hand back one drawn motion frame as base64 RGBA pixels."""
+        """Panel helper: hand back one drawn motion frame (its frame id) as a base64 PNG, or raw RGBA."""
         return actions["imk_motion_frame_put"](job_id=job_id, rgba_b64=rgba_b64)
     api.register_panel_rpc("imk_motion_frame_put", imk_motion_frame_put)
     @api.register_pipeline_node("island-media-kit.imk_motion_frame_put")
