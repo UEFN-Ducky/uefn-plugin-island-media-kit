@@ -82,13 +82,13 @@ const BLENDS=[['source-over','Normal'],['multiply','Multiply'],['screen','Screen
 const COLORS=['var(--fg-inverse)','var(--bg)','var(--amber)','var(--red)','var(--green)','var(--amber)','var(--amber)'];
 const RING='0 0 0 2px var(--accent)';
 const RT={adjust:['◑','Adjust'],effects:['✦','Effects'],fade:['◢','Fade'],transition:['⇄','Transition'],speed:['»','Speed'],audio:['♪','Audio'],transform:['⤢','Transform'],text:['T','Text']};
-const LT=[['media','▦','Media'],['voice','🎙','Voice-over'],['text','T','Text'],['effects','✦','Effects'],['transitions','⇄','Transitions'],['filters','◐','Filters']];
+const LT=[['media','▦','Media'],['voice','🎙','Voice-over'],['motion','◈','Motion'],['text','T','Text'],['effects','✦','Effects'],['transitions','⇄','Transitions'],['filters','◐','Filters'],['record','⏺','Record'],['live','📡','Go Live']];
 const fcss=v=>'brightness('+v.exp+') contrast('+v.con+') saturate('+v.sat+')'+(v.temp>0?' sepia('+(v.temp/150)+')':v.temp<0?' hue-rotate('+(v.temp*.5)+'deg)':'');
 const HW=20;
 
-// The wizard (wizard.js) and the voice-over panel (voiceover.js) are mixed in when their scripts loaded.
+// The wizard (wizard.js), the voice-over panel (voiceover.js) and the studio tabs (studio.js) are mixed in when their scripts loaded.
 const WITH=name=>(typeof window!=='undefined'&&window[name])||(B=>B);
-class Component extends WITH('IMKVoiceMixin')(WITH('IMKWizardMixin')(React.Component)) {
+class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWizardMixin')(React.Component))) {
   render(){return IMKTemplate.render(this.renderVals(),this)}
   state={tab:'thumbs',...DEF_T(),busy:false,safe:false,projects:[],pid:null,projName:'',menuOpen:false,saveState:'',...DEF_V(),pps:40,snap:true,ripple:false,tool:'select',rightTab:'inspect',analyzing:false,aProg:0,aStage:'',importing:0,copied:false,snapX:null,recUrl:null,lOpen:true,lTab:'media',rOpen:true,rTab:'adjust',exportOpen:false,exportKind:'prores',toast:null,hoverT:null,tlH:null,float:false,fw:null,histOpen:false,histFilter:'all',seqMenu:false};
   boxWrap=React.createRef();canvasRef=React.createRef();viewerRef=React.createRef();mainRef=React.createRef();tlRef=React.createRef();cache={};pool={};imgs={};tNow=0;histories=new Map();
@@ -676,7 +676,7 @@ class Component extends WITH('IMKVoiceMixin')(WITH('IMKWizardMixin')(React.Compo
     // Long recordings make hundreds of thousands of pixels of timeline; only the ticks around the visible window exist in the DOM.
     const scr=s.scr||{sx:0,cw:3000},vis0=Math.max(0,(scr.sx-scr.cw-HW)/pps),vis1=Math.min(total,(scr.sx+2*scr.cw)/pps);
     for(let x=Math.floor(vis0/step)*step;x<=vis1;x+=step){ticks.push({left:x*pps+'px',label:x===0?'0':fmtS(x)});for(let j=1;j<5;j++)dots.push({left:(x+step*j/5)*pps+'px'})}
-    const Bk=(type,o)=>({hasLabel:!!o.label&&type!=='slider',sliderLabel:o.label||'',isSlider:type==='slider',isSeg:type==='seg',isSwatches:type==='sw',isTiles:type==='tiles',isSelect:type==='select',isText:type==='text',isButton:type==='button',isDrop:type==='drop',isNote:type==='note',isRows:type==='rows',isVoice:type==='voice',...o});
+    const Bk=(type,o)=>({hasLabel:!!o.label&&type!=='slider',sliderLabel:o.label||'',isSlider:type==='slider',isSeg:type==='seg',isSwatches:type==='sw',isTiles:type==='tiles',isSelect:type==='select',isText:type==='text',isButton:type==='button',isDrop:type==='drop',isNote:type==='note',isRows:type==='rows',isVoice:type==='voice',isStudio:type==='studio',...o});
     const TI=o=>({ar:'16 / 9',bgc:'var(--bg-hover)',img:'none',hasImg:false,filter:'none',tf:'none',ring:'none',hasSample:false,hasGlyph:false,hasBadge:false,hasRemove:false,onClick:()=>{},onDragStart:e=>e.preventDefault(),onMove:()=>{},onLeave:()=>{},label:'',...o});
     const sc=clips.find(c=>c.id===s.sel[0]),scKind=sc?this.kindOf(sc):null,scM=sc?this.md(sc.mediaId):null;
     const fr=(scM&&scM.frames&&scM.frames[0])||((media.find(m=>m.frames&&m.frames[0])||{}).frames||[])[0];
@@ -704,7 +704,8 @@ class Component extends WITH('IMKVoiceMixin')(WITH('IMKWizardMixin')(React.Compo
       effects:[Bk('note',{text:canFx?'Applies to the selected clip.':'Select a video, image or text clip to apply an effect.'}),Bk('tiles',{min:'72px',items:fxTiles})],
       transitions:[Bk('note',{text:canFx?'Plays at the start of the selected clip.':'Select a clip, or click ⇄ where two clips meet.'}),Bk('tiles',{min:'72px',items:trTiles})],
       filters:[Bk('note',{text:canFx?'One-click color looks for the selected clip.':'Select a video or image clip to apply a look.'}),Bk('tiles',{min:'72px',items:flTiles})],
-      voice:[Bk('voice',this.voPanel?this.voPanel(s):{})]};
+      voice:[Bk('voice',this.voPanel?this.voPanel(s):{})],
+      ...Object.fromEntries(['motion','record','live'].map(k=>[k,[Bk('studio',this.stPanel?this.stPanel(s,k):{})]]))};
     const narrow=typeof window!=='undefined'&&window.innerWidth<1200,rShow=!!(s.rOpen&&sc),lShow=!!s.lOpen&&!(narrow&&rShow),leftRail=LT.map(([k,g,l])=>({glyph:g,label:l,onClick:()=>this.setState(st=>{const open=st.lTab===k&&lShow?false:true;return{lTab:k,lOpen:open,...(open&&narrow?{rOpen:false}:{})}}),bg:lShow&&lt===k?ACC:'transparent',color:lShow&&lt===k?'var(--fg-inverse)':'var(--fg-dim)'}));
     const GR={exp:'linear-gradient(90deg,var(--bg-hover),var(--fg))',con:'linear-gradient(90deg,var(--fg-dim),var(--fg))',sat:'linear-gradient(90deg,var(--blue),var(--green))',temp:'linear-gradient(90deg,var(--amber),var(--blue),var(--amber))'};
     let rightBlocks=[],rTabs=[],rightTitle='Properties';
@@ -810,7 +811,7 @@ class Component extends WITH('IMKVoiceMixin')(WITH('IMKWizardMixin')(React.Compo
       hasLogo:!!o.logo,noLogo:!o.logo,logoImg:o.logo||'',downloadLogo:async e=>{e.preventDefault();await IMK.artwork.download(this,undefined,'logo')},
       // video
       // The Voice-over tab (voiceover.js) shows its title and how many lines the project has.
-      leftRail,lOpen:lShow,leftTitle:{media:'Your media',voice:'Voice-over',text:'Text',effects:'Effects',transitions:'Transitions',filters:'Filters'}[lt],leftCount:lt==='media'?String(media.filter(m=>!m.vo).length):lt==='voice'&&this.voCount?this.voCount(s):'',leftBlocks:LB[lt]||[],closeLeft:()=>this.setState({lOpen:false}),
+      leftRail,lOpen:lShow,leftTitle:{media:'Your media',voice:'Voice-over',motion:'Motion',text:'Text',effects:'Effects',transitions:'Transitions',filters:'Filters',record:'Record',live:'Go Live'}[lt],leftCount:lt==='media'?String(media.filter(m=>!m.vo).length):lt==='voice'&&this.voCount?this.voCount(s):'',leftBlocks:LB[lt]||[],closeLeft:()=>this.setState({lOpen:false}),
       rOpen:rShow,rightTitle,rightBlocks,rightRail:sc?rightRail:[],closeRight:()=>this.setState({rOpen:false}),hasSel:!!sc,noSel:!sc,selChip:sc?(scKind==='text'?'T':scKind==='audio'?'♪':'▶')+' '+s.sel.length:'',
       undo:this.undo,redo:this.redo,aspectOpts:seg([['16:9','16:9'],['9:16','9:16'],['1:1','1:1'],['4:5','4:5']],s.aspect||'16:9',k=>this.setState({aspect:k})),
       seqName:(seqL.find(q=>q.id===s.seqCur)||{}).name||'',modeOpts:seg([['trailer','Trailer'],['gameplay','Gameplay']],s.vMode,k=>this.tagSeq(s.seqCur,k)),target:s.target,onTarget:this.onTarget,

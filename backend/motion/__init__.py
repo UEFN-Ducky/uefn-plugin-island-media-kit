@@ -150,9 +150,8 @@ def build(api, core, actions=None):
             clock = scene.parse_scene(row["html"])
             ffmpeg = "ffmpeg"
             try:
-                from backend.ffmpeg_install import ensure_installed
-                found = ensure_installed()
-                ffmpeg = str(getattr(found, "path", None) or (found.get("path") if isinstance(found, dict) else found) or "ffmpeg")
+                from backend.agent.video.ffmpeg_install import ensure_installed
+                ffmpeg = str(ensure_installed()[0])
             except Exception:
                 pass
             target = Path(out_path) if out_path else Path(tempfile.gettempdir()) / ("motion-" + row["id"] + ".mp4")

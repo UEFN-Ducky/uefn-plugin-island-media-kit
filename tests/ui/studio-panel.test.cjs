@@ -1,0 +1,75 @@
+const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('assert');
+// Studio tabs: Motion makes scenes and places one at the playhead (rendered by the backend through the
+// panel's rasterizer), Record starts/stops captures that join Media, Go Live checks the stream limit,
+// toggles targets, starts with preset/source/overlay and polls status while the tab is open. The
+// rasterizer claims frames until none waits and hands back base64 RGBA. The markup splices in.
+const code=require('./panel-code.cjs')();
+class RC{constructor(p){this.props=p||{};this.state={}}setState(u,cb){const v=typeof u==='function'?u(this.state):u;this.state={...this.state,...(v||{})};cb&&cb()}}
+const calls=[];const answers={
+  imk_motion_list:()=>({ok:true,scenes:[],templates:[{id:'title_card',label:'Title card'},{id:'countdown',label:'Countdown'}]}),
+  imk_motion_generate:p=>({ok:true,scene:{id:'m1',name:'Title card',template:p.template,duration:5,size:[1920,1080]}}),
+  imk_motion_place:()=>({ok:true,placed:true,frames:150}),
+  imk_record_list:()=>({ok:true,records:[{id:'r1',mode:'replay',target:'uefn',running:true,seconds:12,bytes:1048576,audio:true}]}),
+  imk_record_start:()=>({ok:true,record:{id:'r1'}}),imk_record_stop:()=>({ok:true,file:'C:/r.mp4',media:{ok:true}}),imk_record_save_replay:()=>({ok:true,file:'C:/x.mp4',media:{ok:true}}),
+  imk_stream_targets:()=>({ok:true,targets:[{service:'youtube',label:'YouTube',enabled:false,server:'rtmps://a',has_key:true},{service:'twitch',label:'Twitch',enabled:false,server:'rtmps://b',has_key:false}]}),
+  imk_limits_get:()=>({ok:true,limits:{stream:{max_s:43200,max_h:1080,fps:30,mb:0,jobs:1}}}),
+  imk_stream_target_set:p=>({ok:true,target:{service:p.service,enabled:p.enabled}}),
+  imk_stream_status:()=>({ok:true,state:'live',health:'good',fps:30,bitrate_kbps:6160,dropped_frames:2,reconnects:1,uptime_s:9,targets:[{name:'youtube',state:'live'}]}),
+  imk_stream_start:()=>({ok:true,message:'Live to youtube.'}),imk_stream_stop:()=>({ok:true,message:'Stream ended.'})};
+let jobs=[];
+const IMK={attach(){},detach(){},errorSummary:e=>({message:String(e&&e.message||e)}),hue:()=>'#333',alpha:()=>'#333',artwork:{ensureSoon(){}},hidden:false,
+  projects:{put:async p=>p,variant:async()=>true,idle:async()=>{calls.push(['idle'])},refresh:async()=>{calls.push(['refresh'])}},
+  voice:{voices:async()=>({voices:[],default:''})},host:async()=>{throw Error('unknown method')},
+  rpc:async(m,p)=>{calls.push([m,p]);if(m==='imk_motion_frame_claim')return{ok:true,job:jobs.shift()||null};if(m==='imk_motion_frame_put')return{ok:true};
+    if(!answers[m])throw Error('unexpected '+m);return answers[m](p||{})}};
+const ctx={console,setTimeout:()=>1,clearTimeout(){},setInterval:()=>7,clearInterval(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance:{now:()=>Date.now()},URL:{createObjectURL:()=>'blob:x'},btoa:s=>Buffer.from(s,'binary').toString('base64'),
+  React:{Component:RC,createRef:()=>({current:null}),createElement:()=>null},ReactDOM:{createRoot:()=>({render(){}})},document:{getElementById:()=>({}),body:{getAttribute(){},setAttribute(){}}},IMKTemplate:{render:()=>null},IMK,addEventListener(){},removeEventListener(){}};
+ctx.window=ctx;vm.createContext(ctx);vm.runInContext(code,ctx);
+const tick=async()=>{for(let i=0;i<6;i++)await new Promise(r=>setImmediate(r))};
+const c=new ctx.window.IMKComponent({});c.draw=()=>{};c.queue=()=>{};c.zoomFit=()=>{};c.toast=m=>{c.toasted=m};
+c.state={...c.state,pid:'p',projName:'Duck',lTab:'motion',lOpen:true,t:0,seqCur:'s1',media:[],lanes:[{id:'V1',main:true}],clips:[],markers:[]};
+const panel=k=>c.stPanel(c.state,k);
+const did=m=>calls.filter(x=>x[0]===m);
+(async()=>{
+  // Left rail has the three studio tabs, each rendered by the studio block.
+  const vals=c.renderVals();assert.equal(vals.leftBlocks[0].isStudio,true);assert.equal(vals.leftTitle,'Motion');
+  // 1. Motion: opening lists scenes once; Make scene adds one; Place renders at the playhead and refreshes the project.
+  await tick();panel('motion');await tick();assert.equal(did('imk_motion_list').length,1,'scenes load once');
+  let bk=panel('motion');assert.deepEqual(bk.stTemplateOpts.map(o=>o.v),['title_card','countdown']);assert.equal(bk.stNoScenes,true);
+  bk.stOnTemplate({target:{value:'countdown'}});bk.stOnMotionTitle({target:{value:'Season 2'}});await panel('motion').stMotionGenerate();
+  assert.deepEqual(did('imk_motion_generate')[0][1],{project_id:'p',template:'countdown',params:{title:'Season 2'}});
+  bk=panel('motion');assert.equal(bk.stScenes.length,1);assert.equal(bk.stScenes[0].meta,'5.0 s · 1920×1080 · countdown');
+  c.tNow=3.5;await bk.stScenes[0].onPlace();
+  assert.deepEqual(did('imk_motion_place')[0][1],{project_id:'p',scene_id:'m1',sequence_id:'s1',at:3.5,fps:30});
+  assert.ok(calls.findIndex(x=>x[0]==='idle')<calls.findIndex(x=>x[0]==='imk_motion_place'),'pending saves flush before the backend edits');
+  assert.equal(did('refresh').length,1);assert.match(c.toasted,/0:03\.5/);
+  // 2. Rasterizer: claims frames until none waits, puts each as base64 RGBA.
+  jobs=[{id:'j1',html:'<canvas>',t:0,index:0,w:2,h:1},{id:'j2',html:'<canvas>',t:1/30,index:1,w:2,h:1}];
+  ctx.IMKStudio.draw=async job=>new Uint8Array([job.index,0,0,255,job.index,0,0,255]).buffer;
+  await ctx.IMKStudio.drain();const puts=did('imk_motion_frame_put');assert.equal(puts.length,2);
+  assert.deepEqual([...Buffer.from(puts[1][1].rgba_b64,'base64')],[1,0,0,255,1,0,0,255]);assert.equal(puts[0][1].job_id,'j1');
+  // 3. Record: opening polls the list; Start passes the choices; Stop and Save last 30 s add to Media.
+  c.setState({lTab:'record'});panel('record');await tick();assert.equal(did('imk_record_list').length,1);
+  bk=panel('record');assert.equal(bk.stRecs[0].label,'Replay buffer · UEFN window');assert.equal(bk.stRecs[0].isReplay,true);
+  bk.stOnRecTarget({target:{value:'window'}});assert.equal(panel('record').stNeedsTitle,true);panel('record').stOnRecTitle({target:{value:'Notepad'}});
+  panel('record').stModes[1].onClick();await panel('record').stRecStart();
+  assert.deepEqual(did('imk_record_start')[0][1],{mode:'replay',target:'window',title:'Notepad',fps:30,audio:'auto',label:''});
+  await panel('record').stRecs[0].onReplay();assert.deepEqual(did('imk_record_save_replay')[0][1],{record_id:'r1',seconds:30,project_id:'p'});assert.match(c.toasted,/30 s added/);
+  await panel('record').stRecs[0].onStop();assert.deepEqual(did('imk_record_stop')[0][1],{record_id:'r1',project_id:'p'});
+  panel('record').stRecs[0].onStream();assert.equal(c.state.lTab,'live');assert.equal(c.state.stSourceWindow,'Unreal Editor for Fortnite');
+  // 4. Go Live: targets + limits load, key notes, toggle, the limit stops 1080p60, then live with source and overlay.
+  panel('live');await tick();bk=panel('live');
+  assert.equal(bk.stTargets.length,2);assert.equal(bk.stTargets[0].keyNote,'Key saved');assert.match(bk.stTargets[1].keyNote,/Settings/);
+  bk.stTargets[0].toggle();await tick();assert.deepEqual(did('imk_stream_target_set')[0][1],{service:'youtube',enabled:true});assert.equal(panel('live').stTargets[0].onLabel,'On');
+  assert.equal(panel('live').stHealth,'good · 30 fps · 6160 kbps');assert.deepEqual(panel('live').stStats.map(x=>x.v),['2','1','9 s']);
+  panel('live').stPresets[2].onClick();panel('live').stGoLive();assert.match(c.state.stError,/30 fps/);assert.equal(did('imk_stream_start').length,0,'over the limit never starts');
+  panel('live').stPresets[1].onClick();panel('live').stOnOverlayPath({target:{value:'C:/o.webm'}});await panel('live').stGoLive();
+  assert.deepEqual(did('imk_stream_start')[0][1],{preset:'1080p30',source:{kind:'screen',window:'Unreal Editor for Fortnite'},overlay:{path:'C:/o.webm',x:0,y:0}});
+  // 5. The markup splices into the template.
+  const t={};vm.createContext(t);t.window=t;t.window.IMK_TEMPLATE='<sc-if value="{{ bk.isStudio }}">@@IMK_PART_STUDIO@@</sc-if>';
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','..','ui','template-studio.js'),'utf8'),t);
+  assert.ok(!t.window.IMK_TEMPLATE.includes('@@IMK_PART_STUDIO@@'));assert.ok(t.window.IMK_TEMPLATE.includes('{{ bk.stGoLive }}'));
+  assert.ok(!/\{\{[^}]*[?:][^}]*\}\}/.test(t.window.IMK_TEMPLATE),'bindings are plain paths');
+  const real=fs.readFileSync(path.join(__dirname,'..','..','ui','template.js'),'utf8');assert.ok(real.includes('@@IMK_PART_STUDIO@@'));
+  console.log('studio-panel: ok');
+})().catch(e=>{console.error(e);process.exit(1)});

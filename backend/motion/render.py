@@ -19,13 +19,26 @@ class RenderError(RuntimeError):
     pass
 
 
-def encoder_command(ffmpeg, out_path, size, fps, frames):
-    """ffmpeg reads RGBA frames from stdin and stops after exactly ``frames`` of them."""
+def h264_encoder():
+    """This PC's working H.264 encoder (the app's bundled ffmpeg has no libx264)."""
+    try:
+        from backend.agent.video.encoder import pick_encoder
+        return pick_encoder()
+    except Exception:
+        return "libx264"
+
+
+def encoder_command(ffmpeg, out_path, size, fps, frames, encoder=None):
+    """ffmpeg reads RGBA frames from stdin and stops after exactly ``frames`` of them.
+    A ``.webm`` keeps the alpha channel (VP9 yuva420p), for overlays; anything else is H.264."""
     w, h = size
+    if str(out_path).lower().endswith(".webm"):
+        codec = ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30"]
+    else:
+        codec = ["-c:v", encoder or h264_encoder(), "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     return [str(ffmpeg), "-y", "-hide_banner", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % (w, h), "-framerate", str(fps),
-            "-i", "-", "-frames:v", str(frames), "-an",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_path)]
+            "-i", "-", "-frames:v", str(frames), "-an", *codec, str(out_path)]
 
 
 def plan(duration, fps):

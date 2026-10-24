@@ -1130,9 +1130,11 @@ def install(api, actions, handler):
         return handler(actions["imk_gateway_capabilities"])(ctx)
 
     @api.tool(name="imk_gateway_generate", listener=False)
-    def imk_gateway_generate(prompt="", model="", size="", quality="", gateway_id="", confirm_spend=False, project_id=""):
-        """Call an existing registered image handler and persist actual returned bytes as scoped assets."""
-        return resolve_awaitable(actions["imk_gateway_generate"](prompt=prompt, model=model, size=size, quality=quality, gateway_id=gateway_id, confirm_spend=confirm_spend, project_id=project_id))
+    def imk_gateway_generate(prompt="", model="", size="", quality="", gateway_id="", confirm_spend=False, project_id="",
+                             kind="image", confirm=False, duration=0, aspect_ratio="", image=""):
+        """Make a picture (kind='image'), video or music with a connected provider and keep it in the project; a paid video/music call answers {needs_confirm, cost} until confirm=true."""
+        return resolve_awaitable(actions["imk_gateway_generate"](prompt=prompt, model=model, size=size, quality=quality, gateway_id=gateway_id, confirm_spend=confirm_spend, project_id=project_id,
+                                                                 kind=kind, confirm=confirm, duration=duration, aspect_ratio=aspect_ratio, image=image))
 
     api.register_panel_rpc("imk_gateway_generate", imk_gateway_generate)
 

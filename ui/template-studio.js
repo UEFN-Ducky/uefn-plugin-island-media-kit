@@ -1,0 +1,75 @@
+/* Studio panels markup (left rail: Motion, Record, Go Live), spliced into the panel template
+   before it is compiled. Values come from IMKStudioMixin.stPanel (studio.js). */
+(()=>{
+const card='display:flex;flex-direction:column;gap:10px;padding:12px;border-radius:10px;border:1px solid var(--border);background:var(--sidebar)';
+const field='width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);border-radius:999px;color:var(--fg);font:inherit;font-size:12px;padding:7px 12px;outline:none';
+const pill='border:1px solid var(--border);border-radius:999px;font:inherit;font-size:11px;font-weight:600;padding:6px 11px;cursor:pointer;white-space:nowrap';
+const main='flex:1;border:1px solid transparent;border-radius:999px;background:var(--accent);color:var(--fg-inverse);font:inherit;font-size:12px;font-weight:700;padding:8px 12px;cursor:pointer';
+const head='font-size:13px;font-weight:700;color:var(--fg)';
+const note='font-size:11px;color:var(--muted);line-height:1.45;text-wrap:pretty';
+const label='font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em';
+window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_STUDIO@@',()=>String.raw`<div style="display:flex;flex-direction:column;gap:14px">
+  <sc-if value="{{ bk.stHasError }}"><span role="alert" style="font-size:11px;line-height:1.45;color:var(--fg);padding:7px 10px;border-radius:10px;border:1px solid color-mix(in srgb, var(--red) 50%, var(--border));background:color-mix(in srgb, var(--red) 10%, var(--bg));overflow-wrap:anywhere">{{ bk.stError }}</span></sc-if>
+  <sc-if value="{{ bk.stIsMotion }}"><div style="display:flex;flex-direction:column;gap:14px">
+    <div style="${card}">
+      <div style="display:flex;align-items:center;gap:8px"><span style="${head}">New motion scene</span><span style="margin-left:auto;font-family:var(--font-mono);font-size:11px;color:var(--muted)">{{ bk.stAtLabel }}</span></div>
+      <sc-raw-select value="{{ bk.stTemplate }}" sc-camel-on-change="{{ bk.stOnTemplate }}" title="Template" style="${field};cursor:pointer"><sc-for list="{{ bk.stTemplateOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select>
+      <input value="{{ bk.stMotionTitle }}" sc-camel-on-change="{{ bk.stOnMotionTitle }}" placeholder="Words on screen, e.g. Season 2 is here" style="${field}" style-focus="border-color:var(--accent)">
+      <button sc-camel-on-click="{{ bk.stMotionGenerate }}" disabled="{{ bk.stCantGen }}" title="Make a code-drawn scene from the template" style="${main}">{{ bk.stGenLabel }}</button>
+      <span style="${note}">Scenes are drawn by code, frame by frame. Place one and it is rendered to a video clip at the playhead.</span>
+    </div>
+    <span style="${label}">Scenes</span>
+    <sc-if value="{{ bk.stNoScenes }}"><div style="padding:16px 14px;border-radius:10px;border:1px dashed var(--border-light);text-align:center;font-size:12px;line-height:1.5;color:var(--muted)">No motion scenes yet. Make one above, or ask the chat for a title card.</div></sc-if>
+    <sc-for list="{{ bk.stScenes }}" as="it" hint-placeholder-count="0"><div style="display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg)">
+      <div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:3px"><span style="font-size:12.5px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ it.name }}</span><span style="font-size:11px;color:var(--muted)">{{ it.meta }}</span></div>
+      <button sc-camel-on-click="{{ it.onPlace }}" disabled="{{ it.cantPlace }}" title="Render and place at the playhead" style="${pill};background:var(--card);color:var(--fg)" style-hover="border-color:var(--accent)">{{ it.placeLabel }}</button>
+    </div></sc-for>
+  </div></sc-if>
+  <sc-if value="{{ bk.stIsRecord }}"><div style="display:flex;flex-direction:column;gap:14px">
+    <div style="${card}">
+      <span style="${head}">Record</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ bk.stModes }}" as="m" hint-placeholder-count="0"><button sc-camel-on-click="{{ m.onClick }}" style="${pill};background:{{ m.bg }};color:{{ m.fg }}">{{ m.label }}</button></sc-for></div>
+      <sc-raw-select value="{{ bk.stRecTarget }}" sc-camel-on-change="{{ bk.stOnRecTarget }}" title="What to record" style="${field};cursor:pointer"><sc-for list="{{ bk.stTargetOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select>
+      <sc-if value="{{ bk.stNeedsTitle }}"><input value="{{ bk.stRecTitle }}" sc-camel-on-change="{{ bk.stOnRecTitle }}" placeholder="Window title, e.g. Notepad" style="${field}" style-focus="border-color:var(--accent)"></sc-if>
+      <sc-raw-select value="{{ bk.stRecFps }}" sc-camel-on-change="{{ bk.stOnRecFps }}" title="Frame rate" style="${field};cursor:pointer"><sc-for list="{{ bk.stFpsOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select>
+      <button sc-camel-on-click="{{ bk.stRecStart }}" disabled="{{ bk.stCantRec }}" style="${main};display:flex;align-items:center;justify-content:center;gap:7px"><span style="width:8px;height:8px;border-radius:999px;background:var(--red)"></span>{{ bk.stRecLabel }}</button>
+      <span style="${note}">{{ bk.stRecHint }} Sound is the PC's output when this PC can capture it.</span>
+    </div>
+    <span style="${label}">Captures</span>
+    <sc-if value="{{ bk.stNoRecs }}"><div style="padding:16px 14px;border-radius:10px;border:1px dashed var(--border-light);text-align:center;font-size:12px;line-height:1.5;color:var(--muted)">Nothing recorded yet.</div></sc-if>
+    <sc-for list="{{ bk.stRecs }}" as="it" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg)">
+      <div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:12.5px;color:var(--fg)">{{ it.label }}</span><span style="font-size:11px;color:var(--muted)">{{ it.meta }}</span></div>
+      <sc-if value="{{ it.running }}"><div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button sc-camel-on-click="{{ it.onStop }}" style="${pill};background:var(--red);color:var(--fg-inverse);border-color:transparent">Stop</button>
+        <sc-if value="{{ it.isReplay }}"><button sc-camel-on-click="{{ it.onReplay }}" title="Keep the last 30 seconds; buffering goes on" style="${pill};background:var(--card);color:var(--fg)">Save last 30 s</button></sc-if>
+        <button sc-camel-on-click="{{ it.onStream }}" title="Use this source in Go Live" style="${pill};background:var(--card);color:var(--fg)">Stream this</button>
+      </div></sc-if>
+    </div></sc-for>
+  </div></sc-if>
+  <sc-if value="{{ bk.stIsLive }}"><div style="display:flex;flex-direction:column;gap:14px">
+    <div style="${card}">
+      <div style="display:flex;align-items:center;gap:8px"><span style="${head}">Go Live</span><span role="status" style="margin-left:auto;font-size:11px;font-weight:600;color:{{ bk.stHealthColor }}">{{ bk.stHealth }}</span></div>
+      <span style="${label}">Quality</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ bk.stPresets }}" as="m" hint-placeholder-count="0"><button sc-camel-on-click="{{ m.onClick }}" style="${pill};background:{{ m.bg }};color:{{ m.fg }}">{{ m.label }}</button></sc-for></div>
+      <span style="${label}">Source</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ bk.stSources }}" as="m" hint-placeholder-count="0"><button sc-camel-on-click="{{ m.onClick }}" style="${pill};background:{{ m.bg }};color:{{ m.fg }}">{{ m.label }}</button></sc-for></div>
+      <sc-if value="{{ bk.stIsFile }}"><input value="{{ bk.stSourcePath }}" sc-camel-on-change="{{ bk.stOnSourcePath }}" placeholder="Video file path" style="${field}" style-focus="border-color:var(--accent)"></sc-if>
+      <sc-if value="{{ bk.stIsWindow }}"><input value="{{ bk.stSourceWindow }}" sc-camel-on-change="{{ bk.stOnSourceWindow }}" placeholder="Window title, e.g. Fortnite" style="${field}" style-focus="border-color:var(--accent)"></sc-if>
+      <input value="{{ bk.stOverlayPath }}" sc-camel-on-change="{{ bk.stOnOverlayPath }}" placeholder="Overlay (optional): a rendered motion .webm, .mov or .png" style="${field}" style-focus="border-color:var(--accent)">
+      <sc-if value="{{ bk.stOffline }}"><button sc-camel-on-click="{{ bk.stGoLive }}" disabled="{{ bk.stCantLive }}" style="${main}">Go live</button></sc-if>
+      <sc-if value="{{ bk.stLive }}"><button sc-camel-on-click="{{ bk.stStopLive }}" disabled="{{ bk.stCantLive }}" style="${main};background:var(--red)">End stream</button></sc-if>
+      <div style="display:flex;gap:12px;flex-wrap:wrap"><sc-for list="{{ bk.stStats }}" as="x" hint-placeholder-count="0"><span style="font-size:11px;color:var(--muted)">{{ x.k }} <span style="font-family:var(--font-mono);color:var(--fg)">{{ x.v }}</span></span></sc-for></div>
+      <sc-for list="{{ bk.stTargetStates }}" as="x" hint-placeholder-count="0"><span style="font-size:11px;color:{{ x.color }}">{{ x.name }} · {{ x.state }}</span></sc-for>
+    </div>
+    <span style="${label}">Targets</span>
+    <sc-if value="{{ bk.stNoTargets }}"><span style="${note}">Loading targets…</span></sc-if>
+    <sc-for list="{{ bk.stTargets }}" as="it" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg)">
+      <div style="display:flex;align-items:center;gap:8px"><span style="font-size:12.5px;font-weight:600;color:var(--fg)">{{ it.label }}</span>
+        <button sc-camel-on-click="{{ it.toggle }}" aria-pressed="{{ it.on }}" style="margin-left:auto;${pill};background:{{ it.bg }};color:{{ it.fg }}">{{ it.onLabel }}</button></div>
+      <input value="{{ it.server }}" sc-camel-on-change="{{ it.onServer }}" sc-camel-on-blur="{{ it.onServerDone }}" title="RTMP(S) server" style="${field};font-family:var(--font-mono);font-size:11px" style-focus="border-color:var(--accent)">
+      <span style="font-size:11px;color:{{ it.keyColor }}">{{ it.keyNote }}</span>
+    </div></sc-for>
+    <span style="${note}">Stream keys live in Settings → Island Media Kit → Live stream keys, never in this panel or a chat.</span>
+  </div></sc-if>
+</div>`);
+})();
