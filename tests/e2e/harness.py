@@ -87,7 +87,9 @@ class MemoryData:
 class Host:
     """register(api) on a fresh in-memory host; ``self.tools`` are the MCP tools."""
 
-    def __init__(self):
+    def __init__(self, paint=None):
+        # paint(job) -> (r, g, b) for a motion frame; the default shades by frame index.
+        self.paint = paint or (lambda job: ((job["index"] * 7) % 256, 255 - (job["index"] * 7) % 256, 90))
         self.tools, self.logs = {}, []
         self.tmp = Path(tempfile.mkdtemp(prefix="imk-e2e-"))
         host = self
@@ -138,8 +140,7 @@ class Host:
             if not job:
                 self._stop.wait(.002)
                 continue
-            shade = (job["index"] * 7) % 256
-            pixel = bytes([shade, 255 - shade, 90, 255])
+            pixel = bytes([*self.paint(job), 255])
             put(job_id=job["id"], rgba_b64=base64.b64encode(pixel * (job["w"] * job["h"])).decode("ascii"))
 
     def close(self):
@@ -176,6 +177,19 @@ class Host:
         path = self.tmp / ("export." + kind)
         path.write_bytes(raw)
         return path
+
+
+    def wait(self, tool, done, seconds=180, **kw):
+        """Poll a status tool until done(result) is true."""
+        import time
+        deadline = time.monotonic() + seconds
+        while True:
+            out = self.call(tool, **kw)
+            if done(out):
+                return out
+            if time.monotonic() > deadline:
+                raise AssertionError("%s never finished: %s" % (tool, json.dumps(out, default=str)[:600]))
+            time.sleep(.25)
 
 
 def probe(path):
