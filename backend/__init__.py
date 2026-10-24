@@ -14,6 +14,11 @@ from .render.codec_fixture import codec_selftest
 from .render.native import execute as execute_native
 from .render import original
 
+def unload():
+    """Host unload hook: stop every recording, replay buffer and live stream; no ffmpeg is left."""
+    return dict(captures=capture.shutdown(), streams=stream.shutdown())
+
+
 def register(api, agent_jobs=True):
     core = contracts.Core(api)
     # Enabled after live MOV, lossless AVI orientation/PCM and production executor fixtures passed.
