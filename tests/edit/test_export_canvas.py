@@ -13,7 +13,7 @@ from imk_runtime.edit.export_text import raster_text
 class CanvasTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.fixture=json.loads((Path(__file__).parents[2]/"tests/evidence/render/text-parity-golden.json").read_text())
+        cls.fixture=json.loads((Path(__file__).parents[2]/"tests/assets/fixtures/text-parity-golden.json").read_text())
         cls.request=cls.fixture["request"]
         cls.clips=[c for c in cls.request["sequence"]["clips"] if c.get("kind")=="text"]
     def test_full_frame_canvas_golden(self):

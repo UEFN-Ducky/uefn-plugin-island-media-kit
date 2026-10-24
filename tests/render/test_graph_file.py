@@ -20,7 +20,7 @@ class GraphFileTests(unittest.TestCase):
                 self.assertFalse(path.exists())
 
     def test_exact_fixture_argv(self):
-        request=json.loads((ROOT/"tests/evidence/render/long-graph-request.json").read_text())
+        request=json.loads((ROOT/"tests/assets/fixtures/long-graph-request.json").read_text())
         plan=graphmod.compile_graph(request,{m["id"]:"original.avi" for m in request["media"]})
         graph=plan["filter_complex"]
         inline=[EXE,*plan["input_arguments"],"-filter_complex",graph]

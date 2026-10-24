@@ -191,4 +191,6 @@ def install(api, actions, handler):
     def node_imk_stream_status(ctx):
         return handler(actions["imk_stream_status"])(ctx)
 
-    return {name: locals()[name] for name in NAMES}
+    # One locals() snapshot: a compiled (Nuitka) comprehension has its own empty locals().
+    found = locals()
+    return {name: found[name] for name in NAMES}

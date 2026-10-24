@@ -1,6 +1,7 @@
 """Real FFmpeg regression checks; run this file from the plugin draft root."""
 from __future__ import annotations
 import importlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -18,8 +19,13 @@ sys.modules["render_checks"] = pkg
 effects = importlib.import_module("render_checks.render.effects")
 composition = importlib.import_module("render_checks.render.composition")
 graphmod = importlib.import_module("render_checks.render.graph")
-sys.path.insert(0, str(Path.home() / "Documents/GitHub/UEFN-Ducky-Release/ducky_app"))
-from backend.agent.video.ffmpeg_install import binaries
+APP = Path.home() / "Documents/GitHub/UEFN-Ducky-Release/ducky_app"
+sys.path.insert(0, str(APP))
+# Loaded by path: in one pytest run the name `backend` is the plugin's, not the app's.
+_spec = importlib.util.spec_from_file_location("ducky_app_ffmpeg_install", APP / "backend/agent/video/ffmpeg_install.py")
+_host = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_host)
+binaries = _host.binaries
 PAIR = binaries()
 if PAIR is None:
     # A dev Python process lacks the EXE's packaged_data_root. Resolve only the

@@ -30,7 +30,7 @@ class StillCacheTests(unittest.TestCase):
         self.run_case(.15,3)
 
     def run_case(self,offset,rate):
-        request=json.loads((ROOT/"tests/evidence/render/long-graph-request.json").read_text())
+        request=json.loads((ROOT/"tests/assets/fixtures/long-graph-request.json").read_text())
         request["output"].update(width=64,height=36,fps=str(rate))
         for clip in request["sequence"]["clips"]:
             clip["start"]+=offset

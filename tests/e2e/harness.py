@@ -21,6 +21,13 @@ ROOT = Path(__file__).resolve().parents[2]
 APP = Path.home() / "Documents/GitHub/UEFN-Ducky-Release/ducky_app"
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
+import backend  # noqa: E402
+# One pytest run shares one `backend`: the app's or the plugin's, whichever loaded first. The plugin's
+# runtime imports backend.agent.* from the app, and other suites import the plugin's backend.*, so both
+# folders serve the name.
+for _folder in (APP / "backend", ROOT / "backend"):
+    if str(_folder) not in backend.__path__:
+        backend.__path__.append(str(_folder))
 
 
 def ffmpeg_pair():

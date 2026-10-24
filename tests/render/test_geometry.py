@@ -4,7 +4,7 @@ from test_effects_blends import ROOT, graphmod
 
 class GeometryTests(unittest.TestCase):
     def compile(self, **fields):
-        request=json.loads((ROOT/"tests/evidence/remaining-segment-job-geometry.json").read_text())["job"]["request"]
+        request=json.loads((ROOT/"tests/assets/fixtures/remaining-segment-job-geometry.json").read_text())["job"]["request"]
         request=copy.deepcopy(request)
         clip=next(c for c in request["sequence"]["clips"] if c["id"]=="proof-29")
         clip.update(fields)

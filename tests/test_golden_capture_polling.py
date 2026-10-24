@@ -1,9 +1,12 @@
 """Golden polling recovery: expired admission cannot obstruct a fresh capture."""
+import sys
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
-from backend.automation.golden import build
-from backend.automation.test_qa_admission import Data
+sys.path.insert(0, str(Path(__file__).resolve().parent / "automation"))
+from test_qa_admission import Data  # noqa: E402  (also sets up the imk_runtime package)
+from imk_runtime.automation.golden import build  # noqa: E402
 
 
 class GoldenPollingRecoveryTests(unittest.TestCase):
