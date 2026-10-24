@@ -4,6 +4,8 @@ import base64
 import copy
 import inspect
 from ..artwork.assets import persist_image
+from .. import media
+from . import media_gen
 
 def gateway_failure(result, model=""):
     """The image provider's own reason, and what to do about it."""
@@ -41,7 +43,7 @@ def catalog():
         except Exception: ready=False
         chat.append(dict(id=pid,registered=bool(reg),credential_available=ready,
             vision="unknown",image_edit="unknown",available=ready))
-    return dict(ok=True,catalog_state="registered_host_runtime",image_gateways=images,chat_gateways=chat,
+    return dict(ok=True,catalog_state="registered_host_runtime",image_gateways=images,chat_gateways=chat,**media_gen.listing(),
         image_edit=dict(available=False,code="registered_edit_adapter_unavailable"),
         background_removal=dict(available=False,code="registered_edit_adapter_unavailable"),
         note="Read-only registry and saved credential-presence observation; no model/provider calls.")
@@ -53,8 +55,30 @@ def build(api,core):
         except ImportError:return dict(ok=False,code="host_gateway_facade_unavailable",error="This build does not expose the registered gateway facade.")
         except Exception:return dict(ok=False,code="gateway_catalog_unavailable",error="Registered gateway catalog could not be read.")
 
-    async def imk_gateway_generate(prompt="", model="", size="", quality="", gateway_id="", confirm_spend=False, project_id=""):
-        """Call an existing registered image handler and persist actual returned bytes as scoped assets."""
+    media_actions = {}
+
+    async def imk_gateway_generate(prompt="", model="", size="", quality="", gateway_id="", confirm_spend=False, project_id="",
+                                   kind="image", confirm=False, duration=0, aspect_ratio="", image=""):
+        """Make media with a connected provider. kind='image' (default) persists a picture asset; kind='video' or
+        'music' runs a provider's registered maker and adds the file to the project's media library. A paid call
+        without confirm=true makes nothing and answers {needs_confirm, cost}: show it, ask, then call again."""
+        if kind in media_gen.KINDS:
+            if not isinstance(prompt,str) or not 1<=len(prompt.strip())<=16000:
+                return dict(ok=False,code="invalid_prompt",error="Provide 1 through 16000 prompt characters.")
+            if not core.get_project(project_id):
+                return dict(ok=False,code="project_not_found",error="Choose an existing project before generating media.")
+            if api.data.scope().get("readOnly"):
+                return dict(ok=False,code="read_only",error="Plugin data scope is read-only.")
+            yes=any(v is True or str(v).strip().lower()=="true" for v in (confirm,confirm_spend))
+            if not media_actions:
+                media_actions.update(media.build(api,core))
+            try:
+                return await media_gen.generate(kind,prompt.strip(),str(gateway_id or ""),yes,
+                    dict(model=model,duration=duration,aspect_ratio=aspect_ratio,image=image),project_id,core,media_actions)
+            except ImportError:
+                return dict(ok=False,code="host_gateway_facade_unavailable",error="This Ducky version has no "+kind+" providers yet.")
+        if kind!="image":
+            return dict(ok=False,code="unsupported_kind",error="kind must be image, video or music.")
         if confirm_spend is not True and str(confirm_spend).strip().lower() != "true":
             return dict(ok=False,code="spend_confirmation_required",error="Explicit spend confirmation required; no provider call made.")
         if not isinstance(prompt,str) or not 1<=len(prompt.strip())<=16000:
