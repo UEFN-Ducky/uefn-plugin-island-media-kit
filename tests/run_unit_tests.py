@@ -12,6 +12,11 @@ def main():
         env["PYTHONPATH"] = os.pathsep.join((str(ROOT / "tests" / folder), str(ROOT / "backend" / folder), env.get("PYTHONPATH", "")))
         result = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / "tests" / folder), "-p", "test_*.py"], cwd=ROOT, env=env)
         failed = failed or result.returncode != 0
+    # Studio suites: their tests set up their own import paths.
+    for start, pattern in (("tests/capture", "test_*.py"), ("tests/studio", "test_*.py"), ("backend/motion/tests", "test_*.py"),
+                           ("backend/music", "test_music.py"), ("backend/limits", "test_limits.py")):
+        result = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(ROOT / start), "-p", pattern], cwd=ROOT)
+        failed = failed or result.returncode != 0
     for path in sorted((ROOT / "tests" / "ui").glob("*.test.cjs")):
         result = subprocess.run(["node", str(path)], cwd=ROOT)
         failed = failed or result.returncode != 0

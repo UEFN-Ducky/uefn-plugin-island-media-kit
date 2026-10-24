@@ -39,8 +39,10 @@ def run_registration_acceptance(register, manifest, MemoryData, expected_actions
     assert all(callable(rpc[name]) for name in private_rpc)
     expected_nodes={"island-media-kit."+name for name in expected}
     assert set(nodes)==expected_nodes, "Registered automation set differs"
+    # These MCP tools also show the agent the pictures; their panel RPC returns the same data without.
+    picture_tools={"imk_media_frames","imk_media_add_picture"}
     for name in expected:
-        assert tools[name] is rpc[name], "MCP and RPC use different functions: "+name
+        assert tools[name] is rpc[name] or name in picture_tools, "MCP and RPC use different functions: "+name
         assert options[name].get("listener") is False, "Unexpected listener: "+name
     automation=copy.deepcopy(manifest["contributes"]["automations"])
     from ..gateway.artwork_materialize_registration import CONTRIBUTIONS

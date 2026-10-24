@@ -1,0 +1,139 @@
+"""Studio wiring: registered tools, music on the timeline, panel frame bridge, limits before jobs."""
+import base64
+from pathlib import Path
+import sys
+import threading
+from types import SimpleNamespace
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+import backend
+from backend import studio
+from backend.contracts.acceptance import MemoryData
+
+NEW = ("imk_limits_get", "imk_motion_generate", "imk_motion_place", "imk_motion_frame_claim", "imk_music_generate",
+       "imk_sfx_generate", "imk_voice_script", "imk_record_start", "imk_stream_start", "imk_stream_status")
+
+
+def registered(prefs=None, visible=False):
+    tools, rpc, nodes = {}, {}, {}
+
+    class API:
+        plugin_id = "island-media-kit"
+
+        def __init__(self):
+            self.data = MemoryData()
+            self.changeset = SimpleNamespace(record=lambda **kw: None)
+
+        def tool(self, fn=None, **kw):
+            def keep(f):
+                tools[kw.get("name", f.__name__)] = f
+                return f
+            return keep(fn) if fn else keep
+
+        def register_panel_rpc(self, name, fn):
+            rpc[name] = fn
+
+        def register_pipeline_node(self, name):
+            return lambda fn: nodes.setdefault(name, fn)
+
+        def panel_state(self):
+            return dict(open=visible, visible=visible)
+
+        def log(self, message):
+            pass
+
+    api = API()
+    PREFS[id(api)] = prefs or {}
+    backend.register(api, agent_jobs=False)
+    return tools, rpc, nodes
+
+
+PREFS = {}
+# Settings come from the host app; here each registered API gets its own.
+backend.limits._prefs = lambda api: PREFS.get(id(api), {})
+
+
+class Registration(unittest.TestCase):
+    def test_new_tools_are_mcp_rpc_and_nodes(self):
+        tools, rpc, nodes = registered()
+        for name in NEW:
+            self.assertIn(name, tools)
+            self.assertIs(tools[name], rpc[name])
+            self.assertIn("island-media-kit." + name, nodes)
+
+    def test_voices_is_the_music_one(self):
+        tools, _, _ = registered()
+        from backend.music import voices
+        original = voices.list_all_voices
+        voices.list_all_voices = lambda: [dict(id="plugin:elevenlabs:", label="ElevenLabs")]
+        try:
+            self.assertEqual(tools["imk_voices"]()["voices"][0]["id"], "plugin:elevenlabs:")
+        finally:
+            voices.list_all_voices = original
+
+
+class MusicOnTimeline(unittest.TestCase):
+    def test_music_lands_on_an_audio_track(self):
+        tools, _, _ = registered()
+        pid = tools["imk_project_create"](name="Promo")["item"]["id"]
+        made = tools["imk_music_generate"](project_id=pid, style="edm", bpm=120, bars=2, at=0)
+        self.assertTrue(made.get("ok"), made)
+        self.assertTrue(made.get("placed"), made)
+        line = tools["imk_timeline_get"](project_id=pid)
+        clips = line["item"]["clips"]
+        self.assertTrue(any(c.get("mediaId") == made["item"]["id"] for c in clips), line["item"].keys())
+
+
+class Frames(unittest.TestCase):
+    def test_panel_draws_each_frame_once(self):
+        bridge = studio.FrameBridge(wait=5)
+        stop = threading.Event()
+
+        def panel():
+            while not stop.is_set():
+                job = bridge.claim()["job"]
+                if job:
+                    pixel = bytes([job["index"] % 256, 0, 0, 255])
+                    self.assertTrue(bridge.put(job["id"], base64.b64encode(pixel * job["w"] * job["h"]).decode())["ok"])
+        worker = threading.Thread(target=panel, daemon=True)
+        worker.start()
+        try:
+            got = [bridge.rasterize("<canvas>", i / 30, i, (4, 2)) for i in range(150)]
+        finally:
+            stop.set()
+            worker.join(2)
+        self.assertEqual(len(got), 150)
+        self.assertTrue(all(len(f) == 4 * 2 * 4 for f in got))
+        self.assertEqual(got[149][0], 149)
+
+    def test_wrong_size_and_stale_job_refused(self):
+        bridge = studio.FrameBridge(wait=.2)
+        self.assertEqual(bridge.put("nope", "")["code"], "not_found")
+        with self.assertRaises(RuntimeError):
+            bridge.rasterize("<canvas>", 0, 0, (2, 2))
+        self.assertIsNone(bridge.claim()["job"])
+
+
+class Limits(unittest.TestCase):
+    def test_render_without_panel_says_open_it(self):
+        tools, _, _ = registered()
+        self.assertEqual(tools["imk_motion_render"](project_id="p", scene_id="s")["code"], "no_rasterizer")
+        self.assertFalse(tools["imk_motion_place"](project_id="", scene_id="s")["ok"])
+
+    def test_record_and_stream_checked_first(self):
+        tools, _, _ = registered(prefs={"limits_record_max_s": "60", "limits_stream_max_h": "720"})
+        refused = tools["imk_record_start"](max_seconds=61)
+        self.assertEqual(refused["code"], "limit_exceeded")
+        self.assertEqual(tools["imk_stream_start"](preset="1080p30")["code"], "limit_exceeded")
+        self.assertEqual(tools["imk_limits_get"]()["limits"]["record"]["max_s"], 60)
+
+    def test_render_limit_after_panel_check(self):
+        tools, _, _ = registered(prefs={"limits_render_max_s": "3"}, visible=True)
+        pid = tools["imk_project_create"](name="Promo")["item"]["id"]
+        sid = tools["imk_motion_generate"](project_id=pid, template="title_card", params={"duration": 5})["scene"]["id"]
+        self.assertEqual(tools["imk_motion_render"](project_id=pid, scene_id=sid)["code"], "limit_exceeded")
+
+
+if __name__ == "__main__":
+    unittest.main()

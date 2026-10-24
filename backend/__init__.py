@@ -2,7 +2,11 @@
 import time
 import uuid
 
-from . import contracts, edit, media, render, artwork, gateway
+import copy
+
+from . import contracts, edit, media, render, artwork, gateway, capture, stream, limits, studio
+from .motion import build as build_motion
+from .music import build as build_music
 from .automation import install_actions, describe_actions, contribution_fragments, golden
 from .contracts.acceptance import run_acceptance, MemoryData
 from .contracts.registration_acceptance import run_registration_acceptance, MANIFEST
@@ -10,17 +14,21 @@ from .render.codec_fixture import codec_selftest
 from .render.native import execute as execute_native
 from .render import original
 
-def register(api):
+def register(api, agent_jobs=True):
     core = contracts.Core(api)
     # Enabled after live MOV, lossless AVI orientation/PCM and production executor fixtures passed.
     core.native_render_executor = lambda job, inputs, cancel=None, heartbeat=None: execute_native(
         core.data, job, inputs, cancel=cancel, heartbeat=heartbeat)
     actions = {}
-    for module in (contracts, edit, media, render, artwork, gateway, original, golden):
+    for module in (contracts, edit, media, render, artwork, gateway, original, golden, capture, stream, limits):
         for name, fn in module.build(api, core).items():
             if name in actions:
                 raise ValueError("Duplicate Island Media Kit action.")
             actions[name] = fn
+    actions.update(build_motion(api, core, actions))
+    # Music's imk_voices replaces the voice-over one: it also lists every registered TTS plugin.
+    actions.update(build_music(api, core, dict(actions, imk_timeline_place_media=studio.place_at(actions, core))))
+    actions.update(studio.build(api, core, actions))
     from .media import artwork_materialize
     actions.update(artwork_materialize.build(api, core, actions["imk_media_link"]))
     from .automation import export as export_workflow
@@ -39,13 +47,24 @@ def register(api):
             api.register_panel_rpc(name, handler)
         return len(panel_handlers)
     domain_names = tuple(sorted(actions))
+    def studio_manifest():
+        """The frozen manifest plus the workflow contributions of actions added after it."""
+        manifest = copy.deepcopy(MANIFEST)
+        auto = manifest["contributes"]["automations"]
+        have = {n["id"] for n in auto["nodes"]}
+        extra = contribution_fragments({n: f for n, f in actions.items() if "island-media-kit." + n not in have
+                                        and n not in ("imk_artwork_materialize", "imk_shots_start", "imk_shots_get", "imk_shots_cancel")})
+        auto["nodes"].extend(extra["nodes"])
+        auto["templates"].extend(extra["templates"])
+        return manifest
     def imk_selftest(codec=False, panel=False):
         """Run independent isolated acceptance cases without host data or provider access."""
         if type(codec) is not bool or type(panel) is not bool:
             return dict(ok=False, code="invalid_arguments", error="Codec and panel flags must be booleans.")
         result = run_acceptance(contracts, edit, media, render)
         try:
-            result["registration"] = run_registration_acceptance(register, MANIFEST, MemoryData, tuple(actions))
+            result["registration"] = run_registration_acceptance(
+                lambda capture: register(capture, agent_jobs=False), studio_manifest(), MemoryData, tuple(actions))
         except Exception as exc:
             result["registration"] = dict(ok=False, error=str(exc))
         result["ok"] = result["ok"] and result["registration"]["ok"]
@@ -143,7 +162,10 @@ def register(api):
     actions.update(imk_selftest=imk_selftest, imk_action_catalog=imk_action_catalog)
     install_actions(RegistrationAPI(), actions)
     # AI jobs started from the panel run as a Ducky agent chat; panel calls only, not agent tools.
-    from .automation import agents as agent_jobs
+    # The selftest's isolated registration capture checks agent tools only, so it skips these.
+    if not agent_jobs:
+        return
+    from .automation import agents
     registration = RegistrationAPI()
-    for name, fn in agent_jobs.build(api, core).items():
+    for name, fn in agents.build(api, core).items():
         registration.register_panel_rpc(name, fn)
