@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -20226,7 +20226,7 @@
       {
         "id": "main",
         "title": "Island Media Kit",
-        "icon": "🎬",
+        "icon": "\ud83c\udfac",
         "entry": "ui/index.html"
       }
     ],
@@ -20234,7 +20234,7 @@
       {
         "id": "main",
         "title": "Island Media Kit",
-        "icon": "🎬",
+        "icon": "\ud83c\udfac",
         "action": "panel:main",
         "order": 50
       }
