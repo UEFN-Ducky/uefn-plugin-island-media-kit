@@ -31,6 +31,22 @@ PENDING = "Original is still on its way from your teammate."
 HEARTBEAT_S = 5
 ORPHAN_MS = 45 * 1000
 
+def _part_for(target):
+    """A writer's own temp file: two writers of one target never share (or delete) the same .part."""
+    return target.with_name(target.name + "." + uuid.uuid4().hex[:8] + ".part")
+
+
+def _replace(part, target, tries=8):
+    """os.replace that waits out Windows sharing locks (a reader or another writer still has target open)."""
+    for attempt in range(tries):
+        try:
+            return os.replace(part, target)
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(.05 * (attempt + 1))
+
+
 def proxy_encoders(encoders):
     """Fastest available 720p preview encoders first; each is tried until one succeeds."""
     rows=[]
@@ -128,7 +144,7 @@ def team_copy(data, asset, wait=False):
 
 
 def _assemble(data, asset, rows, target, marker):
-    part = target.with_name(target.name + ".part")
+    part = _part_for(target)
     whole = hashlib.sha256()
     total = 0
     try:
@@ -143,7 +159,7 @@ def _assemble(data, asset, rows, target, marker):
                 total += len(raw)
         if total != asset.get("size") or whole.hexdigest() != asset["sha256"]:
             raise ValueError("The team's copy of the original failed its check.")
-        os.replace(part, target)
+        _replace(part, target)
         marker.write_text(asset["sha256"])
     finally:
         if part.exists():
@@ -665,7 +681,7 @@ def build(api, core):
             return None
         extension=Path(str(asset.get("name") or "proxy.mp4")).suffix or ".mp4"
         target=Path(api.local_dir("proxies")).resolve(strict=True)/(core.safe_id(mid)+"_720p"+extension)
-        part=target.with_name(target.name+".part");whole=hashlib.sha256()
+        part=_part_for(target);whole=hashlib.sha256()
         try:
             with part.open("wb") as out:
                 for row in sorted(asset["chunks"],key=lambda r:r["index"]):
@@ -674,7 +690,7 @@ def build(api, core):
                         return None
                     out.write(raw);whole.update(raw)
             if whole.hexdigest()!=asset["sha256"]: return None
-            os.replace(part,target)
+            _replace(part,target)
         finally:
             if part.exists(): part.unlink()
         record=dict(path=str(target),source_stat=_identity(target),sha256=asset["sha256"],asset_ref=asset["id"],media_id=mid)
