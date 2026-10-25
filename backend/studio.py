@@ -201,6 +201,16 @@ def build(api, core, actions) -> dict:
     limited("imk_record_start", judge_record)
     limited("imk_stream_start", judge_stream)
 
+    # ponytail: one motion render at a time (the rasterizers hold one render's frames); a
+    # rasterizer per render would let them run side by side if that ever matters.
+    render_lock, render_one = threading.Lock(), actions["imk_motion_render"]
+
+    @functools.wraps(render_one)
+    def render_in_turn(**kw):
+        with render_lock:
+            return render_one(**kw)
+    actions["imk_motion_render"] = render_in_turn
+
     def store_recording(project_id="", path="", name=""):
         return actions["imk_media_link"](project_id=project_id, path=path)
     core.store_recording = store_recording

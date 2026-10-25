@@ -181,6 +181,28 @@ class Headless(unittest.TestCase):
         self.assertTrue(made.get("ok"), made)
         self.assertEqual(made["frames"], 10)
 
+    def test_parallel_renders_take_turns(self):
+        from backend.motion import headless
+        if not headless.available():
+            self.skipTest("Microsoft Edge is not installed")
+        tools, _, _ = registered(visible=False)
+        pid = tools["imk_project_create"](name="Promo")["item"]["id"]
+        sids = [tools["imk_motion_generate"](project_id=pid, template="title_card",
+                                             params={"duration": 1, "size": "64x36", "title": str(i)})["scene"]["id"]
+                for i in range(3)]
+        folder = Path(__import__("tempfile").mkdtemp())
+        got = {}
+
+        def render(i):
+            got[i] = tools["imk_motion_render"](project_id=pid, scene_id=sids[i], fps=10,
+                                                out_path=str(folder / ("m%d.webm" % i)))
+        workers = [threading.Thread(target=render, args=(i,)) for i in range(3)]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join(120)
+        self.assertEqual([got[i].get("frames") for i in range(3)], [10, 10, 10], got)
+
 
 class Limits(unittest.TestCase):
     def test_render_without_panel_or_edge_says_so(self):
