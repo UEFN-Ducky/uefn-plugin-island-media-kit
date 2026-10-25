@@ -1,5 +1,6 @@
 
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const QUIET='quiet';  // pause(QUIET): this PC's player only, never the live group's
 const mk=(w,h)=>{const c=document.createElement('canvas');c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
 const fmtT=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
 const fmtS=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=Math.floor(t%60);return m+':'+String(s).padStart(2,'0')};
@@ -106,6 +107,10 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
   componentDidUpdate(pp,ps){
     // UEFN Ducky's live script keeps teammates' locks and pointers to the same project and tab.
     const view=(this.state.pid||'list')+':'+this.state.tab;if(document.body.getAttribute('data-live-view')!==view)document.body.setAttribute('data-live-view',view);
+    // A pick made here is the group's; opening another sequence (picks start empty) isn't one.
+    if(ps.pid!==this.state.pid||ps.seqCur!==this.state.seqCur){this.liveSel=JSON.stringify((this.state.sel||[]).slice(0,20));this.liveCatchUp()}
+    else if(ps.tab!==this.state.tab&&this.state.tab==='video')this.liveCatchUp();
+    else if(ps.sel!==this.state.sel)this.sharePick();
    if(ps.clips!==this.state.clips||ps.lanes!==this.state.lanes||ps.media!==this.state.media||ps.aspect!==this.state.aspect||ps.sel!==this.state.sel||ps.t!==this.state.t)this.dirty=true;if(!this.state.pid||this.loading||this.referenceCapture)return;
     // Only what the project stores is watched, and settle() compares content: re-rendered previews,
     // refreshes, theme pushes, tab changes and variant switches never start a save.
@@ -176,7 +181,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
       else if(p.kind==='media'){const live=new Map(w.media.map(m=>[m.id,m]));w.media=v.map(m=>live.get(m.id)||this.mediaSeen?.get(m.id)||m)}}
     return w}
   histCommitWork(w){const seqCur=w.seqs.some(q=>q.id===w.seqCur)?w.seqCur:w.seqs[0].id,q=w.seqs.find(x=>x.id===seqCur),V={};SK.forEach(k=>{if(q[k]!==undefined)V[k]=q[k]});if(!Array.isArray(V.lanes)||!V.lanes.length)V.lanes=LANES0();if(!Array.isArray(V.clips))V.clips=[];
-    if(seqCur!==this.state.seqCur&&this.state.playing)this.pause();
+    if(seqCur!==this.state.seqCur&&this.state.playing)this.pause(QUIET);
     this.loading=true;this.setState(st=>({...(w.tChanged?w.t:{}),seqs:w.seqs,seqCur,...V,media:w.media,sel:[],histTick:(st.histTick|0)+1}),()=>{this.loading=false;this.histBase=this.histSnap();this.scheduleSettle(300);if(w.tChanged)this.queue();this.draw?.(this.tNow||0)})}
   async histVariant(e){const p=e.parts.find(x=>x.kind==='thumbs');if(p&&p.variant!==(this.state.vCur||'A')){await this.switchVariant(p.variant);await new Promise(r=>this.setState({},r))}}
   canUndo(){return this.hist().list.some(e=>!e.undone)}
@@ -496,17 +501,35 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
   nextEdit=()=>{const t=this.tNow,p=this.edits().find(x=>x>t+.02);if(p!=null)this.seek(p)};
   setZoom(p){const el=this.tlRef.current,old=this.state.pps,np=clamp(p,4,200);if(el){const tc0=this.tNow*old+HW-el.scrollLeft;this.setState({pps:np},()=>{el.scrollLeft=Math.max(0,this.tNow*np+HW-tc0)})}else this.setState({pps:np})}
   zoomFit=()=>{const el=this.tlRef.current;const w=(el?el.clientWidth:900)-HW-40;this.setZoom(w/Math.max(this.dur(),10));if(el)el.scrollLeft=0};
-  seek(t){t=clamp(t||0,0,Math.max(this.dur()+30,30));this.tNow=t;this.setState({t})}
-  play=()=>{const s=this.state;const end=s.outPt!=null?s.outPt:this.dur();if(end<=0)return;if(this.tNow>=end-.02||(s.inPt!=null&&this.tNow<s.inPt))this.tNow=s.inPt!=null?s.inPt:0;this.last=performance.now();if(this.actx)this.actx.resume();this.setState({playing:true,t:this.tNow})};
-  pause=()=>{if(this.rec){try{this.rec.stop()}catch(e){}this.rec=null}Object.values(this.pool).forEach(e=>e.pause());this.setState({playing:false,t:this.tNow})};
+  seek(t){t=clamp(t||0,0,Math.max(this.dur()+30,30));this.tNow=t;this.setState({t});this.sharePlayer(this.state.playing)}
+  play=()=>{const s=this.state;const end=s.outPt!=null?s.outPt:this.dur();if(end<=0)return;if(this.tNow>=end-.02||(s.inPt!=null&&this.tNow<s.inPt))this.tNow=s.inPt!=null?s.inPt:0;this.last=performance.now();if(this.actx)this.actx.resume();this.setState({playing:true,t:this.tNow});this.sharePlayer(true)};
+  // pause(QUIET): the player stops here only (a sequence or tab change, the end, a hidden panel);
+  // any other pause is the person's, and a live group pauses with them.
+  pause=quiet=>{if(this.rec){try{this.rec.stop()}catch(e){}this.rec=null}Object.values(this.pool).forEach(e=>e.pause());this.setState({playing:false,t:this.tNow});if(quiet!==QUIET)this.sharePlayer(false)};
   togglePlay=()=>{this.state.playing?this.pause():this.play()};
+  // UEFN Ducky live groups: the player (playing, where) and the picked clips are the group's,
+  // shared through its leader (live.share), so everyone plays, pauses, seeks and picks together.
+  // A teammate's comes in with liveIn set and is never shared back; a drag shares 10 times a second.
+  sharePlayer(playing){if(!IMK.live||this.liveIn||!this.state.pid)return;this.livePlaying=!!playing;const wait=100-(performance.now()-(this.livePlayAt||0));
+    if(wait>0){clearTimeout(this.livePlayTimer);this.livePlayTimer=setTimeout(()=>this.sharePlayer(this.livePlaying),wait);return}
+    this.livePlayAt=performance.now();const s=this.state;
+    IMK.host('live.share',{key:'player',value:{pid:s.pid,seq:s.seqCur||'',playing:this.livePlaying,t:Math.round((this.tNow||0)*1000)/1000,at:Date.now()}}).catch(()=>{})}
+  sharePick(){const s=this.state;if(!IMK.live||!s.pid)return;const sel=(s.sel||[]).slice(0,20),v=JSON.stringify(sel);if(v===this.liveSel)return;this.liveSel=v;
+    IMK.host('live.share',{key:'pick',value:{pid:s.pid,seq:s.seqCur||'',sel}}).catch(()=>{})}
+  liveShared(e){const v=e&&e.value,s=this.state;if(!v||typeof v!=='object'||e.by?.me||v.pid!==s.pid||(v.seq||'')!==(s.seqCur||''))return;
+    // Playing since `at` (the sharing PC's clock): a page that hears it late starts where the group is now.
+    if(e.key==='player'){clearTimeout(this.livePlayTimer);const ran=v.playing&&+v.at?clamp((Date.now()-v.at)/1000,0,6*3600):0;
+      this.liveIn=true;try{if(v.playing){this.seek((+v.t||0)+ran);if(!this.state.playing)this.play()}else{if(this.state.playing)this.pause();this.seek(+v.t||0)}}finally{this.liveIn=false}}
+    else if(e.key==='pick'&&Array.isArray(v.sel)){const ids=new Set(s.clips.map(c=>c.id)),sel=v.sel.filter(id=>ids.has(id));this.liveSel=JSON.stringify(sel);this.setState({sel})}}
+  // What the group plays and picks now: a page that just went live, or opened the group's sequence.
+  liveCatchUp(){if(!IMK.live||!this.state.pid)return;IMK.host('live.shared',{}).then(r=>{for(const [key,x] of Object.entries(r?.values||{}))this.liveShared({key,value:x?.value,by:x?.by})}).catch(()=>{})}
   follow(t){const el=this.tlRef.current;if(!el)return;const x=HW+t*this.state.pps;if(x>el.scrollLeft+el.clientWidth-40||x<el.scrollLeft+HW)el.scrollLeft=Math.max(0,x-HW-60)}
   loop=()=>{if(IMK.hidden){this.last=performance.now();return;}this.raf=requestAnimationFrame(this.loop);const now=performance.now(),dt=Math.min(.1,(now-this.last)/1000);this.last=now;const s=this.state;
-    if(s.tab!=='video'||!s.pid){if(s.playing)this.pause();return}
+    if(s.tab!=='video'||!s.pid){if(s.playing)this.pause(QUIET);return}
     const tl=this.tlRef.current;if(tl&&now-(this.lastScr||0)>50){const sx=Math.round(tl.scrollLeft),sw=tl.scrollWidth,cw=tl.clientWidth,ls=s.scr||{};if(ls.sx!==sx||ls.sw!==sw||ls.cw!==cw){this.lastScr=now;this.setState({scr:{sx,sw,cw}})}}
     const waiting=s.playing?Object.values(this.pool).filter(e=>e._active&&!e._stallIgnored&&!e.error&&(e.seeking||e.readyState<3)):[];
     if(waiting.length){if(!this.stallSince)this.stallSince=now;if(now-this.stallSince<1500){this.sync(this.tNow,true);return}waiting.forEach(e=>{e._stallIgnored=true})}else this.stallSince=0;
-    if(s.playing){const end=s.outPt!=null?s.outPt:this.dur();let t=this.tNow+dt;if(t>=end){this.tNow=end;this.sync(end,false);this.draw(end);this.pause();return}this.tNow=t;
+    if(s.playing){const end=s.outPt!=null?s.outPt:this.dur();let t=this.tNow+dt;if(t>=end){this.tNow=end;this.sync(end,false);this.draw(end);this.pause(QUIET);return}this.tNow=t;
       if(now-(this.lastSet||0)>66){this.lastSet=now;const rs=s.recording?{recProg:clamp((t-this.recA)/Math.max(.01,end-this.recA)*100,0,100)}:{};this.setState({t,...rs});this.follow(t)}}
     else this.tNow=s.t;
     this.sync(this.tNow,s.playing);
@@ -599,7 +622,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
     this.edit(st=>({clips:[...st.clips.filter(c=>c.track!==main),...clips],sel:[],inPt:null,outPt:null}));this.tNow=0;this.setState({t:0},()=>this.zoomFit())}
   snapSeq(){const s=this.state,o={};SK.forEach(k=>o[k]=s[k]);return o}
   seqList(){const s=this.state;return (s.seqs||[]).map(q=>q.id===s.seqCur?{...q,...this.snapSeq()}:q)}
-  loadSeq(list,q){if(this.state.playing)this.pause();this.tNow=0;const V={};SK.forEach(k=>V[k]=q[k]);if(!Array.isArray(V.lanes)||!V.lanes.length)V.lanes=LANES0();if(!Array.isArray(V.clips))V.clips=[];
+  loadSeq(list,q){if(this.state.playing)this.pause(QUIET);this.tNow=0;const V={};SK.forEach(k=>V[k]=q[k]);if(!Array.isArray(V.lanes)||!V.lanes.length)V.lanes=LANES0();if(!Array.isArray(V.clips))V.clips=[];
     this.setState({seqs:list,seqCur:q.id,...V,sel:[],t:0},()=>this.zoomFit&&this.zoomFit())}
   switchSeq(id){if(id===this.state.seqCur)return;const list=this.seqList(),q=list.find(x=>x.id===id);if(q)this.loadSeq(list,q)}
   newSeq(mode){const list=this.seqList(),q=SEQ0(mode,list.filter(x=>x.vMode===mode).length+1);this.loadSeq([...list,q],q);this.toast('New '+(mode==='gameplay'?'gameplay':'trailer')+' video')}
@@ -609,7 +632,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
   tagSeq(id,m){const rn=n=>/^(Trailer|Gameplay) \d+$/.test(n)?n.replace(/^\w+/,m==='gameplay'?'Gameplay':'Trailer'):n;
     if(id===this.state.seqCur){this.setState(s=>({seqs:(s.seqs||[]).map(q=>q.id===id?{...q,name:rn(q.name)}:q)}));if(this.state.vMode!==m)this.setMode(m);return}
     this.setState(s=>({seqs:(s.seqs||[]).map(q=>q.id===id&&q.vMode!==m?{...q,vMode:m,name:rn(q.name),ga:{},target:m==='gameplay'?30:24}:q)}))}
-  setMode(m){if(this.state.playing)this.pause();this.setState({vMode:m,ga:{},target:m==='gameplay'?30:24})}
+  setMode(m){if(this.state.playing)this.pause(QUIET);this.setState({vMode:m,ga:{},target:m==='gameplay'?30:24})}
   onTarget=e=>this.setState({target:+e.target.value});
   ensureAudio(){if(!this.actx){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;this.actx=new AC();this.dest=this.actx.createMediaStreamDestination();Object.values(this.pool).forEach(e=>this.connect(e))}this.actx.resume()}
   connect(e){if(e._src||!this.actx)return;try{e._src=this.actx.createMediaElementSource(e);e._src.connect(this.actx.destination);e._src.connect(this.dest)}catch(err){}}
@@ -654,7 +677,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
 
   renderVals(){const s=this.state,o=s.out||{},has=!!o.landArt,hasP=!!s.pid,tab=hasP?s.tab:'home',go=t=>async()=>{this.setState({tab:t});if(t==='submit'&&await this.save()===true)await IMK.readiness(this)};const adj={...ADJ0,...(s.adj||{})};
     const ex=s.exports||{},thumbsReady=['landLogo','landArt','portLogo','portArt','logo','lobby'].filter(k=>o[k]).length;
-    const tabs=[['thumbs','Thumbnails',thumbsReady+'/6'],['video','Video',(ex.trailer?1:0)+(ex.gameplay?1:0)+'/2'],['submit','Submission',''],['rules','Rules','']].map(([k,l,c])=>({label:l,count:c,onClick:go(k),bg:tab===k?ACC:'transparent',color:tab===k?'var(--fg-inverse)':MUTED}));
+    const tabs=[['thumbs','Thumbnails',thumbsReady+'/6'],['video','Video',(ex.trailer?1:0)+(ex.gameplay?1:0)+'/2'],['submit','Submission',''],['rules','Rules','']].map(([k,l,c])=>({key:k,label:l,count:c,onClick:go(k),bg:tab===k?ACC:'transparent',color:tab===k?'var(--fg-inverse)':MUTED}));
     const days=Math.ceil((new Date('2026-10-15T00:00:00')-new Date())/864e5);
     const warn=r=>r!=null&&r<3;
     const vCur=s.vCur||'A',vars={...Object.fromEntries((s.variantKeys||[]).map(k=>[k,{}])),...(s.variants||{})},hasB=!!(vars.B||vCur==='B'),sizes=o.sizes||{};
@@ -706,7 +729,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
       filters:[Bk('note',{text:canFx?'One-click color looks for the selected clip.':'Select a video or image clip to apply a look.'}),Bk('tiles',{min:'72px',items:flTiles})],
       voice:[Bk('voice',this.voPanel?this.voPanel(s):{})],
       ...Object.fromEntries(['motion','record','live'].map(k=>[k,[Bk('studio',this.stPanel?this.stPanel(s,k):{})]]))};
-    const narrow=typeof window!=='undefined'&&window.innerWidth<1200,rShow=!!(s.rOpen&&sc),lShow=!!s.lOpen&&!(narrow&&rShow),leftRail=LT.map(([k,g,l])=>({glyph:g,label:l,onClick:()=>this.setState(st=>{const open=st.lTab===k&&lShow?false:true;return{lTab:k,lOpen:open,...(open&&narrow?{rOpen:false}:{})}}),bg:lShow&&lt===k?ACC:'transparent',color:lShow&&lt===k?'var(--fg-inverse)':'var(--fg-dim)'}));
+    const narrow=typeof window!=='undefined'&&window.innerWidth<1200,rShow=!!(s.rOpen&&sc),lShow=!!s.lOpen&&!(narrow&&rShow),leftRail=LT.map(([k,g,l])=>({key:k,glyph:g,label:l,onClick:()=>this.setState(st=>{const open=st.lTab===k&&lShow?false:true;return{lTab:k,lOpen:open,...(open&&narrow?{rOpen:false}:{})}}),bg:lShow&&lt===k?ACC:'transparent',color:lShow&&lt===k?'var(--fg-inverse)':'var(--fg-dim)'}));
     const GR={exp:'linear-gradient(90deg,var(--bg-hover),var(--fg))',con:'linear-gradient(90deg,var(--fg-dim),var(--fg))',sat:'linear-gradient(90deg,var(--blue),var(--green))',temp:'linear-gradient(90deg,var(--amber),var(--blue),var(--amber))'};
     let rightBlocks=[],rTabs=[],rightTitle='Properties';
     if(sc){const S=(label,key,min,max,stp,mult,unit,def,track)=>{const v=sc[key]!=null?sc[key]:def;return Bk('slider',{label,value:+(v*mult).toFixed(2),val:(Math.round(v*mult*10)/10)+unit,min,max,step:stp,track:track||'var(--border-light)',onChange:e=>this.setClip(sc.id,{[key]:+e.target.value/mult}),onReset:()=>this.setClip(sc.id,{[key]:def})})};
@@ -726,7 +749,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
         text:['Text',[Bk('text',{label:'Content',value:sc.text||'',onChange:e=>this.setClip(sc.id,{text:e.target.value})}),SG('Font',FONTS,sc.font||'Geist',k=>this.setClip(sc.id,{font:k})),S('Size','size',16,220,1,1,'px',56),swatch('Color','color',COLORS,false),S('Outline','outline',0,16,1,1,'px',0),swatch('Outline color','outlineColor',COLORS,false),swatch('Background','bg',['color-mix(in srgb, var(--bg) 75%, transparent)',...COLORS],true),SG('Align',[['left','Left'],['center','Center'],['right','Right']],sc.align||'center',k=>this.setClip(sc.id,{align:k})),S('Vertical position','ty',5,95,1,100,'%',.5),SG('Glow',[[false,'Off'],[true,'On']],!!sc.glow,k=>this.setClip(sc.id,{glow:k}))]]};
       rTabs=scKind==='text'?['text','effects','fade','transition','transform','adjust']:scKind==='audio'?['audio','speed','fade']:scKind==='image'?['adjust','effects','fade','transition','transform']:['adjust','effects','fade','transition','speed','audio','transform'];
       const cur=rTabs.includes(s.rTab)?s.rTab:rTabs[0];rightTitle=P[cur][0];rightBlocks=P[cur][1];
-      var rightRail=rTabs.map(k=>({glyph:RT[k][0],label:RT[k][1],onClick:()=>this.setState({rTab:k,rOpen:true}),bg:s.rOpen&&cur===k?ACC:'transparent',color:s.rOpen&&cur===k?'var(--fg-inverse)':'var(--fg-dim)'}))}
+      var rightRail=rTabs.map(k=>({key:k,glyph:RT[k][0],label:RT[k][1],onClick:()=>this.setState({rTab:k,rOpen:true}),bg:s.rOpen&&cur===k?ACC:'transparent',color:s.rOpen&&cur===k?'var(--fg-inverse)':'var(--fg-dim)'}))}
     else{rightTitle='Project';rightBlocks=[Bk('note',{text:'Click a clip on the timeline to adjust colors, add effects, fades, transitions, speed and more.'}),
       Bk('rows',{items:[['Duration',tc(dur)],['Clips',String(clips.length)],['Media',String(media.length)],['Tracks',String(lanes.length)],['Size',s.aspect||'16:9'],['Mode',isT?'Trailer':'Gameplay']].map(([v,k])=>({k,v}))}),
       Bk('rows',{label:'Shortcuts',items:[['Space','Play / pause'],['J K L','Back · stop · play'],['← →','Frame step (⇧ 1s)'],['↑ ↓','Prev / next edit'],['V  B','Select · blade'],['S','Split'],['⌫  ⇧⌫','Delete · ripple'],['⌘D','Duplicate'],['T','Add title'],['M','Marker'],['I  O','In · out'],['⌘Z','Undo'],['⌘A','Select all'],['Drag empty area','Box select'],['⌘ + scroll','Zoom timeline'],['⌘ + / −','Zoom timeline']].map(([k,v])=>({k,v}))})]}
