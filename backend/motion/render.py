@@ -89,7 +89,8 @@ def render_scene(scene, rasterizer, out_path, fps=30, ffmpeg="ffmpeg", command=N
         cmd = list(command) if command else encoder_command(ffmpeg, out_path, (w, h), fps, n, encoder=encoder, png=png)
     Path(str(out_path)).parent.mkdir(parents=True, exist_ok=True)
     try:
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # no console window
     except OSError as exc:
         raise RenderError("ffmpeg could not start: %s" % exc)
     written = 0
