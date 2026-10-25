@@ -78,7 +78,10 @@ def render_scene(scene, rasterizer, out_path, fps=30, ffmpeg="ffmpeg", command=N
     prepare = getattr(rasterizer, "prepare", None)
     if prepare:
         prepare(times)
-    first = rasterizer(times[0], 0) if times else b""
+    try:
+        first = rasterizer(times[0], 0) if times else b""
+    except Exception as exc:
+        raise RenderError("Frame 0 could not be drawn: %s" % exc)
     png = isinstance(first, (bytes, bytearray, memoryview)) and png_size(first) is not None
     if callable(command):
         cmd = list(command(png))

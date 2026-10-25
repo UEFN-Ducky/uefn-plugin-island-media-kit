@@ -168,6 +168,31 @@ class Headless(unittest.TestCase):
         self.assertEqual(got[74], b"f74")
         self.assertEqual([len(x) for x in runs], [30, 30, 15])
 
+    def test_short_runs_continue_where_they_stopped(self):
+        from backend.motion.headless import HeadlessRasterizer
+        runs = []
+
+        def draw(html, times, size):  # Edge stops a batch early when its frames get big
+            runs.append(len(times))
+            return [b"f%d" % round(t * 30) for t in times[:7]]
+        r = HeadlessRasterizer(draw=draw, batch=30)
+        times = [i / 30 for i in range(40)]
+        r.prepare("<x>", times, (4, 2))
+        got = [r("<x>", t, i, (4, 2)) for i, t in enumerate(times)]
+        self.assertEqual(got, [b"f%d" % i for i in range(40)])
+        self.assertEqual(len(runs), 6)
+
+    def test_big_frames_split_across_edge_runs(self):
+        from backend.motion import headless
+        if not headless.available():
+            self.skipTest("Microsoft Edge is not installed")
+        html = ('<meta name="motion:duration" content="1"><canvas id="stage"></canvas><script>'
+                'function render(t,ctx,w,h){for(let i=0;i<w;i+=2)for(let j=0;j<h;j+=2){'
+                'ctx.fillStyle="rgb("+((i*7+j*13+t*99)%256|0)+","+((i*j)%256)+",90)";ctx.fillRect(i,j,2,2)}}</script>')
+        frames = headless.draw_frames(html, [0, .1, .2, .3], (320, 180), max_bytes=1)
+        self.assertEqual(len(frames), 1)  # stops after the first frame once over budget
+        self.assertEqual(len(headless.draw_frames(html, [0, .1, .2, .3], (320, 180))), 4)
+
     def test_hidden_panel_renders_in_edge(self):
         from backend.motion import headless
         if not headless.available():

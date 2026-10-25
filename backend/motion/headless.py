@@ -3,7 +3,8 @@
 Same sandbox as the panel's iframe (a CSP that allows nothing from outside) and the same call,
 ``render(t, ctx, w, h)`` on ``<canvas id="stage">`` resized each frame, so a hidden or closed
 panel draws the same frames. One Edge run draws a batch of frames and hands them back as PNGs
-in its DOM dump; a disposable profile lives in OS scratch.
+in its DOM dump, stopping early once the batch reaches ``MAX_BATCH_BYTES`` (a 1080p frame can be
+several MB of PNG); the next run continues there. A disposable profile lives in OS scratch.
 """
 from __future__ import annotations
 import base64
@@ -19,12 +20,13 @@ from ..edit import export_canvas
 CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
 BATCH = 30
 TIMEOUT = 180
+MAX_BATCH_BYTES = 24 * 1024 * 1024  # base64 PNG per Edge run; bigger DOM dumps stall Edge
 
 # Runs after load so inline data: pictures are decoded; the result is text, so the dump escapes it.
-_HARNESS = ('<script>addEventListener("load",()=>{const q=JOB,out=[];let r;try{'
+_HARNESS = ('<script>addEventListener("load",()=>{const q=JOB,out=[];let r,size=0;try{'
             'let c=document.getElementById("stage");if(!c){c=document.createElement("canvas");document.body.appendChild(c)}'
             'for(const t of q.times){c.width=q.w;c.height=q.h;const x=c.getContext("2d");x.clearRect(0,0,q.w,q.h);'
-            'render(t,x,q.w,q.h);out.push(c.toDataURL("image/png").split(",")[1])}r={frames:out}}'
+            'render(t,x,q.w,q.h);const f=c.toDataURL("image/png").split(",")[1];out.push(f);size+=f.length;if(size>q.max)break}r={frames:out}}'
             'catch(e){r={error:String(e&&e.message||e)}}'
             'const p=document.createElement("pre");p.id="MARK";p.textContent=JSON.stringify(r);document.body.appendChild(p)})</script>')
 
@@ -37,15 +39,16 @@ def available():
         return False
 
 
-def draw_frames(html, times, size, timeout=TIMEOUT):
-    """PNG bytes of ``render(t)`` for every time in ``times`` at ``size`` (w, h). Raises RuntimeError."""
+def draw_frames(html, times, size, timeout=TIMEOUT, max_bytes=MAX_BATCH_BYTES):
+    """PNG bytes of ``render(t)`` for the first times in ``times`` at ``size`` (w, h): all of them, or
+    fewer (at least one) once ``max_bytes`` of frames are drawn. Raises RuntimeError."""
     w, h = int(size[0]), int(size[1])
     try:
         runtime = export_canvas.edge_runtime()
     except ValueError as exc:
         raise RuntimeError(str(exc))
     mark = "imk" + secrets.token_hex(8)
-    job = json.dumps(dict(w=w, h=h, times=[float(t) for t in times])).replace("<", "\\u003c")
+    job = json.dumps(dict(w=w, h=h, max=int(max_bytes), times=[float(t) for t in times])).replace("<", "\\u003c")
     page = ('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + CSP
             + '"><body style="margin:0">' + str(html) + _HARNESS.replace("JOB", job).replace("MARK", mark))
     with tempfile.TemporaryDirectory(prefix="imk-motion-") as folder:
@@ -67,14 +70,14 @@ def draw_frames(html, times, size, timeout=TIMEOUT):
     if "error" in result:
         raise RuntimeError("The motion scene failed to draw: %s" % str(result["error"])[:200])
     frames = [base64.b64decode(f, validate=True) for f in result.get("frames") or []]
-    if len(frames) != len(times):
+    if not frames or len(frames) > len(times):
         raise RuntimeError("Edge drew %d of %d motion frames." % (len(frames), len(times)))
     return frames
 
 
 class HeadlessRasterizer:
     """``rasterizer(html, t, index, size)`` that draws a batch per Edge run once ``prepare`` told it
-    every frame time; without prepare each call is one frame."""
+    every frame time (a run may return fewer; the rest come next call); without prepare one frame."""
 
     def __init__(self, draw=draw_frames, batch=BATCH):
         self.draw, self.batch = draw, batch
