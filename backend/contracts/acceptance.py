@@ -273,6 +273,14 @@ def run_acceptance(contracts, edit, media, render, expected_actions=None):
         denied=f.edit("delete",dict(clip_ids=[cid]))
         assert not denied["ok"] and f.data.docs==before
     case("stale_revision_and_readonly_no_writes",stale_access)
+    def missing_revision():  # an edit naming no revision says what to send, and writes nothing
+        f=Fixture(modules);revision=f.doc()["revision"];before=copy.deepcopy(f.data.docs)
+        missing=f.call("imk_project_rename",project_id=f.pid,name="Renamed")
+        assert missing.get("code")=="revision_conflict" and missing.get("needs")=="expected_revision", missing
+        assert missing.get("revision")==revision and str(revision) in missing["error"] and "changed" not in missing["error"]
+        assert f.data.docs==before
+        assert f.call("imk_project_rename",project_id=f.pid,name="Renamed",expected_revision=revision)["ok"]
+    case("missing_revision_says_what_to_send",missing_revision)
     def attestations():
         f=Fixture(modules);f.clip()
         assert f.edit("mode",dict(value="gameplay"))["ok"]

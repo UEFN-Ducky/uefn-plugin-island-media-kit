@@ -223,7 +223,9 @@ class Core:
             with self._lock(pid):
                 before = self.get_project(pid)
                 actual = int((before or {}).get("revision", 0))
-                if expected_revision is None or int(expected_revision) != actual:
+                if expected_revision is None:
+                    return _revision_missing(actual)
+                if int(expected_revision) != actual:
                     return dict(ok=False, code="revision_conflict", error="The project changed. Reload before saving.", revision=actual)
                 doc = copy.deepcopy(before or {})
                 doc.update(copy.deepcopy(fields))
@@ -239,7 +241,9 @@ class Core:
                 if before is None:
                     return dict(ok=False, code="not_found", error="Project not found.")
                 actual = int(before.get("revision", 0))
-                if expected_revision is None or int(expected_revision) != actual:
+                if expected_revision is None:
+                    return _revision_missing(actual)
+                if int(expected_revision) != actual:
                     return dict(ok=False, code="revision_conflict", error="The project changed. Reload before editing.", revision=actual)
                 doc = fn(copy.deepcopy(before))
                 if isinstance(doc, dict) and doc.get("ok") is False:
@@ -249,6 +253,14 @@ class Core:
                 return self._store(pid, doc, before, command, origin_id)
         except Exception as exc:
             return self._error(exc)
+
+
+def _revision_missing(actual):
+    """An edit that named no revision: it must, so two people (or a person and an AI) never
+    overwrite each other. Said as what to send, with the revision to send, never as "the
+    project changed" (nothing did; that sent agents reloading in circles)."""
+    return dict(ok=False, code="revision_conflict", needs="expected_revision", revision=actual,
+                error=f"Pass expected_revision: the project is at revision {actual} (imk_project_get shows it).")
 
 
 def build(api, core):
