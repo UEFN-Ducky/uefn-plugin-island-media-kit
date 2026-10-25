@@ -1,8 +1,9 @@
 """Glue between the studio packages (motion, music, capture, stream) and the kit's own actions.
 
-- The panel draws motion frames: ``core.motion_rasterizer`` posts a batch of frame requests, the
-  panel claims it (``imk_motion_frame_claim``), draws ``render(t)`` in a sandboxed iframe and
-  hands back each frame as a PNG (``imk_motion_frame_put``).
+- Motion frames: while the panel is on screen ``core.motion_rasterizer`` posts a batch of frame
+  requests, the panel claims it (``imk_motion_frame_claim``), draws ``render(t)`` in a sandboxed
+  iframe and hands back each frame as a PNG (``imk_motion_frame_put``). With the panel hidden or
+  closed an isolated headless Edge draws the same frames (``motion.headless``).
 - ``imk_motion_place`` renders a scene to mp4, keeps it as video media and puts it on the timeline.
 - Music places its clips through the timeline's payload contract (``place_at``).
 - Recordings land in the media library as linked originals (``core.store_recording``).
@@ -20,11 +21,13 @@ import time
 import uuid
 from pathlib import Path
 
+from .motion import headless
+
 FRAME_WAIT = 20.0
 BATCH = 30
 CHUNK = 8 * 1024 * 1024
 NO_PANEL = dict(ok=False, code="no_rasterizer",
-                error="Open the Island Media Kit panel (and keep its tab on screen) so it can draw the motion frames.")
+                error="Motion frames need Microsoft Edge, or the Island Media Kit panel open on screen.")
 
 
 class FrameBridge:
@@ -110,6 +113,24 @@ class FrameBridge:
         return dict(ok=True)
 
 
+class Rasterizer:
+    """The panel draws while it is on screen; otherwise headless Edge does. Chosen once per render."""
+
+    def __init__(self, panel, headless, visible):
+        self.panel, self.headless, self.visible = panel, headless, visible
+        self.use = None
+
+    def pick(self):
+        return self.panel if self.visible() else self.headless
+
+    def prepare(self, html, times, size):
+        self.use = self.pick()
+        self.use.prepare(html, times, size)
+
+    def __call__(self, html, t, index, size):
+        return (self.use or self.pick())(html, t, index, size)
+
+
 def place_at(actions, core):
     """``(project_id, sequence_id, media_id, at, origin_id)`` placement over the payload contract."""
     def place(project_id="", sequence_id="", media_id="", at=0., origin_id=""):
@@ -139,7 +160,6 @@ def build(api, core, actions) -> dict:
             pass
 
     frames = FrameBridge(notify)
-    core.motion_rasterizer = frames  # callable, with prepare() for batches
 
     def panel_visible():
         state = getattr(api, "panel_state", None)
@@ -147,6 +167,8 @@ def build(api, core, actions) -> dict:
             return bool(state and state().get("visible"))
         except Exception:
             return False
+
+    core.motion_rasterizer = Rasterizer(frames, headless.HeadlessRasterizer(), panel_visible)
 
     def limited(name, judge):
         fn = actions[name]
@@ -158,7 +180,7 @@ def build(api, core, actions) -> dict:
         actions[name] = run
 
     def judge_render(project_id="", scene_id="", fps=30, **_):
-        if not panel_visible():
+        if not panel_visible() and not headless.available():
             return NO_PANEL
         listed = actions["imk_motion_list"](project_id=project_id, scene_id=scene_id)
         if not listed.get("ok"):
@@ -212,7 +234,7 @@ def build(api, core, actions) -> dict:
 
     def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id=""):
         """Render a motion scene to mp4 and put it on the timeline as a video clip at `at` seconds
-        (the start when empty). Needs the Island Media Kit panel open to draw the frames."""
+        (the start when empty). The panel may be hidden: headless Edge draws the frames then."""
         try:
             pid = core.safe_id(project_id)
             if not core.get_project(pid):
@@ -231,6 +253,12 @@ def build(api, core, actions) -> dict:
                 mid = store_video(pid, out.read_bytes(), "Motion - %s.mp4" % info["name"][:60], info)
             finally:
                 out.unlink(missing_ok=True)
+            # Probe the stored mp4 so it carries its fps and codec; MP4 and MOV exports need them.
+            for _attempt in range(3):
+                probed = actions["imk_media_probe"](project_id=pid, media_id=mid,
+                                                    expected_revision=(core.get_project(pid) or {}).get("revision"))
+                if probed.get("code") != "revision_conflict":
+                    break
             placed = place_at(actions, core)(project_id=pid, sequence_id=sequence_id, media_id=mid,
                                               at=0. if at is None else float(at), origin_id=origin_id)
             if not placed.get("ok"):

@@ -30,8 +30,6 @@ class Promo(unittest.TestCase):
         self.assertEqual(scene["duration"], SECONDS)
         placed = h.call("imk_motion_place", project_id=pid, scene_id=scene["id"], sequence_id=seq, at=0, fps=30)
         self.assertEqual(placed["frames"], int(SECONDS * 30))
-        # ponytail: imk_motion_place doesn't probe its mp4 yet (native export needs the FPS); probe it here.
-        h.call("imk_media_probe", project_id=pid, media_id=placed["media_id"], expected_revision=h.revision(pid))
         # 8 bars at 128 bpm is exactly 15 s.
         music = h.call("imk_music_generate", project_id=pid, style="edm", bpm=128, bars=8, sequence_id=seq, at=0)
         self.assertTrue(music["placed"], music)

@@ -157,7 +157,7 @@ def build(api, core, actions=None):
 
     def imk_motion_render(project_id="", scene_id="", fps=DEFAULT_FPS, out_path=""):
         """Render a motion scene to an mp4, frame for frame (duration x fps frames: 5 s at 30 fps is
-        150). Needs the panel's rasterizer and ffmpeg."""
+        150). The panel draws the frames when it is on screen, headless Edge otherwise; needs ffmpeg."""
         try:
             row = load(project_id, scene_id)
             rasterizer = getattr(core, "motion_rasterizer", None)

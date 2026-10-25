@@ -8043,7 +8043,7 @@
           "id": "island-media-kit.imk_motion_place",
           "label": "Motion place",
           "group": "Island Media Kit",
-          "description": "Put a motion scene on the timeline as a video clip at `at` seconds (rendered to mp4 first; needs the panel open).",
+          "description": "Put a motion scene on the timeline as a video clip at `at` seconds (rendered to mp4 first; works with the panel hidden).",
           "inputs": [
             {
               "id": "arguments",
@@ -8117,7 +8117,7 @@
           "id": "island-media-kit.imk_motion_render",
           "label": "Motion render",
           "group": "Island Media Kit",
-          "description": "Render a motion scene to a frame-exact mp4 (5 s at 30 fps is 150 frames); needs the Media Kit panel open.",
+          "description": "Render a motion scene to a frame-exact mp4 (5 s at 30 fps is 150 frames); works with the Media Kit panel hidden.",
           "inputs": [
             {
               "id": "arguments",

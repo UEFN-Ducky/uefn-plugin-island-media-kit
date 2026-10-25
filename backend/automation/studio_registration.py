@@ -46,7 +46,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_motion_render", listener=False)
     def imk_motion_render(project_id="", scene_id="", fps=30, out_path=""):
-        """Render a motion scene to a frame-exact mp4 (5 s at 30 fps is 150 frames); needs the Media Kit panel open."""
+        """Render a motion scene to a frame-exact mp4 (5 s at 30 fps is 150 frames); works with the Media Kit panel hidden."""
         return actions["imk_motion_render"](project_id=project_id, scene_id=scene_id, fps=fps, out_path=out_path)
     api.register_panel_rpc("imk_motion_render", imk_motion_render)
     @api.register_pipeline_node("island-media-kit.imk_motion_render")
@@ -55,7 +55,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_motion_place", listener=False)
     def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id=""):
-        """Put a motion scene on the timeline as a video clip at `at` seconds (rendered to mp4 first; needs the panel open)."""
+        """Put a motion scene on the timeline as a video clip at `at` seconds (rendered to mp4 first; works with the panel hidden)."""
         return actions["imk_motion_place"](project_id=project_id, scene_id=scene_id, sequence_id=sequence_id, at=at, fps=fps, origin_id=origin_id)
     api.register_panel_rpc("imk_motion_place", imk_motion_place)
     @api.register_pipeline_node("island-media-kit.imk_motion_place")

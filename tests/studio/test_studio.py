@@ -153,10 +153,45 @@ class Frames(unittest.TestCase):
         self.assertIsNone(bridge.claim()["job"])
 
 
+class Headless(unittest.TestCase):
+    def test_batches_per_edge_run(self):
+        from backend.motion.headless import HeadlessRasterizer
+        runs = []
+
+        def draw(html, times, size):
+            runs.append(list(times))
+            return [b"f%d" % round(t * 30) for t in times]
+        r = HeadlessRasterizer(draw=draw, batch=30)
+        times = [i / 30 for i in range(75)]
+        r.prepare("<x>", times, (4, 2))
+        got = [r("<x>", t, i, (4, 2)) for i, t in enumerate(times)]
+        self.assertEqual(got[74], b"f74")
+        self.assertEqual([len(x) for x in runs], [30, 30, 15])
+
+    def test_hidden_panel_renders_in_edge(self):
+        from backend.motion import headless
+        if not headless.available():
+            self.skipTest("Microsoft Edge is not installed")
+        tools, _, _ = registered(visible=False)
+        pid = tools["imk_project_create"](name="Promo")["item"]["id"]
+        sid = tools["imk_motion_generate"](project_id=pid, template="title_card",
+                                           params={"duration": 1, "size": "64x36"})["scene"]["id"]
+        made = tools["imk_motion_render"](project_id=pid, scene_id=sid, fps=10,
+                                          out_path=str(Path(__import__("tempfile").mkdtemp()) / "m.webm"))  # VP9: outside the app there is no picked H.264 encoder
+        self.assertTrue(made.get("ok"), made)
+        self.assertEqual(made["frames"], 10)
+
+
 class Limits(unittest.TestCase):
-    def test_render_without_panel_says_open_it(self):
-        tools, _, _ = registered()
-        self.assertEqual(tools["imk_motion_render"](project_id="p", scene_id="s")["code"], "no_rasterizer")
+    def test_render_without_panel_or_edge_says_so(self):
+        from backend.motion import headless
+        original = headless.available
+        headless.available = lambda: False
+        try:
+            tools, _, _ = registered()
+            self.assertEqual(tools["imk_motion_render"](project_id="p", scene_id="s")["code"], "no_rasterizer")
+        finally:
+            headless.available = original
         self.assertFalse(tools["imk_motion_place"](project_id="", scene_id="s")["ok"])
 
     def test_record_and_stream_checked_first(self):
