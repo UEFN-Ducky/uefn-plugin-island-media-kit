@@ -269,13 +269,14 @@ def build(api, core, actions) -> dict:
                                                     expected_revision=(core.get_project(pid) or {}).get("revision"))
                 if probed.get("code") != "revision_conflict":
                     break
+            probe_error = None if probed.get("ok") else (probed.get("error") or probed.get("code") or "not probed")
             placed = place_at(actions, core)(project_id=pid, sequence_id=sequence_id, media_id=mid,
                                               at=0. if at is None else float(at), origin_id=origin_id)
             if not placed.get("ok"):
-                return dict(ok=True, media_id=mid, frames=made.get("frames"), placed=None,
+                return dict(ok=True, media_id=mid, frames=made.get("frames"), placed=None, probe_error=probe_error,
                             place_error=placed.get("error") or "Drag it onto the timeline from Media.")
             return dict(ok=True, media_id=mid, frames=made.get("frames"), placed=True, revision=placed.get("revision"),
-                        message="Motion clip placed at %gs." % (0. if at is None else float(at)))
+                        probe_error=probe_error, message="Motion clip placed at %gs." % (0. if at is None else float(at)))
         except ValueError as exc:
             return dict(ok=False, code="motion_place_failed", error=str(exc))
         except Exception:

@@ -590,6 +590,10 @@ def build(api, core):
             raise ValueError("relink_original must be a boolean.")
         pid, mid = sid(project_id), sid(media_id)
         before = project(pid)
+        try:
+            expected_revision = int(expected_revision)  # MCP callers send it as text
+        except (TypeError, ValueError):
+            pass
         if before.get("revision") != expected_revision:
             return {"ok": False, "code": "revision_conflict", "error": "Reload the project before probing.", "revision": before.get("revision")}
         row = next((m for m in before.get("video", {}).get("media", []) if m.get("id") == mid), None)

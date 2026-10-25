@@ -30,6 +30,10 @@ class Promo(unittest.TestCase):
         self.assertEqual(scene["duration"], SECONDS)
         placed = h.call("imk_motion_place", project_id=pid, scene_id=scene["id"], sequence_id=seq, at=0, fps=30)
         self.assertEqual(placed["frames"], int(SECONDS * 30))
+        self.assertIsNone(placed.get("probe_error"), placed)
+        # MCP sends expected_revision as text; the probe takes it like every other edit.
+        again = h.call("imk_media_probe", project_id=pid, media_id=placed["media_id"], expected_revision=str(h.revision(pid)))
+        self.assertNotEqual(again.get("code"), "revision_conflict", again)
         # 8 bars at 128 bpm is exactly 15 s.
         music = h.call("imk_music_generate", project_id=pid, style="edm", bpm=128, bars=8, sequence_id=seq, at=0)
         self.assertTrue(music["placed"], music)
