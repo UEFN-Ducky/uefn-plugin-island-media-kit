@@ -4,7 +4,7 @@ NAMES = ["imk_limits_get", "imk_motion_generate", "imk_motion_edit", "imk_motion
          "imk_motion_place", "imk_motion_frame_claim", "imk_motion_frame_put", "imk_music_generate",
          "imk_sfx_generate", "imk_voice_script", "imk_record_start", "imk_record_stop", "imk_record_list",
          "imk_record_save_replay", "imk_stream_targets", "imk_stream_target_set", "imk_stream_start",
-         "imk_stream_stop", "imk_stream_status"]
+         "imk_stream_stop", "imk_stream_status", "imk_timeline_batch"]
 
 
 def install(api, actions, handler):
@@ -79,6 +79,15 @@ def install(api, actions, handler):
     @api.register_pipeline_node("island-media-kit.imk_motion_frame_put")
     def node_imk_motion_frame_put(ctx):
         return handler(actions["imk_motion_frame_put"])(ctx)
+
+    @api.tool(name="imk_timeline_batch", listener=False)
+    def imk_timeline_batch(project_id="", sequence_id="", steps=None, origin_id=""):
+        """Many timeline edits in one call, in order: steps=[{action, payload, context}] with imk_timeline_apply's actions; "$N" in a payload is the clip step N made and "$N.track" its lane. Returns ok, revision and the clip ids each step made."""
+        return actions["imk_timeline_batch"](project_id=project_id, sequence_id=sequence_id, steps=steps, origin_id=origin_id)
+    api.register_panel_rpc("imk_timeline_batch", imk_timeline_batch)
+    @api.register_pipeline_node("island-media-kit.imk_timeline_batch")
+    def node_imk_timeline_batch(ctx):
+        return handler(actions["imk_timeline_batch"])(ctx)
 
     @api.tool(name="imk_music_generate", listener=False)
     def imk_music_generate(project_id="", style="edm", bpm=128, bars=16, seed=1, name="", score_json=None,

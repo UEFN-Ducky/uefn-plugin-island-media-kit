@@ -264,6 +264,8 @@ def build(api, core, actions) -> dict:
             finally:
                 out.unlink(missing_ok=True)
             # Probe the stored mp4 so it carries its fps and codec; MP4 and MOV exports need them.
+            # The probe wants a runtime observation under 5 min old, which only an open panel keeps fresh.
+            actions["imk_render_runtime_status"]()
             for _attempt in range(3):
                 probed = actions["imk_media_probe"](project_id=pid, media_id=mid,
                                                     expected_revision=(core.get_project(pid) or {}).get("revision"))
@@ -282,6 +284,60 @@ def build(api, core, actions) -> dict:
         except Exception:
             return dict(ok=False, code="motion_place_failed", error="The motion clip could not be placed.")
 
+    def find_track(item, clip_id):
+        video = (item or {}).get("video") or {}
+        for clips in [video.get("clips") or []] + [q.get("clips") or [] for q in video.get("seqs") or []]:
+            for clip in clips:
+                if clip.get("id") == clip_id:
+                    return clip.get("track")
+        return None
+
+    def imk_timeline_batch(project_id="", sequence_id="", steps=None, origin_id=""):
+        """Several timeline edits in one call, applied in order: steps=[{action, payload, context}] with
+        the actions of imk_timeline_apply (place_media, place_text, clip_patch, effect, transition, move,
+        delete...). In a payload "$N" is the first clip step N made (0-based) and "$N.track" its lane, so a
+        step can patch a clip placed earlier or stack on its lane. Stops at the first failing step. Returns
+        only ok, revision and made (clip ids per step); read the result with imk_timeline_get."""
+        # ponytail: one undo entry per step; a single-transaction batch belongs in the edit registry.
+        if not isinstance(steps, list) or not 1 <= len(steps) <= 200:
+            return dict(ok=False, code="invalid_arguments", error="steps must be a list of 1 to 200 edits.")
+        pid = core.safe_id(project_id)
+        made, tracks, revision = [], {}, None
+
+        def ref(value):
+            if isinstance(value, str) and value.startswith("$"):
+                head, _, field = value[1:].partition(".")
+                if head.isdigit() and int(head) < len(made) and made[int(head)]:
+                    clip = made[int(head)][0]
+                    return tracks.get(clip) if field == "track" else clip
+            if isinstance(value, dict):
+                return {k: ref(v) for k, v in value.items()}
+            if isinstance(value, list):
+                return [ref(v) for v in value]
+            return value
+
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                return dict(ok=False, code="invalid_arguments", made=made, revision=revision,
+                            failed=dict(step=index, error="Each step is an object {action, payload, context}."))
+            result = {}
+            for _attempt in range(3):
+                result = actions["imk_timeline_apply"](
+                    project_id=pid, sequence_id=sequence_id, action=step.get("action", ""),
+                    payload=ref(step.get("payload") or {}), context=ref(step.get("context") or {}),
+                    expected_revision=(core.get_project(pid) or {}).get("revision"), origin_id=origin_id)
+                if result.get("code") != "revision_conflict":
+                    break
+            if not result.get("ok"):
+                return dict(ok=False, code=result.get("code") or "invalid_edit", made=made, revision=revision,
+                            failed=dict(step=index, error=result.get("error")))
+            ids = list(result.get("selection") or []) if step.get("action") in ("place_media", "place_text", "duplicate") else []
+            for clip in ids:
+                tracks[clip] = find_track(result.get("item"), clip)
+            made.append(ids)
+            revision = result.get("revision")
+        return dict(ok=True, revision=revision, made=made, tracks=tracks)
+
     def imk_motion_frame_claim():
         """The batch of motion frames the backend is waiting for (scene html, size, frames), for the panel to draw."""
         return frames.claim()
@@ -291,4 +347,4 @@ def build(api, core, actions) -> dict:
         return frames.put(job_id, rgba_b64)
 
     return dict(imk_motion_place=imk_motion_place, imk_motion_frame_claim=imk_motion_frame_claim,
-                imk_motion_frame_put=imk_motion_frame_put)
+                imk_motion_frame_put=imk_motion_frame_put, imk_timeline_batch=imk_timeline_batch)

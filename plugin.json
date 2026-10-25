@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.24",
+  "version": "0.1.25",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -8016,6 +8016,66 @@
               "id": "include_html",
               "label": "Include html",
               "type": "boolean",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_timeline_batch",
+          "label": "Timeline batch",
+          "group": "Island Media Kit",
+          "description": "Many timeline edits in one call, in order: steps=[{action, payload, context}] with imk_timeline_apply's actions; \"$N\" in a payload is the clip step N made and \"$N.track\" its lane. Returns ok, revision and the clip ids each step made.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "project_id",
+              "label": "Project id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "sequence_id",
+              "label": "Sequence id",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "steps",
+              "label": "Steps",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "origin_id",
+              "label": "Origin id",
+              "type": "text",
               "required": false,
               "description": "Optional action argument."
             }
@@ -19130,6 +19190,81 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_motion_list",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_timeline_batch",
+          "label": "Timeline batch",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_timeline_batch parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_timeline_batch",
                 "x": 480,
                 "y": 0,
                 "config": {}

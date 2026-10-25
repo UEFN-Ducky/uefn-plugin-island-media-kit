@@ -13,7 +13,8 @@ from backend import studio
 from backend.contracts.acceptance import MemoryData
 
 NEW = ("imk_limits_get", "imk_motion_generate", "imk_motion_place", "imk_motion_frame_claim", "imk_music_generate",
-       "imk_sfx_generate", "imk_voice_script", "imk_record_start", "imk_stream_start", "imk_stream_status")
+       "imk_sfx_generate", "imk_voice_script", "imk_record_start", "imk_stream_start", "imk_stream_status",
+       "imk_timeline_batch")
 
 
 def registered(prefs=None, visible=False):
@@ -84,6 +85,37 @@ class MusicOnTimeline(unittest.TestCase):
         line = tools["imk_timeline_get"](project_id=pid)
         clips = line["item"]["clips"]
         self.assertTrue(any(c.get("mediaId") == made["item"]["id"] for c in clips), line["item"].keys())
+
+
+class Batch(unittest.TestCase):
+    def test_steps_reference_earlier_clips_and_lanes(self):
+        tools, _, _ = registered()
+        pid = tools["imk_project_create"](name="Promo")["item"]["id"]
+        done = tools["imk_timeline_batch"](project_id=pid, steps=[
+            dict(action="place_text", payload=dict(preset_id="title", time=0, track="__top")),
+            dict(action="clip_patch", payload=dict(clip_id="$0", patch=dict(text="UEFN Ducky", out=4))),
+            dict(action="place_text", payload=dict(preset_id="sub", time=5, track="$0.track")),
+        ])
+        self.assertTrue(done["ok"], done)
+        self.assertEqual([len(m) for m in done["made"]], [1, 0, 1])
+        self.assertNotIn("item", done)  # compact: no whole project in the reply
+        clips = {c["id"]: c for c in tools["imk_timeline_get"](project_id=pid)["item"]["clips"]}
+        first, second = clips[done["made"][0][0]], clips[done["made"][2][0]]
+        self.assertEqual((first["text"], first["out"]), ("UEFN Ducky", 4))
+        self.assertEqual(first["track"], second["track"])
+
+    def test_failing_step_stops_and_says_which(self):
+        tools, _, _ = registered()
+        pid = tools["imk_project_create"](name="Promo")["item"]["id"]
+        done = tools["imk_timeline_batch"](project_id=pid, steps=[
+            dict(action="place_text", payload=dict(preset_id="title", time=0)),
+            dict(action="place_media", payload=dict(media_id="missing", time=0)),
+            dict(action="place_text", payload=dict(preset_id="sub", time=1)),
+        ])
+        self.assertFalse(done["ok"])
+        self.assertEqual(done["failed"]["step"], 1)
+        self.assertEqual(len(done["made"]), 1)
+        self.assertFalse(tools["imk_timeline_batch"](project_id=pid, steps=[])["ok"])
 
 
 class Frames(unittest.TestCase):

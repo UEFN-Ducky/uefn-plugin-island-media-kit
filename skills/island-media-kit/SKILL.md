@@ -67,6 +67,23 @@ judges content. `kind="mp4"` (H.264 + AAC, same timeline) is for sharing anywher
      Trailer length check is 15–30 s of the in→out range (or the whole timeline).
    - Mode/aspect: `imk_timeline_mode(payload={"value":"trailer"|"gameplay"})`,
      `imk_timeline_aspect(payload={"value":"16:9"})` (9:16, 1:1, 4:5 for social).
+   - **Lanes**: `"track":"__top"` makes a new lane above the others (`"__bottom"` below);
+     later clips name that lane by its id. Clips on one lane never overlap, so things on
+     screen at the same time (several pictures, a picture and a title) go on their own lanes.
+     Picture clips are 5 s by default: patch `out`; `x`/`y` move them in % of the frame
+     (−50..50), `scale` 0.25..3.
+   - **Many edits at once**: `imk_timeline_batch(project_id, sequence_id, steps=[{action,
+     payload, context}, ...])` runs `imk_timeline_apply` actions in order and answers with only
+     `ok`, `revision`, `made` (clip ids per step) and `tracks`; in a payload `"$N"` is the clip
+     step N made and `"$N.track"` its lane. Use it instead of one call per clip.
+5a. **Motion graphics** (promos, titles, any video, not only Fortnite): `imk_motion_generate(
+   project_id, template|html, params, name)` keeps a `.motion.html` scene (`render(t, ctx, w, h)`
+   on `<canvas id="stage">`, `<meta name="motion:duration|bpm|size">`, nothing from outside;
+   pictures only as inline `data:` URIs). `imk_motion_place(project_id, scene_id, sequence_id,
+   at)` renders it frame-exact and puts it on the main track; it works with the Media Kit tab
+   hidden (headless Edge draws the frames) and renders one scene at a time. Change a scene with
+   `imk_motion_edit` and place it again. Keep words out of the scene and put them in text clips,
+   so the person can retype them on the timeline.
 6. **Scene analysis** (optional, bounded): `imk_shots_start(project_id, media_id,
    threshold=0.3, start=in_seconds, end=out_seconds)` on the used window of a long
    capture; poll `imk_shots_get(job_id)` until `completed`; `result.cuts[]` gives
