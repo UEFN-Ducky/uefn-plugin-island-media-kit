@@ -67,6 +67,24 @@ class BoundedProbe(unittest.TestCase):
         self.assertTrue(unbounded["ok"])
         self.assertNotIn("-read_intervals", seen["argv"])
 
+    def test_stale_runtime_observation_is_refreshed_not_refused(self):
+        # With the panel hidden nobody re-runs the bounded runtime probes; the probe does it itself.
+        def runner(argv, data, asset, consume, cancel, timeout=60):
+            consume("stream|index=0|codec_type=audio|codec_name=pcm_s16le|channels=1|sample_rate=22050|duration=2.0")
+            consume("format|format_name=wav|duration=2.0")
+            consume("frame|media_type=audio|stream_index=0|best_effort_timestamp_time=0|duration_time=2.0|nb_samples=44100")
+            return dict(ok=True)
+        stale = dict(ffprobe_available=True, checked_at=int(time.time() * 1000) - 600000)
+        fresh = dict(ffprobe_available=True, checked_at=int(time.time() * 1000))
+        seen = iter([stale, fresh])
+        refreshed = []
+        with patch.object(probe, "observed_runtime", side_effect=lambda: next(seen)), \
+                patch.object(probe, "runtime_status", side_effect=lambda: refreshed.append(1)), \
+                patch.object(probe, "_helper", return_value=(lambda: ("ffmpeg", "ffprobe"), None)):
+            result = probe.inspect_source(Data(), dict(mime="audio/wav", sha256="a" * 64), runner=runner)
+        self.assertEqual(refreshed, [1])
+        self.assertNotEqual(result.get("code"), "probe_unavailable", result)
+
 
 class ThrottledChecks(unittest.TestCase):
     def test_process_checks_are_rate_limited(self):

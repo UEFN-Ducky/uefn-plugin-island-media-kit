@@ -264,8 +264,6 @@ def build(api, core, actions) -> dict:
             finally:
                 out.unlink(missing_ok=True)
             # Probe the stored mp4 so it carries its fps and codec; MP4 and MOV exports need them.
-            # The probe wants a runtime observation under 5 min old, which only an open panel keeps fresh.
-            actions["imk_render_runtime_status"]()
             for _attempt in range(3):
                 probed = actions["imk_media_probe"](project_id=pid, media_id=mid,
                                                     expected_revision=(core.get_project(pid) or {}).get("revision"))

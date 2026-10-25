@@ -4,7 +4,7 @@ import math
 import threading
 import time
 from fractions import Fraction
-from ..render.runtime import _helper, observed_runtime
+from ..render.runtime import _helper, observed_runtime, runtime_status
 from ..render.verifier import _stream_process, _Frames
 
 _SLOTS = threading.BoundedSemaphore(2)
@@ -76,10 +76,19 @@ def inspect_source(data, asset, cancel=None, runner=None, bounded=False):
     bounded=True reads stream/format headers plus the first SAMPLE_PACKETS packets,
     enough to corroborate the declared frame rate; it never decodes a whole file.
     """
+    def fresh(observed):
+        age = int(time.time()*1000) - (observed or {}).get("checked_at", 0)
+        return bool(observed and observed.get("ffprobe_available") and 0 <= age <= 300000)
     observed = observed_runtime()
-    age = int(time.time()*1000) - (observed or {}).get("checked_at", 0)
-    if not observed or not observed.get("ffprobe_available") or not 0 <= age <= 300000:
-        return dict(ok=False, code="probe_unavailable", error="Refresh the managed runtime observation before probing source media.")
+    if not fresh(observed):
+        # Only an open panel re-runs the bounded probes; with it hidden or closed, refresh here.
+        try:
+            runtime_status()
+        except Exception:
+            pass
+        observed = observed_runtime()
+        if not fresh(observed):
+            return dict(ok=False, code="probe_unavailable", error="Refresh the managed runtime observation before probing source media.")
     if not _SLOTS.acquire(blocking=False):
         return dict(ok=False, code="probe_busy", error="Both source probe slots are busy.")
     try:
