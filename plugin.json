@@ -9,6 +9,7 @@
   "data_sharing": true,
   "data_live": true,
   "data_local": [
+    "export.",
     "qa."
   ],
   "data_locks": {

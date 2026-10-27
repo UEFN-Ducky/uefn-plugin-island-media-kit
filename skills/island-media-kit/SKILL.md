@@ -11,9 +11,10 @@ for the exact live signature of any action. Every action returns a dict; `ok:fal
 is a failure and `code` says why. A queued job is not a finished file.
 
 **Find before you make:** the person names a project or video they have ("the
-promo") → `imk_project_list(query="promo")` → `imk_media_list(project_id, query=…)`.
-Both see only the current scope (Local or the team the person picked). Finished
-exports are files in `imk_export_folder()`.
+promo") → `ducky_find("promo")` first: it searches every copy they can open (Local and
+their teams) and a saved export comes back with its file `path`, which plays in the chat.
+Inside one project: `imk_project_list(query=…)` → `imk_media_list(project_id, query=…)`
+(these see only the copy the plugin shows). Never generate or pay for something they have.
 
 ## What a trailer is (Epic's published rules)
 

@@ -668,6 +668,10 @@ def build(api,core,actions):
                 for key in list(record)[:len(record)-200]:
                     record.pop(key,None)
             data.put("export.saved",record)
+            # One named doc per saved file, so ducky_find("promo") answers with the file itself.
+            # export. is data_local: a path on this PC never syncs to a team.
+            data.put("export.file."+job["id"],dict(name=target.name,path=str(target),project_id=job["project_id"],
+                     sequence_id=job["sequence_id"],size=asset["size"],created=int(time.time()*1000)))
             return dict(ok=True,path=str(target),folder=str(target_dir),size=asset["size"],already=False)
         except OSError:
             return dict(ok=False,code="copy_failed",error="The export could not be written to that folder. Pick another folder.")
