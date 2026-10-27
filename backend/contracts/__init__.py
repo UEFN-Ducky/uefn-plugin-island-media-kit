@@ -264,10 +264,11 @@ def _revision_missing(actual):
 
 
 def build(api, core):
-    def imk_project_list():
-        """List saved island media projects without loading media bytes."""
+    def imk_project_list(query=""):
+        """List (query= finds by name) the island media projects in the current scope (Local or a team)."""
         try:
-            rows = core.data.items("project.").values()
+            q = str(query or "").strip().lower()
+            rows = [r for r in core.data.items("project.").values() if not q or q in str((r or {}).get("name", "")).lower()]
             def summary(r):
                 # What the project menu shows for a row, without loading sequences or media.
                 thumbs, video = r.get("thumbs") or {}, r.get("video") or {}

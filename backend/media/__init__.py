@@ -702,10 +702,11 @@ def build(api, core):
         return {"ok": True, "item": row, "revision": doc.get("revision")}
 
     @guard
-    def imk_media_list(project_id=""):
-        """List the hydrated project's media bin."""
+    def imk_media_list(project_id="", query=""):
+        """List (query= finds by name) a project's media: its videos, pictures and sounds."""
         doc = project(project_id)
-        rows = doc.get("video", {}).get("media", [])
+        q = str(query or "").strip().lower()
+        rows = [m for m in doc.get("video", {}).get("media", []) if not q or q in str(m.get("name", "")).lower()]
         return {"ok": True, "items": rows, "count": len(rows), "revision": doc.get("revision")}
 
     @guard

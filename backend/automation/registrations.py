@@ -184,9 +184,9 @@ def install(api, actions, handler):
         return handler(actions["imk_media_get"])(ctx)
 
     @api.tool(name="imk_media_list", listener=False)
-    def imk_media_list(project_id=""):
-        """List the hydrated project's media bin."""
-        return actions["imk_media_list"](project_id=project_id)
+    def imk_media_list(project_id="", query=""):
+        """List (query= finds by name) a project's media: its videos, pictures and sounds."""
+        return actions["imk_media_list"](project_id=project_id, query=query)
 
     api.register_panel_rpc("imk_media_list", imk_media_list)
 
@@ -261,9 +261,9 @@ def install(api, actions, handler):
         return handler(actions["imk_project_get"])(ctx)
 
     @api.tool(name="imk_project_list", listener=False)
-    def imk_project_list():
-        """List saved island media projects without loading media bytes."""
-        return actions["imk_project_list"]()
+    def imk_project_list(query=""):
+        """List (query= finds by name) the island media projects in the current scope (Local or a team)."""
+        return actions["imk_project_list"](query=query)
 
     api.register_panel_rpc("imk_project_list", imk_project_list)
 

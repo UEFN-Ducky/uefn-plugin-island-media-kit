@@ -10,6 +10,11 @@ panel RPCs and `island-media-kit.<name>` workflow nodes). Call `imk_action_catal
 for the exact live signature of any action. Every action returns a dict; `ok:false`
 is a failure and `code` says why. A queued job is not a finished file.
 
+**Find before you make:** the person names a project or video they have ("the
+promo") → `imk_project_list(query="promo")` → `imk_media_list(project_id, query=…)`.
+Both see only the current scope (Local or the team the person picked). Finished
+exports are files in `imk_export_folder()`.
+
 ## What a trailer is (Epic's published rules)
 
 Discover trailer and gameplay video: 15–30 seconds, 16:9, native source frame
