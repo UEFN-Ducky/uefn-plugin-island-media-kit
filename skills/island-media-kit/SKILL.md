@@ -193,6 +193,21 @@ Epic requires versus what is verified: from Oct 22 2026 an island can't be publi
 updated without the landscape and portrait thumbnails and the logo; the trailer and
 the gameplay video are optional (a Discover feature request needs the gameplay video). `imk_rules_get` returns the rule text.
 
+**Make the key art say this island, not any island** (from unslop by @heydamir, CC BY 4.0;
+full recipe: `skill_read_subskill("agent-skills", "unslop_visuals")`):
+
+- Write the subject as one plain sentence from the island's world before generating
+  (`a hover-cart skidding through a flooded neon street at dusk`). Can't say it in one
+  sentence: it isn't clear yet.
+- One subject, one style, one light. No glossy orbs, nebulas, floating cubes, glowing
+  circuits or a collage of everything in the game.
+- Leave calm space where the logo sits (`imk_artwork_layout`), and ask the model for
+  that composition (`subject on the right half, calm space on the left`).
+- The prompt ends with: no text, no letters, no logos, no UI, no watermark. The logo
+  and title are their own layer, never baked into the art.
+- Show the prompt, model and size and get the spend approval before each generation;
+  judge one result against the sentence before changing the prompt, never reroll blind.
+
 ## Projects, assets, housekeeping
 
 `imk_project_list / get / rename / duplicate / delete(project_id, expected_revision)
