@@ -80,7 +80,10 @@ def build(api, core):
         encoded = json.dumps(item, allow_nan=False, ensure_ascii=False).encode("utf-8")
         if len(encoded) > 950000:
             raise ValueError("Job document exceeds the storage limit.")
-        undo_id = _uid()
+        # One undo snapshot per job, overwritten: restore only accepts the snapshot whose
+        # after_revision is the job's current revision, so older ones were never usable and
+        # each one became another synced team document.
+        undo_id = item["id"]
         if ledger:
             data.put("jobundo." + undo_id, dict(job_id=item["id"], snapshot=before,
                 after_revision=item["revision"], scope_identity=scope_id()))
@@ -228,10 +231,16 @@ def build(api, core):
         percent = float(progress)
         if not 0 <= percent <= 100:
             raise ValueError("Invalid progress.")
+        new_progress = max(before["progress"], min(99, percent))
+        # Heartbeats arrive every few frames. Persist only a phase change, a 5% step or a lease
+        # that is about to run out; each write is a synced document revision.
+        if (phase == before.get("phase") and new_progress - before["progress"] < 5
+                and before.get("lease_until", 0) - _now() > LEASE_MS // 2):
+            return dict(ok=True, item=before, unchanged=True)
         item = copy.deepcopy(before)
-        item.update(progress=max(before["progress"], min(99, percent)),
-            phase=phase, lease_until=_now()+LEASE_MS)
-        return save(item, "imk_render_progress", before)
+        item.update(progress=new_progress, phase=phase, lease_until=_now()+LEASE_MS)
+        # Progress is not an undoable user action: no undo snapshot, no changeset row.
+        return save(item, "imk_render_progress", before, ledger=False)
 
     @guard
     def imk_render_complete(job_id="", executor="", attempt_token="", asset_id=""):
@@ -388,6 +397,21 @@ def build(api, core):
                 ident="managed", facet="installation", before=None, inverse=[],
                 slot=api.plugin_id + "://render_runtime/managed/installation")
         return result
+
+    def compact():
+        """Drop the per-save undo snapshots older versions left behind (thousands of synced docs)."""
+        try:
+            if data.scope().get("readOnly"):
+                return
+            jobs = {k[len("job."):] for k in data.keys("job.")}
+            for k in data.keys("jobundo."):
+                if k[len("jobundo."):] not in jobs:
+                    data.delete(k)
+            for k in data.keys("artworkhistory."):
+                data.delete(k)
+        except Exception:
+            pass
+    threading.Thread(target=compact, name="imk-compact", daemon=True).start()
 
     actions = {fn.__name__: fn for fn in (imk_render_native_execute, imk_render_runtime_status, imk_render_runtime_install, imk_render_config, imk_render_create, imk_render_get,
         imk_render_list, imk_render_cancel, imk_render_claim, imk_render_progress,

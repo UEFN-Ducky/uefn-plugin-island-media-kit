@@ -199,6 +199,9 @@ class Core:
         try:
             for key, value in writes:
                 previous = self.data.get(key)
+                if previous == value:
+                    # Unchanged sequence/media: rewriting it is one more synced revision for nothing.
+                    continue
                 self.data.put(key, value)
                 applied.append((key, previous))
             self.data.put("project." + project_id, stored)

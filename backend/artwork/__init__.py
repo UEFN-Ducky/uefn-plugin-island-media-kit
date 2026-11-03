@@ -227,8 +227,7 @@ def build(api, core):
     def record_job(command, before, job):
         if data.scope().get("readOnly"):
             raise PermissionError("Plugin data scope is read-only.")
-        if before is not None:
-            data.put("artworkhistory."+job["id"]+"."+hashlib.sha256(repr(before).encode()).hexdigest(),copy.deepcopy(before))
+        # The changeset inverse carries the snapshot itself; no per-save history doc.
         data.put("artworkjob."+job["id"],job)
         api.changeset.record(command=command,kind="artwork_job",ident=job["id"],facet="record",before=before,
             inverse=[dict(command="imk_artwork_job_restore",params=dict(job_id=job["id"],snapshot=before))],

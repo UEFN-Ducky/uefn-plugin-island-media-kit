@@ -125,6 +125,8 @@ class MemoryData:
         return copy.deepcopy(self.docs.get(key))
     def items(self, prefix=""):
         return copy.deepcopy({k:v for k,v in self.docs.items() if k.startswith(prefix)})
+    def keys(self, prefix=""):
+        return [k for k in self.docs if k.startswith(prefix)]
     def put(self, key, value):
         if self.read_only: raise PermissionError("isolated scope is read-only")
         self.docs[key] = copy.deepcopy(value)
