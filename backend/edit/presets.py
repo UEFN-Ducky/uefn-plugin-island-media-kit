@@ -16,10 +16,17 @@ EFFECTS = [['none','None',''],['flash','Flash','brightness(1.6)'],['pulse','Puls
  ['comic','Comic','contrast(1.8) saturate(1.8)'],['vignette','Vignette','brightness(.8)'],
  ['panLeft','Pan left','',1.1],['panRight','Pan right','',1.1],['panUp','Pan up','',1.1],['panDown','Pan down','',1.1],
  ['shake','Camera shake',''],['strobe','Strobe','brightness(1.5)'],['letterbox','Letterbox',''],['mirror','Mirror',''],
- ['pixelate','Pixelate',''],['glow','Glow','brightness(1.15)']]
+ ['pixelate','Pixelate',''],['glow','Glow','brightness(1.15)'],
+ # Pro pack (Nov 2026): film grain, a focus pull at the start, a zoom punch on every beat.
+ ['grain','Film grain',''],['blurIn','Focus in',''],['punch','Beat punch','',1.08]]
 TRANS = [['none','None','⌀'],['cross','Crossfade','⇄'],['dipBlack','Dip to black','◐'],
  ['dipWhite','Dip to white','◑'],['wipe','Wipe','▤'],['wipeDown','Wipe down','▥'],['iris','Iris','◯'],
- ['slide','Slide','⇥'],['push','Push','⇉'],['zoom','Zoom in','⤢'],['pixelate','Pixelate','▦']]
+ ['slide','Slide','⇥'],['push','Push','⇉'],['zoom','Zoom in','⤢'],['pixelate','Pixelate','▦'],
+ # Pro pack (Nov 2026): more wipes and slides, split, diagonal and clock reveals, whip pan,
+ # zoom out, spin and a blur dissolve.
+ ['wipeLeft','Wipe left','◧'],['wipeUp','Wipe up','⬒'],['split','Split','⇹'],['diagonal','Diagonal','◩'],
+ ['clock','Clock','◔'],['slideRight','Slide right','⇤'],['slideUp','Slide up','⇡'],['slideDown','Slide down','⇣'],
+ ['whip','Whip pan','➠'],['zoomOut','Zoom out','⤡'],['spin','Spin','↻'],['blurDissolve','Blur dissolve','◌']]
 # Outros: how a clip leaves at its end (the last shot of a trailer, or into a gap).
 OUTROS = [['none','None','⌀'],['cross','Fade out','⇄'],['dipBlack','Fade to black','◐'],
  ['dipWhite','Fade to white','◑'],['pixelate','Pixelate out','▦']]
@@ -56,7 +63,7 @@ GP = ['No text overlays, title or end slates','Music only from Licensed Music Bo
  'No exploits or unofficial content','Shows real gameplay incl. in-game UI']
 HUES = [48,200,330,140,20,270]
 CLIP_KEYS = set(CLIP0) | {'id','mediaId','track','start','in','out','kind','text','font','weight','size',
- 'color','outline','outlineColor','bg','align','ty','glow'}
+ 'color','outline','outlineColor','bg','align','ty','glow','anim'}
 def lanes0():
     return [dict(id='V1',main=True,hide=False,mute=False,lock=False)]
 def sequence0(mode, number, ident):

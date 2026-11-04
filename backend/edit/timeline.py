@@ -159,6 +159,12 @@ def clip_patch(state, ident, patch):
         raise ValueError('Unknown blend')
     if 'font' in patch and patch['font'] not in {x[0] for x in FONTS}:
         raise ValueError('Unknown font')
+    if 'anim' in patch:
+        # Keys (or a preset name, expanded for this clip's length) checked and sorted.
+        from .anim import normalize
+        merged = {**clips[0], **{k: patch[k] for k in ('in', 'out', 'speed') if k in patch}}
+        length = (float(merged.get('out', 0)) - float(merged.get('in', 0))) / float(merged.get('speed') or 1)
+        patch = dict(patch, anim=normalize(patch['anim'], length))
     clips[0].update(deepcopy(patch))
     state['clips'] = resolve(state['clips'])
 

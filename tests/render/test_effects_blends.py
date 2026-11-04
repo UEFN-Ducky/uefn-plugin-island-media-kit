@@ -71,7 +71,8 @@ class EffectsTests(unittest.TestCase):
     def test_all_panel_effects_execute(self):
         expected={"none","flash","pulse","vhs","vapor","chroma","crash","slow",
                   "bw","blur","filmic","glitch","shift","comic","vignette",
-                  "panLeft","panRight","panUp","panDown","shake","strobe","letterbox","mirror","pixelate","glow"}
+                  "panLeft","panRight","panUp","panDown","shake","strobe","letterbox","mirror","pixelate","glow",
+                  "grain","blurIn","punch"}
         self.assertEqual(set(effects.SUPPORTED_EFFECTS),expected)
         for effect in expected:
             with self.subTest(effect=effect):

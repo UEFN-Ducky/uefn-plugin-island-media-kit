@@ -12,9 +12,11 @@ def frame_setup(setup):
 
 SUPPORTED_EFFECTS = ("none", "bw", "comic", "pulse", "shift", "flash", "crash", "slow", "blur", "chroma", "glitch", "vhs", "vapor", "filmic", "vignette",
     # Effects pack (Oct 2026): camera moves, strobe, letterbox, mirror, pixelate and glow.
-    "panLeft", "panRight", "panUp", "panDown", "shake", "strobe", "letterbox", "mirror", "pixelate", "glow")
-GEOMETRY_EFFECTS = ("crash", "slow", "panLeft", "panRight", "panUp", "panDown", "shake", "mirror")
-POST_EFFECTS = ("chroma", "glitch", "pixelate", "glow")
+    "panLeft", "panRight", "panUp", "panDown", "shake", "strobe", "letterbox", "mirror", "pixelate", "glow",
+    # Pro pack (Nov 2026): film grain, a focus pull at the clip start, a zoom punch every half second.
+    "grain", "blurIn", "punch")
+GEOMETRY_EFFECTS = ("crash", "slow", "panLeft", "panRight", "panUp", "panDown", "shake", "mirror", "punch")
+POST_EFFECTS = ("chroma", "glitch", "pixelate", "glow", "grain")
 
 def _matrix(rows, render):
     if any(abs(v)>2 for v in rows):
@@ -29,8 +31,15 @@ def _matrix(rows, render):
 def effect_filters(effect, local, render):
     """Stages follow source brightness/contrast/saturation; clip-local clock."""
     if effect in ("none", "pulse", "flash", "crash", "slow", "vignette", "chroma", "glitch",
-                  "panLeft", "panRight", "panUp", "panDown", "shake", "strobe", "letterbox", "mirror", "pixelate", "glow"):
+                  "panLeft", "panRight", "panUp", "panDown", "shake", "strobe", "letterbox", "mirror", "pixelate", "glow",
+                  "grain", "punch"):
         return []
+    if effect == "blurIn":
+        # Focus pull: out of focus at the clip start, sharp after 0.6 s (layer clock t + local).
+        clock = "(t+" + render(local) + ")"
+        return ["avgblur=sizeX=16:sizeY=16:planes=15:enable='lt(" + clock + ",0.2)'",
+                "avgblur=sizeX=8:sizeY=8:planes=15:enable='between(" + clock + ",0.2,0.4)'",
+                "avgblur=sizeX=3:sizeY=3:planes=15:enable='between(" + clock + ",0.4,0.6)'"]
     if effect == "vhs":
         saturation = _matrix((1.2361,-.2145,-.0216,-.0639,1.0855,-.0216,-.0639,-.2145,1.2784), render)
         return [saturation, contrast_filter(1.1, render)]
@@ -148,6 +157,10 @@ def effect_graph(graph, source, output, prefix, effect, local, render):
     """
     if effect not in POST_EFFECTS:
         graph.append("["+source+"]null["+output+"]")
+        return output
+    if effect == "grain":
+        # Moving film grain on the colour planes only (gbrap: c0..c2 are g, b, r; alpha stays).
+        graph.append("[" + source + "]noise=c0s=16:c1s=16:c2s=16:c0f=t+u:c1f=t+u:c2f=t+u[" + output + "]")
         return output
     if effect == "pixelate":
         # Canvas draws the layer into a 1/16 buffer and back up with smoothing off.

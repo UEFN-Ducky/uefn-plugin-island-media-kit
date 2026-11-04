@@ -9,6 +9,10 @@ def install(api, actions, handler):
     from . import resolve_awaitable
     if set(actions) != set(REGISTERED_NAMES):
         raise ValueError("Action registry differs from the frozen literal registrations.")
+    # Agents get compact answers (no hashes, preview refs or default-valued clip fields);
+    # panel RPCs and workflow nodes registered below keep the full documents.
+    from .compact import agent_api
+    api = agent_api(api)
 
     from . import studio_registration
     installed_studio = studio_registration.install(api, actions, handler)

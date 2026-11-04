@@ -1,6 +1,13 @@
 """Frame-local transition descriptors; apply AFTER rendering transformed full layers."""
 from .export_timing import length, end, opacity, ordered_clips
-TRANSITIONS=("none","cross","dipBlack","dipWhite","wipe","slide","zoom","iris","wipeDown","push","pixelate")
+TRANSITIONS=("none","cross","dipBlack","dipWhite","wipe","slide","zoom","iris","wipeDown","push","pixelate",
+    # Pro pack (Nov 2026)
+    "wipeLeft","wipeUp","split","diagonal","clock","slideRight","slideUp","slideDown","whip","zoomOut","spin","blurDissolve")
+# Alpha-masked reveals, moving layers, zooms (zoompan) and fades among the transitions.
+MASKED=("wipe","wipeDown","iris","wipeLeft","wipeUp","split","diagonal","clock")
+MOVING=("slide","push","slideRight","slideUp","slideDown","whip")
+ZOOMING=("zoom","zoomOut","spin")
+FADING=("cross","zoom","pixelate","zoomOut","spin","blurDissolve")
 OUTROS=("none","cross","dipBlack","dipWhite","pixelate")
 
 def pixel_block(width, height):
@@ -16,13 +23,21 @@ def transition(clip, local, width, height):
     k=local/duration if enabled else 1.
     name=name if enabled else "none"
     ease=1-(1-k)**3
+    fast=1-(1-k)**5
+    rects={"wipe":(0.,0.,width*ease,float(height)),"wipeDown":(0.,0.,float(width),height*ease),
+        "wipeLeft":(width*(1-ease),0.,width*ease,float(height)),"wipeUp":(0.,height*(1-ease),float(width),height*ease),
+        "split":(width*(1-ease)/2,0.,width*ease,float(height))}
     return dict(name=name,progress=k,ease=ease,
-        alpha=k if name in ("cross","zoom","pixelate") else 1.,
-        clip_rect=(0.,0.,width*ease,float(height)) if name=="wipe" else (0.,0.,float(width),height*ease) if name=="wipeDown" else None,
+        alpha=k if name in FADING else 1.,
+        clip_rect=rects.get(name),
         clip_radius=ease*(width**2+height**2)**.5/2 if name=="iris" else None,
-        translate_x=(1-ease)*width if name in ("slide","push") else 0.,
-        previous_translate_x=-ease*width if name=="push" else 0.,
-        scale=.6+.4*ease if name=="zoom" else 1.,
+        mask=name if name in ("diagonal","clock") else None,
+        translate_x=(1-ease)*width if name in ("slide","push") else -(1-ease)*width if name=="slideRight" else (1-fast)*width if name=="whip" else 0.,
+        translate_y=(1-ease)*height if name=="slideUp" else -(1-ease)*height if name=="slideDown" else 0.,
+        previous_translate_x=-ease*width if name=="push" else -fast*width if name=="whip" else 0.,
+        scale=.6+.4*ease if name in ("zoom","spin") else 1.5-.5*ease if name=="zoomOut" else 1.,
+        rotate=-(1-ease)*90. if name=="spin" else 0.,
+        blur=(1-k)*10. if name=="blurDissolve" else 8. if name=="whip" and k<.7 else 0.,
         scale_center=(width/2,height/2),
         dip_color="bg" if name=="dipBlack" else "fg-inverse" if name=="dipWhite" else None,
         dip_alpha=1-k if name in ("dipBlack","dipWhite") else 0.,
@@ -81,7 +96,8 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     if previous_layer is not None and name not in ("none","dipBlack","dipWhite") and dur>0:
         held=prefix+"held"
         # A push carries the frozen predecessor out to the left as the incoming layer slides in.
-        held_x="0" if name!="push" else "-(1-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),3))*"+n(w)
+        held_x=("-(1-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),3))*"+n(w) if name=="push" else
+                "-(1-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),5))*"+n(w) if name=="whip" else "0")
         if name=="pixelate":
             # The outgoing frame breaks into the same blocks while the incoming one dissolves in.
             block=pixel_block(w,h); split=start+dur*.6
@@ -108,8 +124,15 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(fi)+":alpha=1")
     if fo>0:
         alpha_chain.append("fade=t=out:st="+n(start+span-fo)+":d="+n(fo)+":alpha=1")
-    if name in ("cross","zoom","pixelate") and dur>0:
+    if name in FADING and dur>0:
         alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(dur)+":alpha=1")
+    if name=="blurDissolve" and dur>0:
+        # Out of focus while it fades in: a strong, then a light box blur over the first two thirds.
+        alpha_chain.append("avgblur=sizeX=14:sizeY=14:planes=15:enable='between(t,"+n(max(0,start))+","+n(start+dur/3)+")'")
+        alpha_chain.append("avgblur=sizeX=6:sizeY=6:planes=15:enable='between(t,"+n(start+dur/3)+","+n(start+dur*2/3)+")'")
+    if name=="whip" and dur>0:
+        # Motion blur along the pan for its fast first 70 %.
+        alpha_chain.append("avgblur=sizeX=28:sizeY=1:planes=15:enable='between(t,"+n(max(0,start))+","+n(start+dur*.7)+")'")
     if name=="pixelate" and dur>0:
         block=pixel_block(w,h); split=start+dur*.6
         alpha_chain.append("pixelize=w="+str(block)+":h="+str(block)+":enable='between(t,"+n(max(0,start))+","+n(split)+")'")
@@ -127,20 +150,33 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         alpha_chain.append("pixelize=w="+str(max(2,block//3))+":h="+str(max(2,block//3))+":enable='between(t,"+n(out_start)+","+n(split)+")'")
         alpha_chain.append("pixelize=w="+str(block)+":h="+str(block)+":enable='between(t,"+n(split)+","+n(start+span)+")'")
     layer=prefix+"incoming"
-    geometric=name in ("wipe","wipeDown","iris","slide","push","zoom") and dur>0
+    geometric=name in MASKED+MOVING+ZOOMING and dur>0
     chain=list(alpha_chain)
     # Every geometric transition is C-speed: wipes and the iris multiply the layer
     # alpha with a mask drawn on a one-row, one-column or quarter-size plane; slides
     # and pushes move the overlay position; the zoom-in is a zoompan on a padded layer.
     # ``e`` already evaluates to 1 outside the window, so no enable gating is needed.
-    position_x="0"
-    if geometric and name in ("wipe","wipeDown","iris"):
+    position_x="0"; position_y="0"
+    if geometric and name in MASKED:
+        quarter_w,quarter_h=str(max(2,-(-w//4))),str(max(2,-(-h//4)))
         if name=="wipe":
             sw,sh,flags,alpha=str(w),1,"neighbor","lt((X+0.5)/W,"+e+")"
         elif name=="wipeDown":
             sw,sh,flags,alpha=1,str(h),"neighbor","lt((Y+0.5)/H,"+e+")"
+        elif name=="wipeLeft":
+            sw,sh,flags,alpha=str(w),1,"neighbor","gte((X+0.5)/W,1-"+e+")"
+        elif name=="wipeUp":
+            sw,sh,flags,alpha=1,str(h),"neighbor","gte((Y+0.5)/H,1-"+e+")"
+        elif name=="split":
+            sw,sh,flags,alpha=str(w),1,"neighbor","lt(abs((X+0.5)/W-0.5)*2,"+e+")"
+        elif name=="diagonal":
+            sw,sh,flags,alpha=quarter_w,quarter_h,"bilinear","lt(((X+0.5)/W+(Y+0.5)/H)/2,"+e+")"
+        elif name=="clock":
+            # Sweeps clockwise from the top: the angle from straight up, as a fraction of a turn.
+            angle="mod(atan2(((X+0.5)/W-0.5)*"+n(w)+",-((Y+0.5)/H-0.5)*"+n(h)+")+2*PI,2*PI)/(2*PI)"
+            sw,sh,flags,alpha=quarter_w,quarter_h,"bilinear","lt("+angle+","+e+")"
         else:
-            sw,sh,flags,alpha=str(max(2,-(-w//4))),str(max(2,-(-h//4))),"bilinear","lt(hypot(((X+0.5)/W-0.5)*"+n(w)+",((Y+0.5)/H-0.5)*"+n(h)+"),"+e+"*"+n((w*w+h*h)**.5/2)+")"
+            sw,sh,flags,alpha=quarter_w,quarter_h,"bilinear","lt(hypot(((X+0.5)/W-0.5)*"+n(w)+",((Y+0.5)/H-0.5)*"+n(h)+"),"+e+"*"+n((w*w+h*h)**.5/2)+")"
         mask=prefix+"wm"; up=prefix+"wu"; keep=prefix+"wk"; base=prefix+"wb"; plane=prefix+"wa"; mixed_alpha=prefix+"wx"
         if chain:
             pre=prefix+"wpre"
@@ -156,22 +192,41 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         graph.append("["+keep+"]alphaextract["+plane+"]")
         graph.append("["+plane+"]["+up+"]blend=all_mode=multiply:shortest=1["+mixed_alpha+"]")
         graph.append("["+base+"]["+mixed_alpha+"]alphamerge["+layer+"]")
-    elif geometric and name in ("slide","push"):
-        position_x="(1-"+e.replace("T","t")+")*"+n(w)
+    elif geometric and name in MOVING:
+        et=e.replace("T","t"); fast="(1-pow(1-("+k.replace("T","t")+"),5))"
+        if name in ("slide","push"):
+            position_x="(1-"+et+")*"+n(w)
+        elif name=="slideRight":
+            position_x="-(1-"+et+")*"+n(w)
+        elif name=="slideUp":
+            position_y="(1-"+et+")*"+n(h)
+        elif name=="slideDown":
+            position_y="-(1-"+et+")*"+n(h)
+        else:
+            position_x="(1-"+fast+")*"+n(w)
         graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
-    elif geometric and name=="zoom":
+    elif geometric and name in ZOOMING:
         # Content shrinks to 60% at the start and grows to 100%: pad to 1/0.6 of the frame,
         # then zoompan with zoom = z(t)/0.6 (always >= 1) back to the output size. Only the
         # transition window goes through the resampler; the rest of the clip is concatenated
         # untouched so frames after the zoom stay pixel-exact.
-        pad_w=int(round(w/.6)); pad_h=int(round(h/.6))
         window_end=start+min(dur,span)
-        z="(.6+.4*(1-pow(1-min(1,max(0,(in/"+str(fps)+")/"+n(dur)+")),3)))"
+        eased="(1-pow(1-min(1,max(0,(in/"+str(fps)+")/"+n(dur)+")),3))"
         pre=prefix+"zpre"; head=prefix+"zhead"; tail=prefix+"ztail"; zoomed=prefix+"zz"; rest=prefix+"zr"
         graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+pre+"]")
         graph.append("["+pre+"]split=2["+head+"]["+tail+"]")
-        graph.append("["+head+"]trim=end="+n(window_end)+",pad="+str(pad_w)+":"+str(pad_h)+":"+str((pad_w-w)//2)+":"+str((pad_h-h)//2)+":color=black@0,"
-            "zoompan=z='"+z+"/0.6':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s="+str(w)+"x"+str(h)+":fps="+str(fps)+",setpts=PTS+"+n(max(0,start))+"/TB["+zoomed+"]")
+        if name=="zoomOut":
+            # Starts 1.5x and settles to 1x: zoompan magnifies, no padding needed.
+            framing="zoompan=z='(1.5-.5*"+eased+")':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s="+str(w)+"x"+str(h)+":fps="+str(fps)
+        else:
+            pad_w=int(round(w/.6)); pad_h=int(round(h/.6))
+            framing=("pad="+str(pad_w)+":"+str(pad_h)+":"+str((pad_w-w)//2)+":"+str((pad_h-h)//2)+":color=black@0,"
+                "zoompan=z='(.6+.4*"+eased+")/0.6':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s="+str(w)+"x"+str(h)+":fps="+str(fps))
+        spin=""
+        if name=="spin":
+            # A quarter turn in about the frame centre while it grows and fades in.
+            spin=",rotate=a='-(1-pow(1-min(1,max(0,(t-"+n(max(0,start))+")/"+n(dur)+")),3))*PI/2':c=black@0"
+        graph.append("["+head+"]trim=end="+n(window_end)+","+framing+",setpts=PTS+"+n(max(0,start))+"/TB"+spin+"["+zoomed+"]")
         graph.append("["+tail+"]trim=start="+n(window_end)+"["+rest+"]")
         graph.append("["+zoomed+"]["+rest+"]concat=n=2:v=1:a=0["+layer+"]")
     else:
@@ -179,7 +234,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     outro_dip=outro in ("dipBlack","dipWhite") and out_dur>0
     after_in=prefix+"outpre" if outro_dip else output
     mixed=prefix+"mixed" if name in ("dipBlack","dipWhite") else after_in
-    composite(graph,current,layer,mixed,prefix,dict(blend=clip.get("blend","source-over"),x=position_x,y="0",enable=enable),w,h,fps,n(extent))
+    composite(graph,current,layer,mixed,prefix,dict(blend=clip.get("blend","source-over"),x=position_x,y=position_y,enable=enable),w,h,fps,n(extent))
     if name in ("dipBlack","dipWhite"):
         # Exact immutable resolved dip RGBA is supplied by the graph orchestrator.
         rgba=clip.get("_transition_rgba")

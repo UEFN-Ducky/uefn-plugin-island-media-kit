@@ -13,6 +13,7 @@ from .geometry import zoom_bound, zoom_filter
 from ..media.export_audio import compile_audio
 from ..edit.export_transitions import compile_transition, previous_hold, TRANSITIONS
 from ..edit.export_timing import clip_window
+from ..edit.anim import expression as anim_expression, bounds as anim_bounds
 
 STATIC_STILL_EFFECTS=frozenset(("none","bw","comic","blur","chroma","vapor","filmic","vignette"))
 # Each video/audio clip opens its own seeked input: a 3.7 h capture is read only
@@ -101,7 +102,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         mid="text:"+c["id"]
         media[mid]=dict(id=mid,kind="image",w=w,h=h)
         paths[mid]=resource["path"]
-        c.update(mediaId=mid,kind="image",scale=1,x=0,y=0,rot=0,flip=False,fit="contain")
+        align=c.get("align") or "center"
+        anchor_x=(.07 if align=="left" else .93 if align=="right" else .5)*w+float(c.get("x") or 0)*w/100-w/2
+        anchor_y=float(c["ty"] if c.get("ty") is not None else .5)*h+float(c.get("y") or 0)*h/100-h/2
+        c.update(mediaId=mid,kind="image",scale=1,x=0,y=0,rot=0,flip=False,fit="contain",_pivot=(anchor_x,anchor_y))
     visual_seq={**seq,"clips":clips}
     # -copyts keeps absolute source timestamps on seeked inputs, so every trim
     # and clock expression below stays in source seconds.
@@ -205,6 +209,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         sw,sh=int(m["w"]),int(m["h"])
         factor=max(w/sw,h/sh) if c["fit"]=="cover" else min(w/sw,h/sh)
         baked_text=c["id"] in raster_text_ids
+        # Keyframed motion (edit/anim.py): scale, rotation and opacity on the layer below,
+        # position on its overlay. A frozen held predecessor keeps its last pose.
+        anim=[] if held else list(c.get("anim") or [])
+        moving=anim_bounds(anim) if anim else None
         bound=1 if baked_text else zoom_bound(c["effect"],length)
         tw=max(1,round(sw*factor*float(c["scale"])*bound))
         th=max(1,round(sh*factor*float(c["scale"])*bound))
@@ -236,7 +244,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             filters[:3]=["trim=start="+num(start)+":end="+num(end),
                 "reverse", "trim=end_frame=1", "setpts=PTS-STARTPTS",
                 "tpad=stop_mode=clone:stop_duration="+num(hold_span), "fps="+str(fps)]
-        cached_still=(m["kind"]=="image" and mid not in animations and not held
+        cached_still=(m["kind"]=="image" and mid not in animations and not held and not anim
             and c["effect"] in STATIC_STILL_EFFECTS
             and (Fraction(str(a-origin))*fps).denominator==1
             and (Fraction(str(b-origin))*fps).denominator==1)
@@ -252,7 +260,21 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             filters.append(zoom)
         if c["flip"]:
             filters.append("hflip")
-        affine=bool(c["rot"])
+        if anim:
+            clock="(t+"+num(local)+")"
+            if moving["size"]:
+                size="("+anim_expression(anim,"scale",clock,num)+")"
+                filters.append("scale=w='max(2,trunc("+str(tw)+"*"+size+"/2)*2)':h='max(2,trunc("+str(th)+"*"+size+"/2)*2)':eval=frame:flags=bilinear")
+            if moving["rot"] or float(c["rot"]):
+                side=int(math.ceil(math.hypot(tw,th)*moving["scale"]))+2
+                side+=side%2
+                turn=anim_expression(anim,"rot",clock,num) or "0"
+                filters.extend(["pad="+str(side)+":"+str(side)+":'(ow-iw)/2':'(oh-ih)/2':color=black@0:eval=frame",
+                    "rotate=a='("+num(c["rot"])+"+("+turn+"))*PI/180':c=black@0"])
+            if moving["opacity"]:
+                fade_expr=anim_expression(anim,"opacity","(T+"+num(local)+")",num)
+                filters.append("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*clip("+fade_expr+",0,1)'")
+        affine=bool(c["rot"]) and not anim
         if affine:
             angle=float(c["rot"])*math.pi/180
             cosine=num(math.cos(angle)); sine=num(math.sin(angle))
@@ -292,7 +314,24 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         graph.append("color=c=black@0:s="+str(w)+"x"+str(h)+":r="+str(fps)+":d="+num(canvas_duration)+",format=rgba"+canvas_clock+"["+blank+"]")
         if affine:
             c={**c,"x":0,"y":0}
-        graph.append("["+blank+"]["+layer+"]overlay=x='(W-w)/2+"+num(float(c["x"])*w/100)+"':y='(H-h)/2+"+num(float(c["y"])*h/100)+"':eof_action=pass:repeatlast=0:format=auto["+full+"]")
+        offset_x,offset_y=num(float(c["x"])*w/100),num(float(c["y"])*h/100)
+        if anim:
+            # Output clock -> clip-local seconds for the keyframes.
+            clip_clock="(t-"+num(float(c["start"])-origin)+")"
+            dx=anim_expression(anim,"x",clip_clock,num); dy=anim_expression(anim,"y",clip_clock,num)
+            if dx:
+                offset_x+="+("+dx+")*"+num(w/100)
+            if dy:
+                offset_y+="+("+dy+")*"+num(h/100)
+            pivot=c.get("_pivot")
+            if pivot and (moving["size"] or moving["rot"]):
+                # A title's raster spans the frame: keep its anchor still while it scales/turns.
+                px,py=num(pivot[0]),num(pivot[1])
+                size="("+(anim_expression(anim,"scale",clip_clock,num) or "1")+")"
+                turn="(("+(anim_expression(anim,"rot",clip_clock,num) or "0")+")*PI/180)"
+                offset_x+="+"+px+"-"+size+"*(cos("+turn+")*"+px+"-sin("+turn+")*"+py+")"
+                offset_y+="+"+py+"-"+size+"*(sin("+turn+")*"+px+"+cos("+turn+")*"+py+")"
+        graph.append("["+blank+"]["+layer+"]overlay=x='(W-w)/2+"+offset_x+"':y='(H-h)/2+"+offset_y+"':eof_action=pass:repeatlast=0:format=auto["+full+"]")
         if not held:
             # Preserve global PTS for theme/effect expressions while skipping
             # transparent frames outside the compositor-enabled clip interval.

@@ -35,7 +35,7 @@ def run_registration_acceptance(register, manifest, MemoryData, expected_actions
     expected_nodes={"island-media-kit."+name for name in expected}
     assert set(nodes)==expected_nodes, "Registered automation set differs"
     for name in expected:
-        assert tools[name] is rpc[name], "MCP and RPC use different functions: "+name
+        assert getattr(tools[name], "__wrapped__", tools[name]) is rpc[name], "MCP and RPC use different functions: "+name
         assert options[name].get("listener") is False, "Unexpected listener: "+name
     automation=manifest["contributes"]["automations"]
     declared=[row["id"] for row in automation["nodes"]]

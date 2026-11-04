@@ -54,9 +54,9 @@ def install(api, actions, handler):
         return handler(actions["imk_motion_render"])(ctx)
 
     @api.tool(name="imk_motion_place", listener=False)
-    def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id=""):
-        """Put a motion scene on the timeline as a video clip at `at` seconds (rendered to mp4 first; works with the panel hidden)."""
-        return actions["imk_motion_place"](project_id=project_id, scene_id=scene_id, sequence_id=sequence_id, at=at, fps=fps, origin_id=origin_id)
+    def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id="", track="", transparent=False):
+        """Put a motion scene on the timeline at `at` seconds (works with the panel hidden). transparent=true renders it with alpha as an overlay; track="__top" puts it on a new lane above the others, or name a lane id."""
+        return actions["imk_motion_place"](project_id=project_id, scene_id=scene_id, sequence_id=sequence_id, at=at, fps=fps, origin_id=origin_id, track=track, transparent=transparent)
     api.register_panel_rpc("imk_motion_place", imk_motion_place)
     @api.register_pipeline_node("island-media-kit.imk_motion_place")
     def node_imk_motion_place(ctx):

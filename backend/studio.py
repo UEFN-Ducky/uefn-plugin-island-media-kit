@@ -168,12 +168,15 @@ class Rasterizer:
 
 def place_at(actions, core):
     """``(project_id, sequence_id, media_id, at, origin_id)`` placement over the payload contract."""
-    def place(project_id="", sequence_id="", media_id="", at=0., origin_id=""):
+    def place(project_id="", sequence_id="", media_id="", at=0., origin_id="", track=""):
         result = {}
+        payload = dict(media_id=media_id, time=float(at or 0))
+        if track:
+            payload["track"] = str(track)
         for _attempt in range(3):
             revision = (core.get_project(core.safe_id(project_id)) or {}).get("revision")
             result = actions["imk_timeline_place_media"](
-                project_id=project_id, sequence_id=sequence_id, payload=dict(media_id=media_id, time=float(at or 0)),
+                project_id=project_id, sequence_id=sequence_id, payload=dict(payload),
                 context={}, expected_revision=revision, origin_id=origin_id)
             if result.get("code") != "revision_conflict":
                 break
@@ -250,8 +253,8 @@ def build(api, core, actions) -> dict:
         return actions["imk_media_link"](project_id=project_id, path=path)
     core.store_recording = store_recording
 
-    def store_video(pid, raw, name, info):
-        begun = actions["imk_asset_begin"](project_id=pid, name=name, mime="video/mp4", size=len(raw),
+    def store_video(pid, raw, name, info, mime="video/mp4"):
+        begun = actions["imk_asset_begin"](project_id=pid, name=name, mime=mime, size=len(raw),
                                            sha256=hashlib.sha256(raw).hexdigest())
         if not begun.get("ok"):
             raise ValueError(begun.get("error") or "The video could not be stored.")
@@ -277,9 +280,13 @@ def build(api, core, actions) -> dict:
             raise ValueError(result.get("error") or "The video could not be added to the project.")
         return mid
 
-    def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id=""):
-        """Render a motion scene to mp4 and put it on the timeline as a video clip at `at` seconds
-        (the start when empty). The panel may be hidden: headless Edge draws the frames then."""
+    def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id="", track="", transparent=False):
+        """Render a motion scene and put it on the timeline as a video clip at `at` seconds (the start
+        when empty), on the main track or on lane `track` ("__top" makes a new lane above the others).
+        transparent=True renders a VP9 WebM with alpha: whatever the scene leaves clear shows the lanes
+        beneath, so the scene is an overlay (titles, stickers, particles, a lower third, a custom
+        animation over gameplay). The panel may be hidden: headless Edge draws the frames then."""
+        transparent = transparent is True or str(transparent).strip().lower() in ("true", "1", "yes")
         try:
             pid = core.safe_id(project_id)
             if not core.get_project(pid):
@@ -290,12 +297,13 @@ def build(api, core, actions) -> dict:
             info = listed["scenes"][0]
             folder = Path(tempfile.gettempdir()) / "imk-motion"
             folder.mkdir(parents=True, exist_ok=True)
-            out = folder / ("%s-%s.mp4" % (core.safe_id(scene_id), uuid.uuid4().hex[:6]))
+            ext = "webm" if transparent else "mp4"
+            out = folder / ("%s-%s.%s" % (core.safe_id(scene_id), uuid.uuid4().hex[:6], ext))
             made = actions["imk_motion_render"](project_id=pid, scene_id=scene_id, fps=fps, out_path=str(out))
             if not made.get("ok"):
                 return made
             try:
-                mid = store_video(pid, out.read_bytes(), "Motion - %s.mp4" % info["name"][:60], info)
+                mid = store_video(pid, out.read_bytes(), "Motion - %s.%s" % (info["name"][:60], ext), info, mime="video/" + ext)
             finally:
                 out.unlink(missing_ok=True)
             # Probe the stored mp4 so it carries its fps and codec; MP4 and MOV exports need them.
@@ -306,12 +314,13 @@ def build(api, core, actions) -> dict:
                     break
             probe_error = None if probed.get("ok") else (probed.get("error") or probed.get("code") or "not probed")
             placed = place_at(actions, core)(project_id=pid, sequence_id=sequence_id, media_id=mid,
-                                              at=0. if at is None else float(at), origin_id=origin_id)
+                                              at=0. if at is None else float(at), origin_id=origin_id, track=track)
             if not placed.get("ok"):
                 return dict(ok=True, media_id=mid, frames=made.get("frames"), placed=None, probe_error=probe_error,
                             place_error=placed.get("error") or "Drag it onto the timeline from Media.")
             return dict(ok=True, media_id=mid, frames=made.get("frames"), placed=True, revision=placed.get("revision"),
-                        probe_error=probe_error, message="Motion clip placed at %gs." % (0. if at is None else float(at)))
+                        transparent=transparent, probe_error=probe_error,
+                        message="Motion clip placed at %gs%s." % (0. if at is None else float(at), " as a transparent overlay" if transparent else ""))
         except ValueError as exc:
             return dict(ok=False, code="motion_place_failed", error=str(exc))
         except Exception:

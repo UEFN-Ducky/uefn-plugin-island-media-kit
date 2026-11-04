@@ -1,0 +1,32 @@
+---
+description: "Island Media Kit export: MP4, WebM and ProRes MOV, resolution, save folder, render context for titles and dips, readiness checks, polling a running export"
+metadata:
+  order: 4
+  label: "Export"
+  default_enabled: false
+  load_condition: "Exporting, rendering or saving a video file, MP4, ProRes, WebM, resolution, export folder, export errors"
+---
+
+# Export
+
+`imk_export_sequence(project_id, sequence_id, kind, expected_revision, wait_seconds=240,
+resolution=1080, save_to="default")` freezes the timeline, renders the original files in the
+background and waits at most `wait_seconds`. While `status` is `running`, call it again with
+`job_id` and the same `wait_seconds`. `succeeded` → `files[0].manifest.local_output_path` (cache)
+and `saved.path` (the copy in the export folder).
+
+- `kind`: `mp4` (H.264 + AAC, share anywhere), `prores` (MOV ProRes 422 HQ + PCM, Epic's
+  Discover master), `webm` (VP9 review copy).
+- `resolution`: short side 480, 720, 1080, 1440 or 2160 (0 = format default).
+- `save_to`: `"default"` (the export folder), a full folder path, or `""` (cache only).
+  `imk_export_folder(folder)` reads or sets it; `imk_export_save(job_id, folder)` copies a finished
+  job; `imk_export_reveal(path)` opens Explorer at it.
+- Progress: `imk_render_get(job_id)` → `progress` 0..100, `phase`; `imk_render_cancel(job_id)`.
+- Titles and dip transitions need `render_context`; from tools pass colours only (the backend
+  measures text with the bundled fonts):
+  `{"version":1,"colors":{"bg":[10,10,12,1],"fg-inverse":[255,255,255,1],"amber":[255,176,0,1],
+  "blue":[60,140,255,1],"green":[60,200,120,1],"red":[230,70,70,1],"border-light":[60,60,70,1]},
+  "fonts":[],"text_metrics":[]}` (no other colour keys).
+- One source frame rate per sequence for MP4/ProRes. Transparent layers (WebM with alpha,
+  ProRes 4444, PNG) keep their transparency.
+- `imk_render_config(project_id, sequence_id, kind)` → `readiness.checks`.

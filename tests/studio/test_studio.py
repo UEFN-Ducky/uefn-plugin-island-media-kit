@@ -17,6 +17,16 @@ NEW = ("imk_limits_get", "imk_motion_generate", "imk_motion_place", "imk_motion_
        "imk_timeline_batch")
 
 
+def ffmpeg_reachable():
+    """imk_motion_render's lookup: the app's managed FFmpeg, else one on PATH."""
+    import shutil
+    try:
+        from backend.agent.video.ffmpeg_install import ensure_installed
+        return bool(ensure_installed())
+    except Exception:
+        return bool(shutil.which("ffmpeg"))
+
+
 def registered(prefs=None, visible=False):
     tools, rpc, nodes = {}, {}, {}
 
@@ -61,7 +71,7 @@ class Registration(unittest.TestCase):
         tools, rpc, nodes = registered()
         for name in NEW:
             self.assertIn(name, tools)
-            self.assertIs(tools[name], rpc[name])
+            self.assertIs(getattr(tools[name], "__wrapped__", tools[name]), rpc[name])  # agents get a compacting wrapper
             self.assertIn("island-media-kit." + name, nodes)
 
     def test_voices_is_the_music_one(self):
@@ -300,6 +310,8 @@ class Headless(unittest.TestCase):
         from backend.motion import headless
         if not headless.available():
             self.skipTest("Microsoft Edge is not installed")
+        if not ffmpeg_reachable():
+            self.skipTest("No FFmpeg reachable outside the app (the app supplies its managed copy)")
         tools, _, _ = registered(visible=False)
         pid = tools["imk_project_create"](name="Promo")["item"]["id"]
         sid = tools["imk_motion_generate"](project_id=pid, template="title_card",
@@ -313,6 +325,8 @@ class Headless(unittest.TestCase):
         from backend.motion import headless
         if not headless.available():
             self.skipTest("Microsoft Edge is not installed")
+        if not ffmpeg_reachable():
+            self.skipTest("No FFmpeg reachable outside the app (the app supplies its managed copy)")
         tools, _, _ = registered(visible=False)
         pid = tools["imk_project_create"](name="Promo")["item"]["id"]
         sids = [tools["imk_motion_generate"](project_id=pid, template="title_card",

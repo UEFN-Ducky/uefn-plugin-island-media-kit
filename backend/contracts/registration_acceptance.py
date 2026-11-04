@@ -42,7 +42,8 @@ def run_registration_acceptance(register, manifest, MemoryData, expected_actions
     # These MCP tools also show the agent the pictures; their panel RPC returns the same data without.
     picture_tools={"imk_media_frames","imk_media_add_picture"}
     for name in expected:
-        assert tools[name] is rpc[name] or name in picture_tools, "MCP and RPC use different functions: "+name
+        # The agent's tool is the RPC function or its compacting wrapper (automation/compact.py).
+        assert getattr(tools[name], "__wrapped__", tools[name]) is rpc[name] or name in picture_tools, "MCP and RPC use different functions: "+name
         assert options[name].get("listener") is False, "Unexpected listener: "+name
     automation=copy.deepcopy(manifest["contributes"]["automations"])
     from ..gateway.artwork_materialize_registration import CONTRIBUTIONS

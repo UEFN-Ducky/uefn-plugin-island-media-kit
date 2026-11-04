@@ -69,9 +69,9 @@ const CLIP0={speed:1,volume:1,muted:false,fadeIn:0,fadeOut:0,opacity:1,scale:1,x
 const HUES=[48,200,330,140,20,270];
 const clen=c=>(c.out-c.in)/c.speed,cend=c=>c.start+clen(c);
 const ASPECTS={'16:9':[1280,720],'9:16':[720,1280],'1:1':[960,960],'4:5':[864,1080]};
-const EFFECTS=[['none','None',''],['flash','Flash','brightness(1.6)'],['pulse','Pulse','brightness(1.25)'],['vhs','VHS','contrast(1.2) saturate(1.4)'],['vapor','Vaporwave','hue-rotate(280deg) saturate(1.6)'],['chroma','Chromatic','saturate(2) contrast(1.1)'],['crash','Crash zoom','',1.3],['slow','Slow zoom','',1.12],['bw','Black & white','grayscale(1)'],['blur','Blur','blur(2px)'],['filmic','Filmic','sepia(.3) contrast(1.15)'],['glitch','Glitch','hue-rotate(-30deg) contrast(1.4)'],['shift','Color shift','hue-rotate(120deg)'],['comic','Comic','contrast(1.8) saturate(1.8)'],['vignette','Vignette','brightness(.8)'],['panLeft','Pan left','',1.1],['panRight','Pan right','',1.1],['panUp','Pan up','',1.1],['panDown','Pan down','',1.1],['shake','Camera shake',''],['strobe','Strobe','brightness(1.5)'],['letterbox','Letterbox',''],['mirror','Mirror',''],['pixelate','Pixelate',''],['glow','Glow','brightness(1.15)']];
+const EFFECTS=[['none','None',''],['flash','Flash','brightness(1.6)'],['pulse','Pulse','brightness(1.25)'],['vhs','VHS','contrast(1.2) saturate(1.4)'],['vapor','Vaporwave','hue-rotate(280deg) saturate(1.6)'],['chroma','Chromatic','saturate(2) contrast(1.1)'],['crash','Crash zoom','',1.3],['slow','Slow zoom','',1.12],['bw','Black & white','grayscale(1)'],['blur','Blur','blur(2px)'],['filmic','Filmic','sepia(.3) contrast(1.15)'],['glitch','Glitch','hue-rotate(-30deg) contrast(1.4)'],['shift','Color shift','hue-rotate(120deg)'],['comic','Comic','contrast(1.8) saturate(1.8)'],['vignette','Vignette','brightness(.8)'],['panLeft','Pan left','',1.1],['panRight','Pan right','',1.1],['panUp','Pan up','',1.1],['panDown','Pan down','',1.1],['shake','Camera shake',''],['strobe','Strobe','brightness(1.5)'],['letterbox','Letterbox',''],['mirror','Mirror',''],['pixelate','Pixelate',''],['glow','Glow','brightness(1.15)'],['grain','Film grain',''],['blurIn','Focus in',''],['punch','Beat punch','',1.08]];
 const PANS={panLeft:[-1,0],panRight:[1,0],panUp:[0,-1],panDown:[0,1]};
-const TRANS=[['none','None','⌀'],['cross','Crossfade','⇄'],['dipBlack','Dip to black','◐'],['dipWhite','Dip to white','◑'],['wipe','Wipe','▤'],['wipeDown','Wipe down','▥'],['iris','Iris','◯'],['slide','Slide','⇥'],['push','Push','⇉'],['zoom','Zoom in','⤢'],['pixelate','Pixelate','▦']];
+const TRANS=[['none','None','⌀'],['cross','Crossfade','⇄'],['dipBlack','Dip to black','◐'],['dipWhite','Dip to white','◑'],['wipe','Wipe','▤'],['wipeDown','Wipe down','▥'],['iris','Iris','◯'],['slide','Slide','⇥'],['push','Push','⇉'],['zoom','Zoom in','⤢'],['pixelate','Pixelate','▦'],['wipeLeft','Wipe left','◧'],['wipeUp','Wipe up','⬒'],['split','Split','⇹'],['diagonal','Diagonal','◩'],['clock','Clock','◔'],['slideRight','Slide right','⇤'],['slideUp','Slide up','⇡'],['slideDown','Slide down','⇣'],['whip','Whip pan','➠'],['zoomOut','Zoom out','⤡'],['spin','Spin','↻'],['blurDissolve','Blur dissolve','◌']];
 const OUTROS=[['none','None','⌀'],['cross','Fade out','⇄'],['dipBlack','Fade to black','◐'],['dipWhite','Fade to white','◑'],['pixelate','Pixelate out','▦']];
 const PIXEL_BLOCK=(W,H)=>Math.max(4,Math.round(Math.min(W,H)/24));
 const RESOLUTIONS=[[480,'480p'],[720,'720p'],[1080,'1080p'],[1440,'1440p · 2K'],[2160,'2160p · 4K']];
@@ -89,7 +89,7 @@ const HW=20;
 
 // The wizard (wizard.js), the voice-over panel (voiceover.js) and the studio tabs (studio.js) are mixed in when their scripts loaded.
 const WITH=name=>(typeof window!=='undefined'&&window[name])||(B=>B);
-class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWizardMixin')(React.Component))) {
+class Component extends WITH('IMKGizmoMixin')(WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWizardMixin')(React.Component)))) {
   render(){return IMKTemplate.render(this.renderVals(),this)}
   state={tab:'thumbs',...DEF_T(),busy:false,safe:false,projects:[],pid:null,projName:'',menuOpen:false,saveState:'',...DEF_V(),pps:40,snap:true,ripple:false,tool:'select',rightTab:'inspect',analyzing:false,aProg:0,aStage:'',importing:0,copied:false,snapX:null,recUrl:null,lOpen:true,lTab:'media',rOpen:true,rTab:'adjust',exportOpen:false,exportKind:'prores',toast:null,hoverT:null,tlH:null,float:false,fw:null,histOpen:false,histFilter:'all',seqMenu:false};
   boxWrap=React.createRef();canvasRef=React.createRef();viewerRef=React.createRef();mainRef=React.createRef();tlRef=React.createRef();cache={};pool={};imgs={};tNow=0;histories=new Map();
@@ -535,7 +535,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
     this.sync(this.tNow,s.playing);
     // Paused: the canvas only redraws when the time, the edit or a source frame changed; an idle editor costs nothing.
     const seeking=Object.values(this.pool).some(e=>e.seeking||e.readyState<2);
-    if(s.playing||this.dirty||seeking||this.lastDrawT!==this.tNow){this.draw(this.tNow);this.dirty=seeking;this.lastDrawT=this.tNow}};
+    if(s.playing||this.dirty||seeking||this.lastDrawT!==this.tNow){this.draw(this.tNow);this.dirty=seeking;this.lastDrawT=this.tNow}if(this.gizmoTick)this.gizmoTick()};
   el(c,m){let e=this.pool[c.id];if(e&&e._url===m.url)return e;if(e)e.pause();e=document.createElement(m.kind==='audio'?'audio':'video');e.preload=m.source_kind==='linked'?'none':'auto';e.playsInline=true;e.crossOrigin='anonymous';e.preservesPitch=true;const mark=()=>{this.dirty=true;if(e.readyState>=3)e._stallIgnored=false};e.addEventListener('seeked',mark);e.addEventListener('loadeddata',mark);e.addEventListener('canplay',mark);e.src=m.url;e._url=m.url;this.pool[c.id]=e;if(this.actx)this.connect(e);return e}
   sync(t,playing){const s=this.state,ids=new Set();
     for(const c of s.clips){const m=this.md(c.mediaId);if(!m||!m.url||(m.kind!=='video'&&m.kind!=='audio'))continue;ids.add(c.id);const e=this.el(c,m),Ln=clen(c),p=t-c.start,act=p>=0&&p<Ln;
@@ -555,8 +555,9 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
       for(const c of on){const Ln=clen(c),p=t-c.start;if(p<0||p>=Ln)continue;let a=c.opacity;if(c.fadeIn&&p<c.fadeIn)a*=p/c.fadeIn;if(c.fadeOut&&Ln-p<c.fadeOut)a*=(Ln-p)/c.fadeOut;
         let tr=null,k=1;if(c.trans&&c.trans!=='none'&&p<c.transDur){k=p/c.transDur;tr=c.trans}
         let to=null,ko=0;const od=Math.min(c.transOutDur||.5,Ln);if(c.transOut&&c.transOut!=='none'&&Ln-p<od){ko=1-(Ln-p)/od;to=c.transOut}
-        if(tr&&tr!=='dipBlack'&&tr!=='dipWhite'){const prev=on.find(q=>q!==c&&Math.abs(cend(q)-c.start)<.05);if(prev)this.composite(x,prev,clen(prev)-.001,prev.opacity,W,H,tr==='push'?'pushPrev':tr==='pixelate'?'pixelPrev':null,k)}
-        this.composite(x,c,p,a,W,H,tr,k,to,ko)}}
+        if(tr&&tr!=='dipBlack'&&tr!=='dipWhite'){const prev=on.find(q=>q!==c&&Math.abs(cend(q)-c.start)<.05);if(prev)this.composite(x,prev,clen(prev)-.001,prev.opacity,W,H,tr==='push'?'pushPrev':tr==='whip'?'whipPrev':tr==='pixelate'?'pixelPrev':null,k)}
+        const A=c.anim&&c.anim.length&&window.IMKAnim?window.IMKAnim.at(c,p):null;
+        this.composite(x,A?A.clip:c,p,A?a*A.opacity:a,W,H,tr,k,to,ko)}}
     if(!s.clips.length){x.fillStyle='var(--border-light)';x.font='500 '+Math.round(W/48)+'px Geist, sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('Drop footage onto the timeline to start editing',W/2,H/2)}
     x.restore()}
   pixelateLayer(L,W,H,B){const w=Math.max(1,Math.ceil(W/B)),h=Math.max(1,Math.ceil(H/B));if(!this.pxCv||this.pxCv.width!==w||this.pxCv.height!==h)this.pxCv=mk(w,h);const px=this.pxCv.getContext('2d');px.imageSmoothingEnabled=true;px.clearRect(0,0,w,h);px.drawImage(L,0,0,w,h);
@@ -567,14 +568,23 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
     else if(to==='pixelate')this.pixelateLayer(L,W,H,ko<.4?Math.max(2,Math.floor(blk/3)):blk);
     x.save();x.globalCompositeOperation=c.blend||'source-over';let al=a;if(tr==='pixelate')al*=k;if(to==='cross'||to==='pixelate')al*=1-ko;
     if(tr==='cross')al*=k;if(tr==='wipe'){x.beginPath();x.rect(0,0,W*e,H);x.clip()}if(tr==='wipeDown'){x.beginPath();x.rect(0,0,W,H*e);x.clip()}if(tr==='iris'){x.beginPath();x.arc(W/2,H/2,e*Math.hypot(W,H)/2,0,Math.PI*2);x.clip()}if(tr==='slide'||tr==='push')x.translate((1-e)*W,0);if(tr==='pushPrev')x.translate(-e*W,0);if(tr==='zoom'){const z=.6+.4*e;x.translate(W/2,H/2);x.scale(z,z);x.translate(-W/2,-H/2);al*=k}
+    const ef=1-Math.pow(1-k,5);
+    if(tr==='wipeLeft'){x.beginPath();x.rect(W*(1-e),0,W*e,H);x.clip()}if(tr==='wipeUp'){x.beginPath();x.rect(0,H*(1-e),W,H*e);x.clip()}if(tr==='split'){x.beginPath();x.rect(W*(1-e)/2,0,W*e,H);x.clip()}
+    if(tr==='diagonal'){const d=2*e;x.beginPath();x.moveTo(0,0);if(d<=1){x.lineTo(W*d,0);x.lineTo(0,H*d)}else{x.lineTo(W,0);x.lineTo(W,H*(d-1));x.lineTo(W*(d-1),H);x.lineTo(0,H)}x.closePath();x.clip()}
+    if(tr==='clock'){x.beginPath();x.moveTo(W/2,H/2);x.arc(W/2,H/2,Math.hypot(W,H),-Math.PI/2,-Math.PI/2+e*Math.PI*2);x.closePath();x.clip()}
+    if(tr==='slideRight')x.translate(-(1-e)*W,0);if(tr==='slideUp')x.translate(0,(1-e)*H);if(tr==='slideDown')x.translate(0,-(1-e)*H);
+    if(tr==='whip'){x.translate((1-ef)*W,0);if(k<.7)x.filter='blur(6px)'}if(tr==='whipPrev')x.translate(-ef*W,0);
+    if(tr==='zoomOut'){const z=1.5-.5*e;x.translate(W/2,H/2);x.scale(z,z);x.translate(-W/2,-H/2);al*=k}
+    if(tr==='spin'){const z=.6+.4*e;x.translate(W/2,H/2);x.rotate(-(1-e)*Math.PI/2);x.scale(z,z);x.translate(-W/2,-H/2);al*=k}
+    if(tr==='blurDissolve'){al*=k;x.filter='blur('+((1-k)*10).toFixed(2)+'px)'}
     x.globalAlpha=clamp(al,0,1);x.drawImage(L,0,0);x.restore();
     if(tr==='dipBlack'||tr==='dipWhite'){x.save();x.globalAlpha=1-k;x.fillStyle=tr==='dipBlack'?'var(--bg)':'var(--fg-inverse)';x.fillRect(0,0,W,H);x.restore()}
     if(to==='dipBlack'||to==='dipWhite'){x.save();x.globalAlpha=clamp(ko,0,1);x.fillStyle=to==='dipBlack'?'var(--bg)':'var(--fg-inverse)';x.fillRect(0,0,W,H);x.restore()}}
   renderClip(x,c,p,W,H){const st=c.in+p*c.speed,fx=c.effect||'none';let zs=1,br=1,dx=0,dy=0;
-    if(fx==='crash')zs=1+.3*(1-Math.pow(1-Math.min(1,p/.25),3));if(fx==='slow')zs=1+.035*p;if(fx==='pulse')br=1+.2*Math.max(0,Math.sin(p*Math.PI*2));if(fx==='strobe')br=(p*8)%1<.5?1.8:1;
+    if(fx==='crash')zs=1+.3*(1-Math.pow(1-Math.min(1,p/.25),3));if(fx==='slow')zs=1+.035*p;if(fx==='pulse')br=1+.2*Math.max(0,Math.sin(p*Math.PI*2));if(fx==='strobe')br=(p*8)%1<.5?1.8:1;if(fx==='punch')zs=1+.08*Math.max(0,1-(p%.5)/.15);
     if(PANS[fx]){zs=1.1;const Ln=Math.max(.001,clen(c)),travel=.04*(1-2*Math.min(1,Math.max(0,p/Ln)));dx=-PANS[fx][0]*travel*W;dy=-PANS[fx][1]*travel*H}
     if(fx==='shake'){let r=Math.floor(p*30)*9301+49297;const rnd=()=>((r=(r*9301+49297)%233280)/233280);dx=(rnd()-.5)*2*.03*W;dy=(rnd()-.5)*2*.03*H}
-    const ex={bw:' grayscale(1)',blur:' blur(6px)',vapor:' hue-rotate(280deg) saturate(1.5)',shift:' hue-rotate('+Math.round((p*120)%360)+'deg)',filmic:' sepia(.25) contrast(1.12)',comic:' contrast(1.7) saturate(1.8)',vhs:' saturate(1.3) contrast(1.1)'}[fx]||'';
+    const ex={bw:' grayscale(1)',blur:' blur(6px)',vapor:' hue-rotate(280deg) saturate(1.5)',shift:' hue-rotate('+Math.round((p*120)%360)+'deg)',filmic:' sepia(.25) contrast(1.12)',comic:' contrast(1.7) saturate(1.8)',vhs:' saturate(1.3) contrast(1.1)',blurIn:p<.6?' blur('+((1-p/.6)*8).toFixed(2)+'px)':''}[fx]||'';
     x.save();x.filter='brightness('+(c.exp*br)+') contrast('+c.con+') saturate('+c.sat+')'+ex;
     if(c.kind==='text')this.drawText(x,c,W,H,zs);
     else{const m=this.md(c.mediaId);if(!m||m.kind==='audio'){x.restore();return false}let src=null,sw=0,sh=0;
@@ -589,6 +599,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
     x.save();x.globalCompositeOperation='source-atop';
     if(c.temp){x.globalAlpha=Math.abs(c.temp)/100*.4;x.fillStyle=c.temp>0?'var(--amber)':'var(--amber)';x.fillRect(0,0,W,H)}
     if(fx==='vapor'){x.globalAlpha=.18;x.fillStyle='var(--amber)';x.fillRect(0,0,W,H)}
+    if(fx==='grain'){if(!this.grainCv)this.grainCv=[0,1,2].map(i=>{const g=mk(256,256),gx=g.getContext('2d'),d=gx.createImageData(256,256);let r=i*7919+1;for(let j=0;j<d.data.length;j+=4){r=(r*16807)%2147483647;const v=r%256;d.data[j]=d.data[j+1]=d.data[j+2]=v;d.data[j+3]=255}gx.putImageData(d,0,0);return g});x.globalAlpha=.09;x.fillStyle=x.createPattern(this.grainCv[Math.floor(p*24)%3],'repeat');x.fillRect(0,0,W,H)}
     if(fx==='vhs'){x.globalAlpha=.2;x.fillStyle='var(--bg)';for(let y=0;y<H;y+=4)x.fillRect(0,y,W,2);x.globalAlpha=.12;x.fillStyle='var(--fg-inverse)';x.fillRect(0,((p*.35)%1)*H,W,H*.04)}
     if(fx==='flash'){const f=1-((p%1)/.25);if(f>0){x.globalAlpha=f*.85;x.fillStyle='var(--fg-inverse)';x.fillRect(0,0,W,H)}}
     if(fx==='letterbox'){x.globalAlpha=1;x.fillStyle='var(--bg)';const bar=Math.round(H*.1255);x.fillRect(0,0,W,bar);x.fillRect(0,H-bar,W,bar)}
@@ -658,6 +669,8 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
   toggleLane(id,k){this.setState(st=>({lanes:st.lanes.map(l=>l.id===id?{...l,[k]:!l[k]}:l)}))}
   selClip(){const s=this.state;return s.clips.find(c=>c.id===s.sel[0])}
   applyEffect(id){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a video, image or text clip first');return}this.setClip(c.id,{effect:id});this.setState({rOpen:true})}
+  applyAnim(id){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a clip first');return}
+    const keys=id==='none'?[]:(window.IMKAnim&&window.IMKAnim.preset(id,clen(c)))||[];this.setClip(c.id,{anim:keys})}
   applyOutro(id){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a clip first');return}this.setClip(c.id,{transOut:id,transOutDur:c.transOutDur||.5})}
   applyTrans(id){if(this.state.trEdge==='out'){if(OUTROS.some(([k])=>k===id))return this.applyOutro(id);this.toast('Outros can fade out, fade to black or white, or pixelate out');return}const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a clip, or click ⇄ between two clips');return}this.setClip(c.id,{trans:id,transDur:c.transDur||.5})}
   applyFilter(v){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a video or image clip first');return}this.setClip(c.id,v)}
@@ -706,6 +719,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
     const thumb=fr?'url('+fr+')':'linear-gradient(135deg,var(--purple-dim),var(--blue-dim))';
     const fxTiles=EFFECTS.map(([id,label,css,z])=>TI({label,img:thumb,hasImg:id!=='none',filter:css||'none',tf:z?'scale('+z+')':'none',hasGlyph:id==='none',glyph:'⌀',ring:sc&&(sc.effect||'none')===id?RING:'none',onClick:()=>this.applyEffect(id)}));
     const trTiles=TRANS.map(([id,label,g])=>TI({label,hasGlyph:true,glyph:g,ring:sc&&(sc.trans||'none')===id?RING:'none',onClick:()=>this.applyTrans(id)}));
+    const anTiles=(window.IMKAnim?window.IMKAnim.NAMES:[]).map(([id,label])=>TI({label,hasGlyph:true,glyph:'✧',ring:sc&&id==='none'&&!(sc.anim&&sc.anim.length)?RING:'none',onClick:()=>this.applyAnim(id)}));
     const outTiles=OUTROS.map(([id,label,g])=>TI({label,hasGlyph:true,glyph:g,ring:sc&&(sc.transOut||'none')===id?RING:'none',onClick:()=>this.applyOutro(id)}));
     const flTiles=FILTERS.map(([id,label,v])=>TI({label,img:thumb,hasImg:true,filter:fcss(v),ring:sc&&sc.exp===v.exp&&sc.con===v.con&&sc.sat===v.sat&&(sc.temp||0)===v.temp?RING:'none',onClick:()=>this.applyFilter(v)}));
     const txTiles=TEXTP.map(p=>TI({label:p.name,hasSample:true,sample:p.text,font:fontCss(p.font),weight:String(p.weight||800),color:p.color,stroke:p.outline?'1px '+p.outlineColor:'0',sbg:p.bg||'transparent',bgc:'var(--bg)',onClick:()=>this.addText(p),onDragStart:e=>{e.dataTransfer.setData('text/plain','text:'+p.id);e.dataTransfer.effectAllowed='copy'}}));
@@ -745,7 +759,7 @@ class Component extends WITH('IMKStudioMixin')(WITH('IMKVoiceMixin')(WITH('IMKWi
             :[Bk('tiles',{min:'68px',items:trTiles}),S('Blend length','transDur',.1,2,.05,1,'s',.5),Bk('note',{text:'Blends from the clip before. On the first clip it is the intro, from black. A longer blend mixes the two shots for longer.'})])]],
         speed:['Speed',[S('Speed','speed',25,400,5,100,'%',1),SG('Presets',[[.5,'0.5×'],[1,'1×'],[1.5,'1.5×'],[2,'2×'],[4,'4×']],sc.speed,k=>this.setClip(sc.id,{speed:k})),Bk('note',{text:'Clip length on timeline: '+clen(sc).toFixed(2)+'s'})]],
         audio:['Audio',[S('Volume','volume',0,100,1,100,'%',1),SG('Mute',[[false,'Off'],[true,'On']],!!sc.muted,k=>this.setClip(sc.id,{muted:k})),S('Fade in','fadeIn',0,3,.1,1,'s',0),S('Fade out','fadeOut',0,3,.1,1,'s',0)]],
-        transform:['Transform',[S('Scale','scale',25,300,1,100,'%',1),S('Position X','x',-50,50,.5,1,'%',0),S('Position Y','y',-50,50,.5,1,'%',0),S('Rotation','rot',-180,180,1,1,'°',0),...(scKind==='text'?[]:[SG('Fit',[['contain','Fit'],['cover','Fill']],sc.fit||'contain',k=>this.setClip(sc.id,{fit:k})),SG('Flip',[[false,'Normal'],[true,'Mirrored']],!!sc.flip,k=>this.setClip(sc.id,{flip:k}))]),Bk('button',{text:'↺  Reset transform',onClick:()=>this.setClip(sc.id,{scale:1,x:0,y:0,rot:0,flip:false})})]],
+        transform:['Transform',[S('Scale','scale',25,300,1,100,'%',1),S('Position X','x',-50,50,.5,1,'%',0),S('Position Y','y',-50,50,.5,1,'%',0),S('Rotation','rot',-180,180,1,1,'°',0),...(scKind==='text'?[]:[SG('Fit',[['contain','Fit'],['cover','Fill']],sc.fit||'contain',k=>this.setClip(sc.id,{fit:k})),SG('Flip',[[false,'Normal'],[true,'Mirrored']],!!sc.flip,k=>this.setClip(sc.id,{flip:k}))]),Bk('button',{text:'↺  Reset transform',onClick:()=>this.setClip(sc.id,{scale:1,x:0,y:0,rot:0,flip:false})}),Bk('note',{text:'Animation: how it moves while on screen. Drag it in the preview to place it; the animation plays around that spot.'}),Bk('tiles',{min:'86px',items:anTiles})]],
         text:['Text',[Bk('text',{label:'Content',value:sc.text||'',onChange:e=>this.setClip(sc.id,{text:e.target.value})}),SG('Font',FONTS,sc.font||'Geist',k=>this.setClip(sc.id,{font:k})),S('Size','size',16,220,1,1,'px',56),swatch('Color','color',COLORS,false),S('Outline','outline',0,16,1,1,'px',0),swatch('Outline color','outlineColor',COLORS,false),swatch('Background','bg',['color-mix(in srgb, var(--bg) 75%, transparent)',...COLORS],true),SG('Align',[['left','Left'],['center','Center'],['right','Right']],sc.align||'center',k=>this.setClip(sc.id,{align:k})),S('Vertical position','ty',5,95,1,100,'%',.5),SG('Glow',[[false,'Off'],[true,'On']],!!sc.glow,k=>this.setClip(sc.id,{glow:k}))]]};
       rTabs=scKind==='text'?['text','effects','fade','transition','transform','adjust']:scKind==='audio'?['audio','speed','fade']:scKind==='image'?['adjust','effects','fade','transition','transform']:['adjust','effects','fade','transition','speed','audio','transform'];
       const cur=rTabs.includes(s.rTab)?s.rTab:rTabs[0];rightTitle=P[cur][0];rightBlocks=P[cur][1];

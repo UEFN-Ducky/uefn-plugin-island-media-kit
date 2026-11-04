@@ -2,6 +2,7 @@
 PAN_ZOOM=1.1
 PAN_TRAVEL=.04
 SHAKE_AMPLITUDE=.03
+PUNCH_ZOOM=1.08  # zoom punch: +8 % on every half second, easing back over 0.15 s
 
 def pan_direction(effect):
     return {"panLeft":(-1,0),"panRight":(1,0),"panUp":(0,-1),"panDown":(0,1)}.get(effect)
@@ -11,6 +12,8 @@ def zoom_bound(effect, length):
         return 1.3
     if effect=="slow":
         return 1+.035*length
+    if effect=="punch":
+        return PUNCH_ZOOM
     if pan_direction(effect):
         return PAN_ZOOM
     return 1.
@@ -44,7 +47,7 @@ def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None):
     if effect=="mirror":
         x="if(lt(X,W/2),X,W-1-X)"
         return "geq=r='r("+x+",Y)':g='g("+x+",Y)':b='b("+x+",Y)':a='alpha("+x+",Y)'"
-    if effect not in ("crash","slow","shake") and not pan_direction(effect):
+    if effect not in ("crash","slow","shake","punch") and not pan_direction(effect):
         return None
     if not size or not fps:
         raise ValueError("Geometry effects need the layer size and frame rate.")
@@ -70,7 +73,10 @@ def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None):
         out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
         return ("zoompan=z="+render(bound)+":x='(iw-iw/zoom)/2-"+shift_x+"':y='(ih-ih/zoom)/2-"+shift_y+
             "':d=1:s="+str(out_w)+"x"+str(out_h)+":fps="+str(fps))
-    scale="(1+0.3*(1-pow(1-min(1,"+clock+"/0.25),3)))" if effect=="crash" else "(1+0.035*"+clock+")"
+    if effect=="punch":
+        scale="(1+0.08*max(0,1-mod("+clock+",0.5)/0.15))"
+    else:
+        scale="(1+0.3*(1-pow(1-min(1,"+clock+"/0.25),3)))" if effect=="crash" else "(1+0.035*"+clock+")"
     out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
     # zoom = magnification of the base content: the bound-scaled layer shows 1x at zoom=1.
     return ("zoompan=z='"+scale+"':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s="

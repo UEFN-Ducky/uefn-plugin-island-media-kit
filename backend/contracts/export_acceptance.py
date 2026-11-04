@@ -26,7 +26,8 @@ def run(contracts, edit, media, render):
             return decorate
 
     install(CaptureAPI(), f.actions, _node_handler)
-    assert all(tools[name] is rpc[name] for name in tools)
+    # An agent's tool is the RPC function itself or its compacting wrapper (automation/compact.py).
+    assert all(getattr(tools[name], "__wrapped__", tools[name]) is rpc[name] for name in tools)
     args = dict(project_id=f.pid, sequence_id=f.sid, kind="webm",
                 expected_revision=f.doc()["revision"])
     created = tools["imk_render_create"](**args)
