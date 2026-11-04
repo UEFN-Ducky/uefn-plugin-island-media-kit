@@ -20,6 +20,7 @@ import time
 import uuid
 from ..render.runtime import _helper, _NO_WINDOW, _probe, _names, runtime_status
 from .probe import inspect_source
+from .previews import waveform_filter
 from ..contracts import lossless_source_stat
 
 CHUNK = 8 * 1024 * 1024
@@ -47,9 +48,16 @@ def _replace(part, target, tries=8):
             time.sleep(.05 * (attempt + 1))
 
 
-def proxy_encoders(encoders):
-    """Fastest available 720p preview encoders first; each is tried until one succeeds."""
+def proxy_encoders(encoders, alpha=False):
+    """Fastest available 720p preview encoders first; each is tried until one succeeds.
+
+    A source with transparency (ProRes 4444, QuickTime Animation, VP9 WebM with alpha) gets a
+    VP9 yuva420p WebM proxy first: the panel previews the proxy, and an H.264 proxy turned
+    every transparent layer into a black box over the lanes beneath it."""
     rows=[]
+    if alpha and "libvpx-vp9" in encoders:
+        rows.append(("libvpx-vp9-alpha","webm",["-c:v","libvpx-vp9","-deadline","realtime","-cpu-used","8",
+            "-crf","36","-b:v","0","-g","60","-pix_fmt","yuva420p","-auto-alt-ref","0"]))
     if "h264_nvenc" in encoders:
         rows.append(("h264_nvenc","mp4",["-c:v","h264_nvenc","-preset","p1","-tune","ll","-rc","vbr","-cq","30","-b:v","0","-pix_fmt","yuv420p"]))
     if "h264_qsv" in encoders:
@@ -507,7 +515,7 @@ def build(api, core):
             wave=None
             if metadata.get("has_audio"):
                 update("waveform",0)
-                wave=derivative(ff+["-filter_complex","[0:a:0]aformat=channel_layouts=mono,aresample=1000,showwavespic=s=720x64:colors=white,format=rgba[preview]",
+                wave=derivative(ff+["-filter_complex",waveform_filter(duration),
                     "-map","[preview]","-frames:v","1","-c:v","png","-f","image2pipe","pipe:1"],
                     "wave.png","image/png",duration,"waveform")
             # Preserve independently observed metadata and previews if proxy encoding fails.
@@ -532,9 +540,13 @@ def build(api, core):
                 if not encoder_probe.get("ok"):
                     raise ValueError("Proxy encoder probe failed.")
                 encoders=_names(encoder_probe["text"])
-                candidates=proxy_encoders(encoders)
+                candidates=proxy_encoders(encoders,alpha=bool(metadata.get("has_alpha")))
                 if not candidates:
                     raise ValueError("No managed H264/VP9 proxy encoder is available.")
+                # libvpx decodes a WebM's alpha plane; the built-in VP8/VP9 decoders drop it.
+                from ..render.graph import source_decoder
+                decoder=source_decoder(dict(metadata,kind="video")) if metadata.get("has_alpha") else []
+                ff_in=ff[:-2]+decoder+ff[-2:]
                 attempts=[]
                 failure=None
                 for label,extension,video_args in candidates:
@@ -544,7 +556,7 @@ def build(api, core):
                     if target is not None and target.exists():
                         target.unlink()
                     try:
-                        proxy=derivative(ff+["-map","0:v:0","-map","0:a:0?","-vf","scale=-2:min(720\\,ih)"]+video_args+
+                        proxy=derivative(ff_in+["-map","0:v:0","-map","0:a:0?","-vf","scale=-2:min(720\\,ih)"]+video_args+
                             audio_args+mux_args+["-f",extension,"pipe:1"],
                             "proxy-720p."+extension,"video/"+extension,duration,"proxy",local_path=target)
                         attempts.append(dict(encoder=label,ok=True))

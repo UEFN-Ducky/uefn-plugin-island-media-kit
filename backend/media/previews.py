@@ -1,6 +1,7 @@
 """Bounded native preview decoding of integrity-checked scoped media bytes."""
 from __future__ import annotations
 import hashlib
+import math
 import struct
 import subprocess
 import threading
@@ -9,6 +10,25 @@ from ..render.runtime import _helper, _NO_WINDOW
 
 _LIMIT = 16 * 1024 * 1024
 _SLOTS = threading.BoundedSemaphore(2)
+WAVE_W, WAVE_H = 720, 64
+
+
+def waveform_filter(duration):
+    """The waveform picture's filter graph for a source of ``duration`` seconds.
+
+    showwavespic needs at least one sample per pixel column ("Too few samples" and no picture
+    otherwise), so the usual 1 kHz resample left every sound under 0.72 s without a waveform,
+    unverified, and its video unexportable. Short sounds are resampled finer so a 0.04 s click
+    still spans the picture; apad is the floor for anything shorter still."""
+    try:
+        seconds = float(duration)
+    except (TypeError, ValueError):
+        seconds = 0.
+    rate = 1000
+    if 0 < seconds < WAVE_W * 1.05 / rate:
+        rate = min(48000, int(math.ceil(WAVE_W * 1.05 / seconds)))
+    return ("[0:a:0]aformat=channel_layouts=mono,aresample=%d,apad=whole_len=%d,"
+            "showwavespic=s=%dx%d:colors=white,format=rgba[preview]" % (rate, WAVE_W, WAVE_W, WAVE_H))
 
 def decode(data, asset, filters, audio=False, cancel=None):
     if not _SLOTS.acquire(False):

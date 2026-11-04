@@ -120,9 +120,11 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
     final = ("".join("[" + s + "]" for s in mix) + "amix=inputs=" + str(len(mix)) +
         ":duration=first:normalize=0,atrim=end_sample=" + str(sample_count) +
         ",apad=whole_len=" + str(sample_count))
-    if isinstance(loudness, dict):
+    if isinstance(loudness, dict) and selected:
         # EBU R128 loudness target (Epic's social spec is -14 LUFS); the sample
-        # extent is re-pinned after loudnorm's internal 192 kHz pass.
+        # extent is re-pinned after loudnorm's internal 192 kHz pass. A timeline with
+        # nothing audible stays plain silence: loudnorm turns pure silence into NaN,
+        # which the AAC encoder refuses (a silent MP4 export used to fail outright).
         final += (",loudnorm=I=" + _n(loudness.get("integrated", -14)) + ":TP=" + _n(loudness.get("true_peak", -1.5))
             + ":LRA=" + _n(loudness.get("lra", 11)) + ",aresample=48000:first_pts=0,atrim=end_sample="
             + str(sample_count) + ",apad=whole_len=" + str(sample_count))

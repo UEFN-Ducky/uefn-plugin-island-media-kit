@@ -19,6 +19,13 @@ from pathlib import Path
 from imk_runtime.media.export_audio import compile_audio, inspect_pcm, SR
 
 
+def managed_ffmpeg():
+    """The app's managed FFmpeg when installed on this PC, else one on PATH, else None."""
+    import shutil
+    local=Path(os.environ.get("LOCALAPPDATA",""))/"Programs"/"UEFN Ducky"/"_internal"/"tools"/"ffmpeg"/"ffmpeg.exe"
+    return str(local) if local.is_file() else shutil.which("ffmpeg")
+
+
 def fixture():
     return dict(range=dict(start=0), media=[dict(id="m", kind="audio", has_audio=True,
         audio_channels=1)], sequence=dict(lanes=[dict(id="A",hide=True),dict(id="muted",mute=True)],
@@ -57,6 +64,24 @@ class AudioTests(unittest.TestCase):
             self.assertEqual(len(compile_audio(request,{"m":0},SR*3,3)["clips"]),1)
         request=fixture(); request["media"][0]["has_audio"]=False
         self.assertFalse(compile_audio(request,{},SR*3,3)["clips"])
+
+    def test_silent_timeline_skips_loudnorm(self):
+        # loudnorm turns pure silence into NaN, which AAC refuses: a timeline with no sound
+        # (only video clips, or none) failed every MP4 export.
+        request=fixture(); request["media"][0]["has_audio"]=False
+        silent=";".join(compile_audio(request,{},SR*3,3,loudness={})["graph"])
+        self.assertNotIn("loudnorm",silent)
+        self.assertIn("[ex_silence]amix=inputs=1",silent)
+        loud=";".join(compile_audio(fixture(),{"m":0},SR*3,3,loudness={})["graph"])
+        self.assertIn("loudnorm=I=-14",loud)
+        ffmpeg=managed_ffmpeg()
+        if not ffmpeg:
+            self.skipTest("No FFmpeg on this PC")
+        with tempfile.TemporaryDirectory() as folder:
+            done=subprocess.run([ffmpeg,"-nostdin","-v","error","-xerror","-filter_complex",silent,"-map","[aout]",
+                "-c:a","aac","-b:a","256k","-ar","48000","-ac","2","-f","mp4",str(Path(folder)/"silent.mp4")],
+                capture_output=True,timeout=60)
+            self.assertEqual(done.returncode,0,done.stderr.decode(errors="replace"))
 
     def test_invalid_range_and_extent(self):
         for bad in (float("nan"),float("inf"),-1,True):

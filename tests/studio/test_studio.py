@@ -185,6 +185,77 @@ class Frames(unittest.TestCase):
         self.assertIsNone(bridge.claim()["job"])
 
 
+class IdlePanel(unittest.TestCase):
+    """A panel that counts as on screen but never picks a batch up hands the render to headless Edge
+    (it used to wait FRAME_WAIT and fail with 'keep its tab open')."""
+
+    class FakeHeadless:
+        def __init__(self):
+            self.prepared, self.calls = None, []
+
+        def prepare(self, html, times, size):
+            self.prepared = (html, list(times), size)
+
+        def __call__(self, html, t, index, size):
+            self.calls.append(index)
+            return b"edge%d" % index
+
+    def test_unclaimed_first_batch_goes_to_headless(self):
+        bridge = studio.FrameBridge(wait=10, claim_wait=.2)
+        edge = self.FakeHeadless()
+        r = studio.Rasterizer(bridge, edge, lambda: True)
+        times = [i / 30 for i in range(40)]
+        r.prepare("<canvas>", times, (4, 2))
+        started = time.monotonic()
+        got = [r("<canvas>", t, i, (4, 2)) for i, t in enumerate(times)]
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(got, [b"edge%d" % i for i in range(40)])
+        self.assertEqual(edge.prepared, ("<canvas>", times, (4, 2)))
+        self.assertIsNone(bridge.claim()["job"])  # the abandoned job is withdrawn
+
+    def test_panel_that_drew_then_stopped_still_fails(self):
+        bridge = studio.FrameBridge(wait=10, claim_wait=.2)
+        edge = self.FakeHeadless()
+        r = studio.Rasterizer(bridge, edge, lambda: True)
+        times = [i / 30 for i in range(studio.BATCH + 5)]
+        r.prepare("<canvas>", times, (1, 1))
+        done = threading.Event()
+
+        def panel_one_batch():
+            while not done.is_set():
+                job = bridge.claim()["job"]
+                if job:
+                    for f in job["frames"]:
+                        bridge.put(f["id"], base64.b64encode(bytes([1, 2, 3, 255])).decode())
+                    return
+                time.sleep(.01)
+        threading.Thread(target=panel_one_batch, daemon=True).start()
+        try:
+            for i in range(studio.BATCH):
+                self.assertEqual(len(r("<canvas>", times[i], i, (1, 1))), 4)
+            with self.assertRaises(RuntimeError) as caught:
+                r("<canvas>", times[studio.BATCH], studio.BATCH, (1, 1))
+        finally:
+            done.set()
+        self.assertIn("keep its tab open", str(caught.exception))
+        self.assertEqual(edge.calls, [])  # frames already drawn by the panel are never mixed with Edge's
+
+    def test_claimed_batch_waits_for_a_slow_panel(self):
+        bridge = studio.FrameBridge(wait=5, claim_wait=.2)
+
+        def slow_panel():
+            while True:
+                job = bridge.claim()["job"]
+                if job:
+                    time.sleep(.6)  # longer than claim_wait, shorter than wait
+                    bridge.put(job["frames"][0]["id"] if job.get("frames") else job["id"],
+                               base64.b64encode(bytes([9, 9, 9, 255])).decode())
+                    return
+                time.sleep(.01)
+        threading.Thread(target=slow_panel, daemon=True).start()
+        self.assertEqual(bridge.rasterize("<canvas>", 0, 0, (1, 1)), bytes([9, 9, 9, 255]))
+
+
 class Headless(unittest.TestCase):
     def test_batches_per_edge_run(self):
         from backend.motion.headless import HeadlessRasterizer

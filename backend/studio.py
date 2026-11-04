@@ -24,10 +24,17 @@ from pathlib import Path
 from .motion import headless
 
 FRAME_WAIT = 20.0
+# A panel that counts as on screen but never picks a batch up (its tab hidden behind another,
+# a minimized window) is given this long before headless Edge draws the render instead.
+CLAIM_WAIT = 4.0
 BATCH = 30
 CHUNK = 8 * 1024 * 1024
 NO_PANEL = dict(ok=False, code="no_rasterizer",
                 error="Motion frames need Microsoft Edge, or the Island Media Kit panel open on screen.")
+
+
+class PanelIdle(RuntimeError):
+    """The panel was asked for a batch of frames and never picked it up."""
 
 
 class FrameBridge:
@@ -36,20 +43,26 @@ class FrameBridge:
     A render that calls ``prepare(html, times, size)`` first gets its frames in batches: one job
     asks for up to ``batch`` frames (``frames: [{id, index, t}]``) and the panel puts each one back
     as PNG (or raw RGBA) under its frame id ``<job>:<index>``. Without prepare a job is one frame.
+    A job nobody claims within ``claim_wait`` raises PanelIdle; ``drawn`` counts the frames the
+    panel has put since the last prepare.
     """
 
-    def __init__(self, notify=lambda: None, wait=FRAME_WAIT, batch=BATCH):
+    def __init__(self, notify=lambda: None, wait=FRAME_WAIT, batch=BATCH, claim_wait=CLAIM_WAIT):
         self.cv = threading.Condition()
         self.want = None      # the job the panel should draw
         self.pending = set()  # its frame indexes not yet put
         self.got = {}         # index -> frame bytes, for the current render
         self.plan = None      # (html, times, size) from prepare
-        self.notify, self.wait, self.batch = notify, wait, batch
+        self.claimed = False  # the panel has picked up the current job
+        self.posted_at = 0.
+        self.drawn = 0
+        self.notify, self.wait, self.batch, self.claim_wait = notify, wait, batch, claim_wait
 
     def prepare(self, html, times, size):
         with self.cv:
             self.plan = (str(html), list(times), (int(size[0]), int(size[1])))
             self.got.clear()
+            self.drawn = 0
 
     def __call__(self, html, t, index, size):
         return self.rasterize(html, t, index, size)
@@ -67,6 +80,7 @@ class FrameBridge:
                 self.want = dict(id=jid, html=str(html), w=w, h=h, index=int(index), t=float(t),
                                  frames=[dict(id="%s:%d" % (jid, i), index=i, t=ft) for i, ft in frames])
                 self.pending = {i for i, _ in frames}
+                self.claimed, self.posted_at = False, time.monotonic()
                 self.cv.notify_all()
                 posted = True
             else:
@@ -75,15 +89,21 @@ class FrameBridge:
             self.notify()
         with self.cv:
             while index not in self.got:
-                left = deadline - time.monotonic()
+                now = time.monotonic()
+                if self.want is not None and not self.claimed and now - self.posted_at >= self.claim_wait:
+                    self.want, self.pending = None, set()
+                    raise PanelIdle("The Media Kit panel did not pick up the motion frames.")
+                left = deadline - now
                 if left <= 0:
                     self.want, self.pending = None, set()
                     raise RuntimeError("The Media Kit panel stopped drawing frames; keep its tab open.")
-                self.cv.wait(left)
+                self.cv.wait(left if self.claimed else min(left, max(.05, self.posted_at + self.claim_wait - now)))
             return self.got.pop(index)
 
     def claim(self):
         with self.cv:
+            if self.want:
+                self.claimed = True
             return dict(ok=True, job=dict(self.want) if self.want else None)
 
     def put(self, job_id, rgba_b64):
@@ -105,6 +125,8 @@ class FrameBridge:
                         error="Frame must be a %dx%d PNG or RGBA." % (job["w"], job["h"]))
         with self.cv:
             if self.want is job:
+                self.claimed = True
+                self.drawn += 1
                 self.pending.discard(index)
                 self.got[index] = raw
                 if not self.pending:
@@ -114,21 +136,34 @@ class FrameBridge:
 
 
 class Rasterizer:
-    """The panel draws while it is on screen; otherwise headless Edge does. Chosen once per render."""
+    """The panel draws while it is on screen; otherwise headless Edge does. Chosen once per render,
+    except that a panel which counts as visible but never picks up the first batch (drew nothing
+    this render) hands the whole render to headless Edge instead of failing after FRAME_WAIT."""
 
     def __init__(self, panel, headless, visible):
         self.panel, self.headless, self.visible = panel, headless, visible
         self.use = None
+        self.plan = None
 
     def pick(self):
         return self.panel if self.visible() else self.headless
 
     def prepare(self, html, times, size):
+        self.plan = (html, list(times), size)
         self.use = self.pick()
         self.use.prepare(html, times, size)
 
     def __call__(self, html, t, index, size):
-        return (self.use or self.pick())(html, t, index, size)
+        use = self.use or self.pick()
+        try:
+            return use(html, t, index, size)
+        except PanelIdle:
+            if use is not self.panel or getattr(self.panel, "drawn", 0):
+                raise RuntimeError("The Media Kit panel stopped drawing frames; keep its tab open.")
+            self.use = self.headless
+            if self.plan:
+                self.headless.prepare(*self.plan)
+            return self.headless(html, t, index, size)
 
 
 def place_at(actions, core):

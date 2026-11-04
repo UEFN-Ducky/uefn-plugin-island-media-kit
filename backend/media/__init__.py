@@ -574,7 +574,7 @@ def build(api, core):
             if previous and previous.get("asset_ref") == row.get("asset_ref") and previous.get("metadata_verified") is True and previous.get("metadata_sha256") == row.get("sha256"):
                 native_keys = ("metadata_verified", "metadata_origin", "decode_verified", "metadata_sha256",
                     "fps", "nativeFPS", "timebase", "duration", "w", "h", "has_audio", "audio_channels",
-                    "audio_sample_rate", "video_codec", "audio_codec", "codec", "container", "probe_version", "probed_at", "frame_refs", "wave_ref", "preview_origin", "preview_sha256")
+                    "audio_sample_rate", "video_codec", "audio_codec", "codec", "has_alpha", "container", "probe_version", "probed_at", "frame_refs", "wave_ref", "preview_origin", "preview_sha256")
                 row.update({k: previous[k] for k in native_keys if k in previous})
             video["media"] = [row if m.get("id") == mid else m for m in rows]
             if not any(m.get("id") == mid for m in rows):
@@ -638,7 +638,7 @@ def build(api, core):
         if not observed.get("ok"):
             return observed
         metadata = {k: v for k, v in observed.items() if k != "ok"}
-        from .previews import decode
+        from .previews import decode, waveform_filter
         kind = source["mime"].split("/")[0]
         # Decode complete input to EOF, so chunk integrity and process exit are checked.
         # A bounded waveform prevents an unbounded audio filter allocation.
@@ -654,7 +654,7 @@ def build(api, core):
                 return frames
             decoded.extend(("frame", raw) for raw in frames["images"])
         if metadata.get("has_audio"):
-            wave = decode(data, source, "[0:a:0]aformat=channel_layouts=mono,aresample=1000,showwavespic=s=720x64:colors=white,format=rgba[preview]", audio=True, cancel=cancelled)
+            wave = decode(data, source, waveform_filter(metadata["duration"]), audio=True, cancel=cancelled)
             if not wave.get("ok"):
                 return wave
             if len(wave["images"]) != 1:

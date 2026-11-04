@@ -70,6 +70,18 @@ class _Cadence:
 
 SAMPLE_PACKETS = 600
 
+_ALPHA_PIX = ("yuva", "rgba", "bgra", "argb", "abgr", "gbrap", "ya8", "ya16", "rgba64", "bgra64")
+
+
+def stream_has_alpha(stream):
+    """True when a video stream carries transparency: an alpha pixel format (ProRes 4444,
+    QuickTime Animation, PNG) or a WebM ``alpha_mode=1`` tag (VP8/VP9 keep alpha in a side
+    channel and report yuv420p)."""
+    stream = stream or {}
+    pix = str(stream.get("pix_fmt") or "").lower()
+    tag = str(stream.get("tag:alpha_mode") or stream.get("tag:ALPHA_MODE") or "").strip()
+    return pix.startswith(_ALPHA_PIX) or tag == "1"
+
 def inspect_source(data, asset, cancel=None, runner=None, bounded=False):
     """Decode frames through scoped byte pipes and establish real source timing.
 
@@ -104,8 +116,9 @@ def inspect_source(data, asset, cancel=None, runner=None, bounded=False):
             cadence.line(line)
             if line.startswith("format|"):
                 formats.update(frames.format)
-        entries = ("stream=index,codec_type,codec_name,codec_tag_string,width,height,"
+        entries = ("stream=index,codec_type,codec_name,codec_tag_string,width,height,pix_fmt,"
                    "avg_frame_rate,r_frame_rate,time_base,duration,channels,sample_rate,nb_read_packets:"
+                   "stream_tags=alpha_mode:"
                    "format=format_name,duration:frame=media_type,stream_index,best_effort_timestamp_time,duration_time,pkt_duration_time,nb_samples")
         sample = ["-read_intervals", "%+#" + str(SAMPLE_PACKETS)] if bounded else []
         result = (runner or _stream_process)([str(pair[1]), "-v", "error", "-err_detect", "explode",
@@ -144,7 +157,7 @@ def inspect_source(data, asset, cancel=None, runner=None, bounded=False):
             timebase=timebase, duration=duration, w=width, h=height, has_audio=bool(audios),
             audio_channels=channels, audio_sample_rate=sample_rate,
             video_codec=video.get("codec_name"), audio_codec=audio.get("codec_name"),
-            codec=video.get("codec_name") or audio.get("codec_name"),
+            codec=video.get("codec_name") or audio.get("codec_name"), has_alpha=stream_has_alpha(video),
             container=formats.get("format_name"), probe_version=observed.get("ffprobe_version"),
             probed_at=int(time.time()*1000))
     except ImportError:

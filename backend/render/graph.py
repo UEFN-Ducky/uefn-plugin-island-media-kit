@@ -22,6 +22,15 @@ SEEK_MARGIN=1.0
 def clip_input_key(c):
     return "clip:"+str(c["id"])
 
+# FFmpeg's built-in VP8/VP9 decoders ignore the WebM alpha plane (BlockAdditional), so a
+# transparent overlay would composite as a black box. libvpx decodes it as yuva420p.
+_ALPHA_DECODERS={"vp9":"libvpx-vp9","vp8":"libvpx"}
+
+def source_decoder(m):
+    """Input options (before -i) that keep a video source's alpha channel."""
+    name=_ALPHA_DECODERS.get(str((m or {}).get("video_codec") or (m or {}).get("codec") or "").lower())
+    return ["-c:v",name] if name and (m or {}).get("kind")=="video" else []
+
 class UnsupportedComposition(ValueError):
     pass
 
@@ -118,7 +127,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         source_inputs[key]=len(source_inputs)
         input_offsets[key]=offset
         seek=["-ss",num(offset)] if offset>0 else []
-        argv += [*seek,"-t",num(float(c["out"])+SEEK_MARGIN-offset),"-protocol_whitelist","file,pipe","-i",str(paths[m["id"]])]
+        argv += [*seek,"-t",num(float(c["out"])+SEEK_MARGIN-offset),*source_decoder(m),"-protocol_whitelist","file,pipe","-i",str(paths[m["id"]])]
     graph.append("color=c="+(color_literal(colors["bg"]) if colors else "black")+":s="+str(w)+"x"+str(h)+":r="+str(fps)+":d="+num(extent)+",format=rgba[base]")
     ordered = []
     for lane in reversed(lanes):

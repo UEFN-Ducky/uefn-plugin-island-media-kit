@@ -160,8 +160,10 @@ def build(api, core):
                 if not pair:
                     raise ValueError("Managed decoder is unavailable.")
                 path = resolve_linked_source(data, asset, wait=True)
+                from .graph import source_decoder
                 argv = [str(pair[0]), "-nostdin", "-hide_banner", "-v", "error", "-xerror",
                     * (["-ss", str(start)] if kind == "audio" else []),
+                    *(source_decoder(media) if kind == "frame" else []),
                     "-protocol_whitelist", "file,pipe", "-i", str(path)]
                 if kind == "frame":
                     if not 0 < int(media.get("w",0))*int(media.get("h",0))*4 <= _LIMIT:
