@@ -78,9 +78,9 @@ def install(api, actions, handler):
         return handler(actions["imk_export_sequence"])(ctx)
 
     @api.tool(name="imk_asset_begin", listener=False)
-    def imk_asset_begin(project_id="", name="", mime="", size=0, sha256=""):
-        """Reserve a scoped asset; bytes stream in bounded, verified chunks."""
-        return actions["imk_asset_begin"](project_id=project_id, name=name, mime=mime, size=size, sha256=sha256)
+    def imk_asset_begin(project_id="", name="", mime="", size=0, sha256="", chunk_bytes=0):
+        """Reserve a scoped asset; bytes stream in bounded, verified chunks (8 MiB, or smaller with chunk_bytes)."""
+        return actions["imk_asset_begin"](project_id=project_id, name=name, mime=mime, size=size, sha256=sha256, chunk_bytes=chunk_bytes)
 
     api.register_panel_rpc("imk_asset_begin", imk_asset_begin)
 
@@ -111,9 +111,9 @@ def install(api, actions, handler):
         return handler(actions["imk_asset_bundle"])(ctx)
 
     @api.tool(name="imk_asset_get", listener=False)
-    def imk_asset_get(asset_id="", index=None):
-        """Get a manifest, or one integrity-checked chunk; never return an arbitrary filesystem path."""
-        return actions["imk_asset_get"](asset_id=asset_id, index=index)
+    def imk_asset_get(asset_id="", index=None, offset=0, length=0):
+        """Get a manifest, one integrity-checked chunk, or (length=) a hash-checked slice of a chunk."""
+        return actions["imk_asset_get"](asset_id=asset_id, index=index, offset=offset, length=length)
 
     api.register_panel_rpc("imk_asset_get", imk_asset_get)
 
