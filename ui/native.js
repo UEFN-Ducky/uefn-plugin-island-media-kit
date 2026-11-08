@@ -1,7 +1,7 @@
 /* Deterministic lossless source-canvas master. No encoder or readiness simulation. */
 (function(){
 'use strict';
-const CHUNK=8388608, SR=48000;
+const CHUNK=524288, SR=48000;  // the launcher refuses panel messages over 1 MiB
 let audioObservation=null,frameObservation=null,transportObservation=null;
 function measuredProgress(){if(transportObservation)transportObservation.last_progress_at=Date.now()}
 
@@ -51,7 +51,7 @@ const sha=new IMKHash.SHA256();let total=0;
 for await(const block of factory()){await check();sha.update(block);total+=block.length;observation.first_pass_bytes=total;measuredProgress()}
 if(total!==size)throw Error('Lossless stream size mismatch.');
 observation.first_pass_finished_at=Date.now();const firstHash=sha.finish(),second=new IMKHash.SHA256();let secondSize=0;
-await check();const manifest=(await IMK.rpc('imk_asset_begin',{project_id:project,name,mime,size,sha256:firstHash})).item;
+await check();const manifest=(await IMK.rpc('imk_asset_begin',{project_id:project,name,mime,size,sha256:firstHash,chunk_bytes:CHUNK})).item;
 observation.asset_id=manifest.id;observation.phase='upload';observation.upload_started_at=Date.now();measuredProgress();
 let pending=new Uint8Array(CHUNK),used=0,index=0,stopped=false,firstError=null;const outstanding=new Set();
 async function drain(){await Promise.all([...outstanding])}

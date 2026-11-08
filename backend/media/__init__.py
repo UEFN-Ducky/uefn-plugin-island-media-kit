@@ -232,8 +232,8 @@ def build(api, core):
             persist("imk_asset_expire", before["id"], before, item)
 
     @guard
-    def imk_asset_begin(project_id="", name="", mime="", size=0, sha256=""):
-        """Reserve a scoped asset; bytes stream in bounded, verified chunks."""
+    def imk_asset_begin(project_id="", name="", mime="", size=0, sha256="", chunk_bytes=0):
+        """Reserve a scoped asset; bytes stream in bounded, verified chunks (8 MiB, or smaller with chunk_bytes)."""
         pid = sid(project_id)
         project(pid)
         name = text(name, "filename")
@@ -247,23 +247,25 @@ def build(api, core):
         if sum(r.get("status") == "uploading" for r in rows if isinstance(r, dict)) >= MAX_UPLOADS:
             raise ValueError("Too many active media uploads (16).")
         aid = uuid.uuid4().hex
-        count = (size + CHUNK_BYTES - 1) // CHUNK_BYTES
+        chunk_bytes = integer(chunk_bytes, "Chunk bytes", 65536, CHUNK_BYTES) if chunk_bytes else CHUNK_BYTES
+        count = (size + chunk_bytes - 1) // chunk_bytes
         item = {"id": aid, "project_id": pid, "name": name, "mime": mime, "size": size,
-                "sha256": sha256, "chunk_bytes": CHUNK_BYTES, "chunk_count": count,
+                "sha256": sha256, "chunk_bytes": chunk_bytes, "chunk_count": count,
                 "chunks": [], "status": "uploading", "created": int(time.time() * 1000),
                 "last_chunk_at": int(time.time() * 1000),
                 "width": 0, "height": 0, "duration": None,
                 "purpose": "render_intermediate" if mime in INTERMEDIATE_MIMES else "media"}
         persist("imk_asset_begin", aid, None, item)
-        return {"ok": True, "item": item, "limits": {"chunk_bytes": CHUNK_BYTES,
+        return {"ok": True, "item": item, "limits": {"chunk_bytes": chunk_bytes,
                 "asset_bytes": MAX_ASSET_BYTES, "scope_bytes": MAX_SCOPE_BYTES, "active_uploads": MAX_UPLOADS}}
 
     @guard
     def imk_asset_putchunk(asset_id="", index=0, b64="", sha256=""):
-        """Write one exact 8 MiB (or final remainder) chunk with an independently checked hash."""
+        """Write one exact chunk (8 MiB unless begun smaller, or final remainder) with an independently checked hash."""
         before = asset(asset_id, ("uploading",))
         index = integer(index, "Chunk index", 0, before["chunk_count"] - 1)
-        expected = min(CHUNK_BYTES, before["size"] - index * CHUNK_BYTES)
+        step = before.get("chunk_bytes") or CHUNK_BYTES
+        expected = min(step, before["size"] - index * step)
         if not isinstance(b64, str) or len(b64) != 4 * ((expected + 2) // 3):
             raise ValueError("Chunk base64 length does not match its declared byte range.")
         try:
@@ -303,7 +305,8 @@ def build(api, core):
             if row["index"] != index:
                 raise ValueError("Chunk ordering is incomplete.")
             raw = chunk_read(row)
-            if len(raw) != min(CHUNK_BYTES, before["size"] - index * CHUNK_BYTES):
+            step = before.get("chunk_bytes") or CHUNK_BYTES
+            if len(raw) != min(step, before["size"] - index * step):
                 raise ValueError("Chunk byte range mismatch.")
             if index == 0:
                 head = raw[:256]
@@ -345,6 +348,9 @@ def build(api, core):
             if item.get("storage") == "linked" or size > 12 * 1048576 or not item.get("chunks"):
                 skipped.append(aid)
                 continue
+            if max_bytes and size > budget:  # bigger than the caller can carry: it reads this one in slices
+                skipped.append(aid)
+                continue
             if used and used + size > budget:
                 remaining.append(aid)
                 continue
@@ -357,8 +363,8 @@ def build(api, core):
         return {"ok": True, "items": items, "skipped": skipped, "remaining": remaining}
 
     @guard
-    def imk_asset_get(asset_id="", index=None):
-        """Get a manifest, or one integrity-checked chunk; never return an arbitrary filesystem path."""
+    def imk_asset_get(asset_id="", index=None, offset=0, length=0):
+        """Get a manifest, one integrity-checked chunk, or (length=) a hash-checked slice of a chunk."""
         item = asset(asset_id)
         if index is None:
             if "source_stat" in item:
@@ -366,6 +372,13 @@ def build(api, core):
             return {"ok": True, "item": item}
         index = integer(index, "Chunk index", 0, item["chunk_count"] - 1)
         row = item["chunks"][index]
+        if length:
+            raw = chunk_read(row)
+            offset = integer(offset, "Chunk offset", 0, len(raw))
+            part = raw[offset:offset + integer(length, "Slice length", 1, CHUNK_BYTES)]
+            return {"ok": True, "asset_id": item["id"], "index": index, "mime": item["mime"], "offset": offset,
+                    "chunk_size": len(raw), "size": len(part), "sha256": hashlib.sha256(part).hexdigest(),
+                    "b64": base64.b64encode(part).decode("ascii")}
         return {"ok": True, "asset_id": item["id"], "index": index, "mime": item["mime"],
                 "size": row["size"], "sha256": row["sha256"],
                 "b64": base64.b64encode(chunk_read(row)).decode("ascii")}

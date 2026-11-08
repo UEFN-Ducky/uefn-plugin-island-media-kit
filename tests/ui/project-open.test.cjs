@@ -17,5 +17,12 @@ ctx.window=ctx;ctx.self=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSyn
 ctx.IMK.projects.get('p',true).then(()=>{
   assert.equal(fetched.size,900,'every stored image comes down in bundles');
   assert.equal(calls.filter(c=>c==='imk_asset_get').length,0,'no image falls back to its own calls');
-  console.log('PASS a project with 900 stored images opens in bundles only');process.exit(0);
+  // One image over the launcher's 1 MiB message limit comes down in parts that each fit it.
+  const big=Buffer.alloc(2000000,7);
+  server.imk_asset_get=({index,offset,length})=>{if(index===undefined)return {ok:true,item:{chunk_count:1,mime:'image/png'}};assert.ok(length>0&&length<=524288,'a part fits one message');const part=big.subarray(offset,offset+length);return {ok:true,b64:part.toString('base64'),size:part.length,sha256:crypto.createHash('sha256').update(part).digest('hex'),chunk_size:big.length}};
+  return ctx.IMK.assets.download('big',false);
+}).then(async blob=>{
+  assert.equal(blob.size,2000000,'every part of the image arrives');
+  assert.deepEqual(Buffer.from(await blob.arrayBuffer()),Buffer.alloc(2000000,7),'parts join in order');
+  console.log('PASS a project with 900 stored images opens in bundles only; an image over the message limit comes down in parts');process.exit(0);
 }).catch(e=>{console.log('FAIL',e.message);process.exit(1)});
