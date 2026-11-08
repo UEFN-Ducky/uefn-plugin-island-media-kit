@@ -25,7 +25,7 @@ async function rpc(method,params={}){
 function errorSummary(e){return {code:String(e.code||e.name||'save_error').replace(/[^a-zA-Z0-9_-]/g,'').slice(0,64),operation:String(e.operation||'panel-save').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,80),message:String(e.message||'Save request failed.').replace(/(?:https?:\/\/|file:\/\/)[^\s]+/gi,'[location]').replace(/[a-z]:[\\/][^\s]+/gi,'[location]').replace(/[\r\n\x00-\x1f]/g,' ').slice(0,200)}}
 const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
 const base64=bytes=>{let s='';for(let p=0;p<bytes.length;p+=32768)s+=String.fromCharCode(...bytes.subarray(p,p+32768));return btoa(s)};
-const unbase64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const unbase64=s=>{const t=atob(s),b=new Uint8Array(t.length);for(let i=0;i<t.length;i++)b[i]=t.charCodeAt(i);return b};
 const blobData=blob=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob)});
 function dataBlob(value){const comma=value.indexOf(','),meta=value.slice(5,comma),type=meta.split(';')[0];return new Blob([meta.endsWith(';base64')?unbase64(value.slice(comma+1)):new TextEncoder().encode(decodeURIComponent(value.slice(comma+1)))],{type})}
 window.addEventListener('pagehide',cancelUploads);
@@ -241,7 +241,7 @@ async function hydrate(value,pid='',opts=null){if(Array.isArray(value))return Pr
 // Every stored image a project shows (artwork, logos, frame samples, waveforms) comes down in a few
 // batched calls before hydration, instead of two round trips per image.
 function storedRefs(value,out=new Set()){if(Array.isArray(value)){for(const v of value)storedRefs(v,out);return out}if(value&&typeof value==='object'){if(typeof value.asset_ref==='string'&&value.source_kind!=='linked'&&value.kind!=='video'&&value.kind!=='audio')out.add(value.asset_ref);for(const[k,v]of Object.entries(value)){if(k==='frame_refs'&&Array.isArray(v)){for(const id of v)if(typeof id==='string')out.add(id)}else if(k==='wave_ref'&&typeof v==='string')out.add(v);else if(v&&typeof v==='object')storedRefs(v,out)}}return out}
-async function prefetch(ids){let todo=[...ids].filter(id=>!assets.has(id));for(let round=0;todo.length&&round<12;round++){const r=await rpc('imk_asset_bundle',{asset_ids:todo.slice(0,400)});for(const it of r.items||[]){const b=unbase64(it.b64);if(b.byteLength!==it.size||await sha(b)!==it.sha256)continue;assets.set(it.id,Promise.resolve(new Blob([b],{type:it.mime})))}const rest=r.remaining||[];if(!rest.length||rest.length>=todo.length)break;todo=rest}}
+async function prefetch(ids){let todo=[...ids].filter(id=>!assets.has(id));while(todo.length){const batch=todo.slice(0,400),r=await rpc('imk_asset_bundle',{asset_ids:batch});for(const it of r.items||[]){const b=unbase64(it.b64);if(b.byteLength!==it.size||await sha(b)!==it.sha256)continue;assets.set(it.id,Promise.resolve(new Blob([b],{type:it.mime})))}const rest=r.remaining||[];if(rest.length>=batch.length)break;todo=[...rest,...todo.slice(400)]}}
 async function get(pid,lazy=false){const p=(await rpc('imk_project_get',{project_id:pid})).item;revisions.set(pid,p.revision);remember(p);
  if(!lazy){try{await prefetch(storedRefs(p))}catch(e){/* older backend: hydrate downloads one by one */}return hydrate(p,pid)}
  // Reopening a project the panel already built at this revision is instant.
