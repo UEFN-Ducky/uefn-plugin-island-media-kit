@@ -55,6 +55,13 @@ steps the person can undo with Ctrl+Z.
 | `trailer` | Epic's Discover trailer / gameplay video rules, Auto Trailer plan + build, attestations |
 | `media` | linking, ingest, frames, scene analysis, pictures, housekeeping, team copies |
 | `artwork` | Discover thumbnails, logo, lobby art, A/B variants, image generation rules |
+| `kinetic_film` | kinetic-type launch film or teaser from a brief: beat sheet, words per beat, craft rules |
+| `lyric_video` | a song the person brings cut to words on the sung syllables and gameplay on the beat |
+| `motion_loops` | seamless looping backgrounds, bumpers and shape animations, seam checks |
+| `captions` | spoken words as text clips: style per destination, cue timing, checks |
+| `formats` | one master to 9:16 / 1:1 / 4:5 / 16:9, safe areas, covers that read small |
+| `social_ads` | short promos and ad cuts (6–30 s): hook, escalation, end card, variants, reject list |
+| `color_grade` | looks from filters and colour fields, still tests, one look per section |
 
 ## Rules that always hold
 
