@@ -62,6 +62,7 @@ steps the person can undo with Ctrl+Z.
 | `formats` | one master to 9:16 / 1:1 / 4:5 / 16:9, safe areas, covers that read small |
 | `social_ads` | short promos and ad cuts (6–30 s): hook, escalation, end card, variants, reject list |
 | `color_grade` | looks from filters and colour fields, still tests, one look per section |
+| `ducky_style` | videos about UEFN Ducky itself: brand palette, type, motion tokens, Motion Kit layers, sound |
 
 ## Rules that always hold
 
