@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from ..contracts import lossless_source_stat
+from . import undo_log
 
 CHUNK_BYTES = 8 * 1024 * 1024
 MAX_ASSET_BYTES = None
@@ -141,8 +142,7 @@ def build(api, core):
 
     def persist(command, aid, before, after):
         # Store a host-scoped inverse snapshot; keep immutable chunk bytes for undo.
-        undo_id = uuid.uuid4().hex
-        data.put("assetundo." + undo_id, {"asset_id": aid, "before": before})
+        undo_id = undo_log.put(data, aid, before)
         data.put(key(aid), after)
         api.changeset.record(command=command, kind="asset", ident=aid, facet="manifest",
                              before=before, inverse=[{"command": "imk_asset_undo", "params": {"undo_id": undo_id}}],

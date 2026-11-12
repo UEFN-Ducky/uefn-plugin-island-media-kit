@@ -22,6 +22,7 @@ from ..render.runtime import _helper, _NO_WINDOW, _probe, _names, runtime_status
 from .probe import inspect_source
 from .previews import waveform_filter
 from ..contracts import lossless_source_stat
+from . import undo_log
 
 CHUNK = 8 * 1024 * 1024
 _SLOTS = threading.BoundedSemaphore(2)
@@ -351,8 +352,7 @@ def build(api, core):
     def record_asset(item, command):
         before=data.get("asset."+item["id"])
         data.put("asset."+item["id"],item)
-        undo=uuid.uuid4().hex
-        data.put("assetundo."+undo,dict(asset_id=item["id"],before=before))
+        undo=undo_log.put(data,item["id"],before)
         api.changeset.record(command=command,kind="asset",ident=item["id"],facet="manifest",before=before,
             inverse=[dict(command="imk_asset_undo",params=dict(undo_id=undo))],
             slot=api.plugin_id+"://asset/"+item["id"]+"/manifest")
