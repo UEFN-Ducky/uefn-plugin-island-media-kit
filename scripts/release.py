@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -124,12 +125,20 @@ def upload_with_ticket(base_url: str, api_key: str, zip_path: Path) -> str:
         method="PUT",
         headers={"Content-Length": str(len(data)), "User-Agent": "UEFN-Ducky-PluginRelease/1.0"},
     )
-    try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
-            resp.read()
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
-        raise SystemExit(f"Upload PUT HTTP {exc.code}: {detail}") from exc
+    # The connection can drop mid-PUT (WinError 10053); the ticket lives ~15 min, so retry the same URL.
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                resp.read()
+            return upload_id
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise SystemExit(f"Upload PUT HTTP {exc.code}: {detail}") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            if attempt == 3:
+                raise SystemExit(f"Upload PUT failed after 4 tries: {exc}") from exc
+            print(f"upload PUT dropped ({exc}); retrying in {5 * (attempt + 1)} s…")
+            time.sleep(5 * (attempt + 1))
     return upload_id
 
 
