@@ -54,12 +54,18 @@ def test_cleanup_frees_a_deleted_projects_media_and_records():
     f.data.put("proxy.m9", dict(asset_ref="old", media_id="m9"))
     f.data.put("link.old", dict(path="x"))
     f.data.put("job.r9", dict(id="r9", project_id="gone", status="completed", media=["old"]))
+    f.data.put("jobundo.u9", dict(job_id="r9", snapshot=dict(project_id="gone", output="render9")))
+    # Its render output, and an import that never finished.
+    f.data.put("asset.render9", dict(id="render9", status="ready", project_id="gone"))
+    f.data.put_file("assets/render9/0.bin", b"12")
+    f.data.put("asset.stuck", dict(id="stuck", status="uploading", project_id="gone"))
     # A live clip's import job is bookkeeping too, but the project itself keeps the clip.
     live = next(iter(f.data.items("asset.").values()))["id"]
     f.data.put("ingest.j1", dict(id="j1", project_id=f.pid, asset_id=live, status="completed"))
 
     done = f.call("imk_storage_cleanup", confirm=True)
-    assert done["ok"] and (done["assets"], done["files"], done["bytes"]) == (1, 1, 4), done
+    assert done["ok"] and (done["assets"], done["files"], done["bytes"]) == (3, 2, 6), done
+    assert "assets/render9/0.bin" not in f.data.files
     for k in ("asset.old", "ingest.j9", "proxy.m9", "link.old"):
         assert f.data.get(k) is None, k
     assert f.data.get("ingest.j1") and f.data.get("asset." + live)

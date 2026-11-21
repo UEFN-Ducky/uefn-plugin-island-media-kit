@@ -418,8 +418,20 @@ def build(api, core):
         docs = data.items("")
         live = {d.get("id") for k, d in docs.items() if k.startswith("project.") and isinstance(d, dict)}
 
-        def dead(doc):  # a record of a deleted project
-            return isinstance(doc, dict) and bool(doc.get("project_id")) and doc.get("project_id") not in live
+        def project_ids(value, out):
+            if isinstance(value, dict):
+                if isinstance(value.get("project_id"), str) and value["project_id"]:
+                    out.add(value["project_id"])
+                for v in value.values():
+                    project_ids(v, out)
+            elif isinstance(value, list):
+                for v in value:
+                    project_ids(v, out)
+            return out
+
+        def dead(doc):  # a record of deleted projects only (a job, its undo snapshot, an export…)
+            named = project_ids(doc, set())
+            return bool(named) and not named & live
 
         busy = [k for k, j in docs.items() if k.startswith(("ingest.", "job.")) and isinstance(j, dict) and not dead(j)
                 and j.get("status") in ("queued", "running", "processing", "uploading")]
@@ -428,34 +440,37 @@ def build(api, core):
         # Used: any text, anywhere in a live project or any other doc (jobs, art, motion…), that names an
         # asset, whatever field holds it: keeps too much rather than lose a used file. Not uses: records of a
         # deleted project, and an asset's own bookkeeping (its import job, proxy, link, scene analysis),
-        # which goes with it.
-        used = set()
+        # which goes with it. `used` maps each text to the doc families naming it, for the report.
+        used = {}
 
-        def strings(value):
+        def strings(value, family):
             if isinstance(value, str):
-                used.add(value)
+                used.setdefault(value, set()).add(family)
             elif isinstance(value, dict):
                 for k, v in value.items():
-                    used.add(k)
-                    strings(v)
+                    used.setdefault(k, set()).add(family)
+                    strings(v, family)
             elif isinstance(value, list):
                 for v in value:
-                    strings(v)
+                    strings(v, family)
 
         for k, doc in docs.items():
             if k.startswith(("asset.", undo_log.PREFIX) + BOOKKEEPING) or dead(doc):
                 continue
+            family = k.split(".", 1)[0]
             if k.startswith("project.") and isinstance(doc, dict):
                 hydrated = core.get_project(doc.get("id"))
                 if hydrated is None:
                     raise ValueError("Reference census changed; retry the cleanup.")
-                strings(hydrated)
-            strings(doc)
+                strings(hydrated, family)
+            strings(doc, family)
         rows = {k: r for k, r in docs.items() if k.startswith("asset.") and isinstance(r, dict)}
-        kept = {r.get("id") for r in rows.values() if r.get("id") in used or r.get("status") not in ("ready", "deleted")}
-        # Chunks live at media/<asset>/… and a team copy's originals at original/<asset>/…
+        # An unfinished asset waits for its import or render, unless its project is gone (nothing runs for it).
+        kept = {r.get("id") for r in rows.values() if r.get("id") in used
+                or r.get("status") not in ("ready", "deleted") and not dead(r)}
+        # Chunks live at media/<asset>/…, render outputs at assets/<asset>/… and a team copy's originals at original/<asset>/…
         # ponytail: one pass over every file row; fine for the tens of thousands a team holds.
-        files = [f for prefix in ("media/", "original/") for f in data.files(prefix)
+        files = [f for prefix in ("media/", "assets/", "original/") for f in data.files(prefix)
                  if len(f["path"].split("/")) > 2 and f["path"].split("/")[1] not in kept]
         gone_assets = [k for k, r in rows.items() if r.get("id") not in kept]
 
@@ -480,6 +495,8 @@ def build(api, core):
             if row and row.get("id") in kept:
                 pid = row.get("project_id") or ""
                 where = names.get(pid) or ("deleted project " + pid if pid else "no project")
+                if where not in names.values():  # what still names media no live project owns
+                    where += " (named by " + (", ".join(sorted(used.get(row.get("id"), ()))) or "unfinished") + ")"
                 projects[where] = projects.get(where, 0) + size
         out = {"ok": True, "confirm": bool(confirm), "assets": len(gone_assets), "files": len(files),
                "bytes": sum(int(f.get("size") or 0) for f in files), "records": len(records), "kept_assets": len(kept),
