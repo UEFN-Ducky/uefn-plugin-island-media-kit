@@ -28,6 +28,8 @@ MIMES = {
 }
 AUDIO_META = ("music", "sfx")
 HASH = re.compile(r"^[0-9a-f]{64}$")
+# An asset's own records: its import job, playback proxy, local link and scene analysis.
+BOOKKEEPING = ("ingest.", "proxy.", "link.", "shots.")
 
 
 def read_chunk_bytes(data, row):
@@ -413,12 +415,20 @@ def build(api, core):
         deleted projects, old thumbnails) and media files with no asset at all. Without confirm=true it only
         counts. Their undo is gone after this; it waits for running imports and renders (one writes a file a moment
         before its asset), and only finished (ready or removed) assets go."""
-        busy = [k for prefix in ("ingest.", "job.") for k, j in data.items(prefix).items()
-                if isinstance(j, dict) and j.get("status") in ("queued", "running", "processing", "uploading")]
+        docs = data.items("")
+        live = {d.get("id") for k, d in docs.items() if k.startswith("project.") and isinstance(d, dict)}
+
+        def dead(doc):  # a record of a deleted project
+            return isinstance(doc, dict) and bool(doc.get("project_id")) and doc.get("project_id") not in live
+
+        busy = [k for k, j in docs.items() if k.startswith(("ingest.", "job.")) and isinstance(j, dict) and not dead(j)
+                and j.get("status") in ("queued", "running", "processing", "uploading")]
         if busy:
             raise ValueError("Media is still being imported or rendered; run the cleanup when it finishes.")
-        # Used: any text, anywhere in a live project or any other doc (jobs, art, motion, links…), that
-        # names an asset, whatever field holds it. Keeps too much rather than losing a used file.
+        # Used: any text, anywhere in a live project or any other doc (jobs, art, motion…), that names an
+        # asset, whatever field holds it: keeps too much rather than lose a used file. Not uses: records of a
+        # deleted project, and an asset's own bookkeeping (its import job, proxy, link, scene analysis),
+        # which goes with it.
         used = set()
 
         def strings(value):
@@ -432,8 +442,8 @@ def build(api, core):
                 for v in value:
                     strings(v)
 
-        for k, doc in data.items("").items():
-            if k.startswith(("asset.", undo_log.PREFIX)):
+        for k, doc in docs.items():
+            if k.startswith(("asset.", undo_log.PREFIX) + BOOKKEEPING) or dead(doc):
                 continue
             if k.startswith("project.") and isinstance(doc, dict):
                 hydrated = core.get_project(doc.get("id"))
@@ -441,25 +451,33 @@ def build(api, core):
                     raise ValueError("Reference census changed; retry the cleanup.")
                 strings(hydrated)
             strings(doc)
-        rows = {k: r for k, r in data.items("asset.").items() if isinstance(r, dict)}
+        rows = {k: r for k, r in docs.items() if k.startswith("asset.") and isinstance(r, dict)}
         kept = {r.get("id") for r in rows.values() if r.get("id") in used or r.get("status") not in ("ready", "deleted")}
         # Chunks live at media/<asset>/… and a team copy's originals at original/<asset>/…
         # ponytail: one pass over every file row; fine for the tens of thousands a team holds.
         files = [f for prefix in ("media/", "original/") for f in data.files(prefix)
                  if len(f["path"].split("/")) > 2 and f["path"].split("/")[1] not in kept]
         gone_assets = [k for k, r in rows.items() if r.get("id") not in kept]
+
+        def stale(k, doc):  # bookkeeping or an undo record of an asset or project that goes
+            if not k.startswith(BOOKKEEPING + (undo_log.PREFIX,)):
+                return False
+            if k.startswith("link."):
+                return k.split(".", 1)[1] not in kept
+            if not isinstance(doc, dict):
+                return False
+            named = [doc.get(f) for f in ("asset_id", "asset_ref") if doc.get(f)]
+            return dead(doc) or bool(named) and all(a not in kept for a in named)
+
+        records = [k for k, d in docs.items() if stale(k, d)]
         out = {"ok": True, "confirm": bool(confirm), "assets": len(gone_assets), "files": len(files),
-               "bytes": sum(int(f.get("size") or 0) for f in files), "kept_assets": len(kept)}
+               "bytes": sum(int(f.get("size") or 0) for f in files), "records": len(records), "kept_assets": len(kept)}
         if not confirm:
             return out
         for f in files:
             data.delete_file(f["path"])
-        for k in gone_assets:
+        for k in gone_assets + records:
             data.delete(k)
-        # Undo records of what went can't restore it any more.
-        for k, undo in data.items(undo_log.PREFIX).items():
-            if isinstance(undo, dict) and undo.get("asset_id") not in kept:
-                data.delete(k)
         return out
 
     @guard
