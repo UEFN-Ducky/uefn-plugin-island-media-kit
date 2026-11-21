@@ -470,8 +470,20 @@ def build(api, core):
             return dead(doc) or bool(named) and all(a not in kept for a in named)
 
         records = [k for k, d in docs.items() if stale(k, d)]
+        # Where the space is: every stored file by its top folder, and kept media by its asset's project.
+        folders, projects = {}, {}
+        names = {d.get("id"): d.get("name") or d.get("id") for k, d in docs.items() if k.startswith("project.") and isinstance(d, dict)}
+        for f in data.files(""):
+            parts, size = f["path"].split("/"), int(f.get("size") or 0)
+            folders[parts[0]] = folders.get(parts[0], 0) + size
+            row = rows.get("asset." + parts[1]) if len(parts) > 2 else None
+            if row and row.get("id") in kept:
+                pid = row.get("project_id") or ""
+                where = names.get(pid) or ("deleted project " + pid if pid else "no project")
+                projects[where] = projects.get(where, 0) + size
         out = {"ok": True, "confirm": bool(confirm), "assets": len(gone_assets), "files": len(files),
-               "bytes": sum(int(f.get("size") or 0) for f in files), "records": len(records), "kept_assets": len(kept)}
+               "bytes": sum(int(f.get("size") or 0) for f in files), "records": len(records), "kept_assets": len(kept),
+               "stored_by_folder": folders, "kept_by_project": projects}
         if not confirm:
             return out
         for f in files:

@@ -35,6 +35,7 @@ def test_cleanup_deletes_only_what_nothing_uses():
     assert counted["ok"] and not counted["confirm"], counted
     assert (counted["assets"], counted["files"], counted["bytes"]) == (1, 3, 9), counted
     assert "media/dead/0-a.bin" in f.data.files, "a count deletes nothing"
+    assert counted["stored_by_folder"]["original"] == 1 and counted["kept_by_project"], counted
 
     done = f.call("imk_storage_cleanup", confirm=True)
     assert done["ok"], done
