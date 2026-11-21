@@ -59,6 +59,8 @@ def test_cleanup_frees_a_deleted_projects_media_and_records():
     f.data.put("asset.render9", dict(id="render9", status="ready", project_id="gone"))
     f.data.put_file("assets/render9/0.bin", b"12")
     f.data.put("asset.stuck", dict(id="stuck", status="uploading", project_id="gone"))
+    # The deleted project's own media row, left behind by the project delete.
+    f.data.put("media.gone.m9", dict(id="m9", asset_ref="old"))
     # A live clip's import job is bookkeeping too, but the project itself keeps the clip.
     live = next(iter(f.data.items("asset.").values()))["id"]
     f.data.put("ingest.j1", dict(id="j1", project_id=f.pid, asset_id=live, status="completed"))
@@ -66,7 +68,7 @@ def test_cleanup_frees_a_deleted_projects_media_and_records():
     done = f.call("imk_storage_cleanup", confirm=True)
     assert done["ok"] and (done["assets"], done["files"], done["bytes"]) == (3, 2, 6), done
     assert "assets/render9/0.bin" not in f.data.files
-    for k in ("asset.old", "ingest.j9", "proxy.m9", "link.old"):
+    for k in ("asset.old", "ingest.j9", "proxy.m9", "link.old", "media.gone.m9"):
         assert f.data.get(k) is None, k
     assert f.data.get("ingest.j1") and f.data.get("asset." + live)
 

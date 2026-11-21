@@ -433,6 +433,9 @@ def build(api, core):
             named = project_ids(doc, set())
             return bool(named) and not named & live
 
+        def part_of_gone(k):  # a deleted project's media row or sequence, stored as media.<project>.<id>
+            return k.startswith(("media.", "sequence.")) and k.split(".")[1] not in live
+
         busy = [k for k, j in docs.items() if k.startswith(("ingest.", "job.")) and isinstance(j, dict) and not dead(j)
                 and j.get("status") in ("queued", "running", "processing", "uploading")]
         if busy:
@@ -455,7 +458,7 @@ def build(api, core):
                     strings(v, family)
 
         for k, doc in docs.items():
-            if k.startswith(("asset.", undo_log.PREFIX) + BOOKKEEPING) or dead(doc):
+            if k.startswith(("asset.", undo_log.PREFIX) + BOOKKEEPING) or dead(doc) or part_of_gone(k):
                 continue
             family = k.split(".", 1)[0]
             if k.startswith("project.") and isinstance(doc, dict):
@@ -484,7 +487,7 @@ def build(api, core):
             named = [doc.get(f) for f in ("asset_id", "asset_ref") if doc.get(f)]
             return dead(doc) or bool(named) and all(a not in kept for a in named)
 
-        records = [k for k, d in docs.items() if stale(k, d)]
+        records = [k for k, d in docs.items() if stale(k, d) or part_of_gone(k)]
         # Where the space is: every stored file by its top folder, and kept media by its asset's project.
         folders, projects = {}, {}
         names = {d.get("id"): d.get("name") or d.get("id") for k, d in docs.items() if k.startswith("project.") and isinstance(d, dict)}
