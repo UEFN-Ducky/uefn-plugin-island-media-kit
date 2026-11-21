@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.1.38",
+  "version": "0.1.39",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -72,6 +72,7 @@
       ],
       "destructive_tools": [
         "imk_asset_remove",
+        "imk_storage_cleanup",
         "imk_asset_undo",
         "imk_media_remove",
         "imk_project_delete",
@@ -1427,6 +1428,45 @@
               "type": "text",
               "required": false,
               "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_storage_cleanup",
+          "label": "Storage cleanup",
+          "group": "Island Media Kit",
+          "description": "Free storage: delete for good the bytes no project or job uses. Without confirm=true it only counts.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "confirm",
+              "label": "Confirm",
+              "type": "text",
+              "required": false,
+              "description": "true deletes; anything else only counts."
             }
           ],
           "outputs": [

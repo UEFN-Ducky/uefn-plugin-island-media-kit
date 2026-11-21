@@ -408,6 +408,61 @@ def build(api, core):
         return {"ok": True, "asset_id": item["id"], "retained_for_undo": True}
 
     @guard
+    def imk_storage_cleanup(confirm=False):
+        """Free storage: delete for good the bytes of every asset no project or job uses (removed media,
+        deleted projects, old thumbnails) and media files with no asset at all. Without confirm=true it only
+        counts. Their undo is gone after this; it waits for running imports and renders (one writes a file a moment
+        before its asset), and only finished (ready or removed) assets go."""
+        busy = [k for prefix in ("ingest.", "job.") for k, j in data.items(prefix).items()
+                if isinstance(j, dict) and j.get("status") in ("queued", "running", "processing", "uploading")]
+        if busy:
+            raise ValueError("Media is still being imported or rendered; run the cleanup when it finishes.")
+        # Used: any text, anywhere in a live project or any other doc (jobs, art, motion, links…), that
+        # names an asset, whatever field holds it. Keeps too much rather than losing a used file.
+        used = set()
+
+        def strings(value):
+            if isinstance(value, str):
+                used.add(value)
+            elif isinstance(value, dict):
+                for k, v in value.items():
+                    used.add(k)
+                    strings(v)
+            elif isinstance(value, list):
+                for v in value:
+                    strings(v)
+
+        for k, doc in data.items("").items():
+            if k.startswith(("asset.", undo_log.PREFIX)):
+                continue
+            if k.startswith("project.") and isinstance(doc, dict):
+                hydrated = core.get_project(doc.get("id"))
+                if hydrated is None:
+                    raise ValueError("Reference census changed; retry the cleanup.")
+                strings(hydrated)
+            strings(doc)
+        rows = {k: r for k, r in data.items("asset.").items() if isinstance(r, dict)}
+        kept = {r.get("id") for r in rows.values() if r.get("id") in used or r.get("status") not in ("ready", "deleted")}
+        # Chunks live at media/<asset>/… and a team copy's originals at original/<asset>/…
+        # ponytail: one pass over every file row; fine for the tens of thousands a team holds.
+        files = [f for prefix in ("media/", "original/") for f in data.files(prefix)
+                 if len(f["path"].split("/")) > 2 and f["path"].split("/")[1] not in kept]
+        gone_assets = [k for k, r in rows.items() if r.get("id") not in kept]
+        out = {"ok": True, "confirm": bool(confirm), "assets": len(gone_assets), "files": len(files),
+               "bytes": sum(int(f.get("size") or 0) for f in files), "kept_assets": len(kept)}
+        if not confirm:
+            return out
+        for f in files:
+            data.delete_file(f["path"])
+        for k in gone_assets:
+            data.delete(k)
+        # Undo records of what went can't restore it any more.
+        for k, undo in data.items(undo_log.PREFIX).items():
+            if isinstance(undo, dict) and undo.get("asset_id") not in kept:
+                data.delete(k)
+        return out
+
+    @guard
     def imk_asset_undo(undo_id=""):
         """Restore a host-scoped inverse snapshot recorded by a media mutation."""
         undo_id = sid(undo_id)
@@ -771,7 +826,7 @@ def build(api, core):
 
     actions = {fn.__name__: fn for fn in (
         imk_asset_begin, imk_asset_putchunk, imk_asset_commit, imk_asset_get, imk_asset_bundle,
-        imk_asset_list, imk_asset_remove, imk_asset_undo, imk_media_put,
+        imk_asset_list, imk_asset_remove, imk_asset_undo, imk_storage_cleanup, imk_media_put,
         imk_media_get, imk_media_list, imk_media_remove, imk_media_probe)}
     from .linked import build as build_linked
     actions.update(build_linked(api, core))

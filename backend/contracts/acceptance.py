@@ -17,6 +17,7 @@ BASE_DOMAIN_ACTIONS = frozenset((
     "imk_asset_putchunk",
     "imk_asset_remove",
     "imk_asset_undo",
+    "imk_storage_cleanup",
     "imk_edit_presets",
     "imk_media_get",
     "imk_media_ingest_get",
