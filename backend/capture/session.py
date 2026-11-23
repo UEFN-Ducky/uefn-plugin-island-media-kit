@@ -9,7 +9,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import command
+from . import command, wayland
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 STARTUP_SECONDS = 1.5
@@ -67,6 +67,7 @@ class Session:
         self.folder = Path(base or root()) / self.id
         self.started = time.time()
         self.proc = None
+        self.feed = None  # Wayland: the portal + GStreamer feed ffmpeg reads the screen from
         self.backend = ""
         self.has_audio = False
         self.output = None
@@ -89,20 +90,26 @@ class Session:
         for inputs, has_audio in command.candidates(self.target, self.title, self.fps, wanted):
             log = open(self.folder / "ffmpeg.log", "wb")
             try:
-                proc = subprocess.Popen(self._command(ffmpeg, inputs, has_audio), stdin=subprocess.PIPE,
-                                        stdout=subprocess.DEVNULL, stderr=log, creationflags=_NO_WINDOW)
+                proc, feed = wayland.popen(self._command(ffmpeg, inputs, has_audio), stdin=subprocess.PIPE,
+                                           stdout=subprocess.DEVNULL, stderr=log, creationflags=_NO_WINDOW)
+            except wayland.PortalUnavailable as exc:
+                log.close()
+                raise ValueError(str(exc)) from None
             except OSError as exc:
                 log.close()
                 raise ValueError("ffmpeg could not start: " + str(exc)[:120]) from None
             try:
                 proc.wait(timeout=STARTUP_SECONDS)
             except subprocess.TimeoutExpired:
-                self.proc, self.has_audio, self.log = proc, has_audio, log
-                self.backend = next((b for b in ("ddagrab", "x11grab") if any(b in a for a in inputs)), "gdigrab")
+                self.proc, self.has_audio, self.log, self.feed = proc, has_audio, log, feed
+                self.backend = next((b for b in ("ddagrab", "x11grab") if any(b in a for a in inputs)),
+                                    "pipewire" if feed else "gdigrab")
                 LIVE.add(self)
                 return self
             log.close()
             proc.stdin.close()
+            if feed:
+                feed.close()
             last = self._tail()
         raise ValueError("Capture could not start" + (": " + last if last else "."))
 
@@ -159,6 +166,9 @@ class Session:
                     handle.close()
                 except (OSError, AttributeError):
                     pass
+            if self.feed:
+                self.feed.close()
+                self.feed = None
 
     def cancel(self):
         """Throw the capture away: ffmpeg is killed, nothing is saved."""

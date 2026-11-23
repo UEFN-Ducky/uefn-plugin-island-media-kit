@@ -15,18 +15,24 @@ class Core:
     pass
 
 
+windows_only = unittest.skipUnless(sys.platform == "win32", "Windows capture inputs (gdigrab/ddagrab/WASAPI) and a .cmd fake ffmpeg; Linux: test_linux_inputs, test_wayland")
+
+
 class CommandTests(unittest.TestCase):
+    @windows_only
     def test_screen_prefers_ddagrab_then_gdigrab(self):
         c = command.candidates("screen", "", 30, [])
         self.assertIn("ddagrab", " ".join(c[0][0]))
         self.assertIn("gdigrab", c[1][0])
 
+    @windows_only
     def test_window_uses_title(self):
         c = command.candidates("uefn", "", 30, [])
         self.assertIn("title=Unreal Editor for Fortnite", c[0][0])
         with self.assertRaises(ValueError):
             command.candidates("window", "", 30, [])
 
+    @windows_only
     def test_audio_and_silent_fallback(self):
         a = command.audio_input("auto", "DE wasapi  Windows WASAPI")
         self.assertEqual(a[:2], ["-f", "wasapi"])
@@ -71,6 +77,7 @@ class SessionTests(unittest.TestCase):
         launcher.write_text('@"%s" "%s" %%*\r\n' % (self.py, self.script))
         return launcher
 
+    @windows_only
     def test_fallback_and_stop(self):
         ff = self.fake()
         orig = (session.ffmpeg_path, session.STARTUP_SECONDS, session.device_text, session.pick_encoder)

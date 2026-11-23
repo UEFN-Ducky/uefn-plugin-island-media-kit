@@ -12,6 +12,11 @@ import sys
 import threading
 import time
 
+try:
+    from ..capture import wayland  # stdlib only, like this module
+except ImportError:  # imported as the top-level ``stream`` package (its tests)
+    from capture import wayland
+
 PRESETS = {
     "720p30": dict(width=1280, height=720, fps=30, bitrate=4500),
     "1080p30": dict(width=1920, height=1080, fps=30, bitrate=6000),
@@ -82,6 +87,8 @@ def source_args(source: dict | None, fps: int) -> list[str]:
     if kind == "screen":
         # ponytail: whole desktop via gdigrab with silent audio; the Record tab can hand over a window title.
         title = str(source.get("window") or "")
+        if sys.platform.startswith("linux") and wayland.is_wayland():
+            return wayland.video_input(fps) + ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
         if sys.platform.startswith("linux"):
             return ["-f", "x11grab", "-framerate", str(fps), "-i", os.environ.get("DISPLAY") or ":0",
                     "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
@@ -235,9 +242,13 @@ class Streamer:
             began = time.time()
             self.dropped = {}
             try:
-                proc = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.PIPE, text=True, errors="replace",
-                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                proc, feed = wayland.popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, text=True, errors="replace",
+                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except wayland.PortalUnavailable as exc:
+                self._note(str(exc))
+                self.state = "failed"
+                return
             except OSError as exc:
                 self._note(f"ffmpeg did not start: {type(exc).__name__}")
                 self.state = "failed"
@@ -268,6 +279,8 @@ class Streamer:
                     pipe.close()
                 except OSError:
                     pass
+            if feed:  # a reconnect opens a fresh one (the restore token keeps it silent)
+                feed.close()
             if self._stop.is_set():
                 break
             if time.time() - began > 60:

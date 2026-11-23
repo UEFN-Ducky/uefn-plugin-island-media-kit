@@ -10,6 +10,8 @@ import os
 import re
 import sys
 
+from . import wayland
+
 LINUX = sys.platform.startswith("linux")
 
 TARGETS = {"screen": "", "uefn": "Unreal Editor for Fortnite", "fortnite": "Fortnite", "window": ""}
@@ -45,6 +47,9 @@ def audio_input(audio, devices_text):
 
 def video_candidates(target, title, fps):
     """Video input arg lists in the order to try them."""
+    if LINUX and wayland.is_wayland():
+        # The portal's picker chooses: a screen, or for a window target a screen or a window.
+        return [wayland.video_input(fps, wayland.MONITOR if target == "screen" else wayland.MONITOR | wayland.WINDOW)]
     if LINUX:
         # ponytail: x11grab records the whole X display (UEFN under Proton is an X11 window, so it shows);
         # one window by title needs its X window id. Wayland needs the portal and PipeWire.
