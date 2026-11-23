@@ -2,6 +2,7 @@
 from __future__ import annotations
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -15,6 +16,9 @@ STARTUP_SECONDS = 1.5
 
 
 def root():
+    if sys.platform.startswith("linux"):
+        xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+        return Path(xdg) / "UEFN-Ducky" / "imk-recordings"
     base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
     return Path(base) / "UEFN-Ducky" / "imk-recordings"
 
@@ -94,7 +98,7 @@ class Session:
                 proc.wait(timeout=STARTUP_SECONDS)
             except subprocess.TimeoutExpired:
                 self.proc, self.has_audio, self.log = proc, has_audio, log
-                self.backend = "ddagrab" if any("ddagrab" in a for a in inputs) else "gdigrab"
+                self.backend = next((b for b in ("ddagrab", "x11grab") if any(b in a for a in inputs)), "gdigrab")
                 LIVE.add(self)
                 return self
             log.close()

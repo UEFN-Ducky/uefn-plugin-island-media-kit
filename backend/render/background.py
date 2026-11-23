@@ -20,6 +20,7 @@ from ..media.linked import resolve_linked_source, linked_input
 from ..media import read_chunk_bytes
 import os
 import shutil
+import sys
 
 _EXTENSIONS={"image/png":".png","image/jpeg":".jpg","image/webp":".webp","audio/wav":".wav","audio/x-wav":".wav",
     "audio/mpeg":".mp3","audio/ogg":".ogg","audio/flac":".flac","audio/mp4":".m4a","video/mp4":".mp4",
@@ -681,6 +682,10 @@ def build(api,core,actions):
         if not path or str(path) not in saved_record().values() or not Path(str(path)).is_file():
             return dict(ok=False,code="unknown_file",error="Only files saved by an export can be shown.")
         try:
+            if sys.platform.startswith("linux"):
+                # ponytail: opens the folder; selecting the file needs the FileManager1 D-Bus call.
+                subprocess.Popen(["xdg-open",str(Path(str(path)).parent)],creationflags=_NO_WINDOW)
+                return dict(ok=True)
             subprocess.Popen(["explorer","/select,",str(Path(str(path)))],creationflags=_NO_WINDOW)
             return dict(ok=True)
         except OSError:

@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -81,6 +82,9 @@ def source_args(source: dict | None, fps: int) -> list[str]:
     if kind == "screen":
         # ponytail: whole desktop via gdigrab with silent audio; the Record tab can hand over a window title.
         title = str(source.get("window") or "")
+        if sys.platform.startswith("linux"):
+            return ["-f", "x11grab", "-framerate", str(fps), "-i", os.environ.get("DISPLAY") or ":0",
+                    "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
         return ["-f", "gdigrab", "-framerate", str(fps), "-i", f"title={title}" if title else "desktop",
                 "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
     raise ValueError("Source kind must be test, file or screen.")

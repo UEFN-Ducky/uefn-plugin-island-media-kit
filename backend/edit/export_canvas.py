@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -83,6 +84,10 @@ def edge_runtime():
     for name in ("ProgramFiles(x86)","ProgramFiles","LOCALAPPDATA"):
         folder=os.environ.get(name)
         if folder:candidates.append(Path(folder)/"Microsoft/Edge/Application/msedge.exe")
+    if sys.platform.startswith("linux"):
+        # Same headless --dump-dom on Linux: Edge, then Chrome or Chromium at their package paths (never PATH).
+        candidates+=[Path(p) for p in ("/opt/microsoft/msedge/msedge","/opt/google/chrome/chrome",
+                     "/usr/lib/chromium/chromium","/usr/lib/chromium-browser/chromium-browser","/usr/bin/chromium")]
     for path in candidates:
         if path.is_file():return path
     raise ValueError("Installed Microsoft Edge Canvas runtime is unavailable.")

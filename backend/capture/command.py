@@ -6,7 +6,11 @@ or a named DirectShow device; otherwise the recording is silent and says so.
 """
 from __future__ import annotations
 import math
+import os
 import re
+import sys
+
+LINUX = sys.platform.startswith("linux")
 
 TARGETS = {"screen": "", "uefn": "Unreal Editor for Fortnite", "fortnite": "Fortnite", "window": ""}
 MAX_FPS = 60
@@ -34,11 +38,17 @@ def audio_input(audio, devices_text):
         return ["-f", "dshow", "-i", "audio=" + audio[len("dshow:"):]]
     if re.search(r"\bwasapi\b", devices_text or ""):
         return ["-f", "wasapi", "-i", "default"]
+    if LINUX and re.search(r"\bpulse\b", devices_text or ""):
+        return ["-f", "pulse", "-i", "default"]  # PulseAudio or PipeWire's pulse server
     return []
 
 
 def video_candidates(target, title, fps):
     """Video input arg lists in the order to try them."""
+    if LINUX:
+        # ponytail: x11grab records the whole X display (UEFN under Proton is an X11 window, so it shows);
+        # one window by title needs its X window id. Wayland needs the portal and PipeWire.
+        return [["-f", "x11grab", "-framerate", str(fps), "-i", os.environ.get("DISPLAY") or ":0"]]
     if target == "screen":
         return [["-f", "lavfi", "-i", "ddagrab=framerate=%d:output_idx=0,hwdownload,format=bgra" % fps],
                 ["-f", "gdigrab", "-framerate", str(fps), "-i", "desktop"]]
