@@ -13,6 +13,9 @@ import sys
 from . import wayland
 
 LINUX = sys.platform.startswith("linux")
+MAC = sys.platform == "darwin"
+# avfoundation's main display by name (indices move when a camera is plugged in)
+MAC_SCREEN = "Capture screen 0"
 
 TARGETS = {"screen": "", "uefn": "Unreal Editor for Fortnite", "fortnite": "Fortnite", "window": ""}
 MAX_FPS = 60
@@ -42,6 +45,9 @@ def audio_input(audio, devices_text):
         return ["-f", "wasapi", "-i", "default"]
     if LINUX and re.search(r"\bpulse\b", devices_text or ""):
         return ["-f", "pulse", "-i", "default"]  # PulseAudio or PipeWire's pulse server
+    if MAC and audio.startswith("avfoundation:"):
+        # ponytail: macOS has no system-audio loopback; only a named input (mic, BlackHole) records
+        return ["-f", "avfoundation", "-i", ":" + audio[len("avfoundation:"):]]
     return []
 
 
@@ -54,6 +60,9 @@ def video_candidates(target, title, fps):
         # ponytail: x11grab records the whole X display (UEFN under Proton is an X11 window, so it shows);
         # one window by title needs its X window id. Wayland needs the portal and PipeWire.
         return [["-f", "x11grab", "-framerate", str(fps), "-i", os.environ.get("DISPLAY") or ":0"]]
+    if MAC:
+        # ponytail: avfoundation records the main display; one window by title needs ScreenCaptureKit
+        return [mac_screen_input(fps)]
     if target == "screen":
         return [["-f", "lavfi", "-i", "ddagrab=framerate=%d:output_idx=0,hwdownload,format=bgra" % fps],
                 ["-f", "gdigrab", "-framerate", str(fps), "-i", "desktop"]]
@@ -61,6 +70,10 @@ def video_candidates(target, title, fps):
     if not name:
         raise ValueError("Give the window title to record.")
     return [["-f", "gdigrab", "-framerate", str(fps), "-i", "title=" + name]]
+
+
+def mac_screen_input(fps):
+    return ["-f", "avfoundation", "-capture_cursor", "1", "-framerate", str(fps), "-i", MAC_SCREEN + ":none"]
 
 
 def candidates(target, title, fps, audio_args):

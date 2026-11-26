@@ -88,6 +88,11 @@ def edge_runtime():
         # Same headless --dump-dom on Linux: Edge, then Chrome or Chromium at their package paths (never PATH).
         candidates+=[Path(p) for p in ("/opt/microsoft/msedge/msedge","/opt/google/chrome/chrome",
                      "/usr/lib/chromium/chromium","/usr/lib/chromium-browser/chromium-browser","/usr/bin/chromium")]
+    if sys.platform=="darwin":
+        # Same headless --dump-dom from the app bundles: Edge, then Chrome or Chromium.
+        for apps in (Path("/Applications"),Path.home()/"Applications"):
+            candidates+=[apps/b for b in ("Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                         "Google Chrome.app/Contents/MacOS/Google Chrome","Chromium.app/Contents/MacOS/Chromium")]
     for path in candidates:
         if path.is_file():return path
     raise ValueError("Installed Microsoft Edge Canvas runtime is unavailable.")

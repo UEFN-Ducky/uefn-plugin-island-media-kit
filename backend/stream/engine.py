@@ -13,9 +13,9 @@ import threading
 import time
 
 try:
-    from ..capture import wayland  # stdlib only, like this module
+    from ..capture import command as capture_command, wayland  # stdlib only, like this module
 except ImportError:  # imported as the top-level ``stream`` package (its tests)
-    from capture import wayland
+    from capture import command as capture_command, wayland
 
 PRESETS = {
     "720p30": dict(width=1280, height=720, fps=30, bitrate=4500),
@@ -26,7 +26,7 @@ AUDIO_KBPS = 160
 _SLAVE_FAILED = re.compile(r"Slave muxer #(\d+) failed")
 
 
-ENCODERS = ("h264_nvenc", "h264_amf", "h264_qsv", "libx264", "libopenh264", "h264_mf")
+ENCODERS = ("h264_videotoolbox", "h264_nvenc", "h264_amf", "h264_qsv", "libx264", "libopenh264", "h264_mf")
 _encoder_cache: dict[str, str] = {}
 
 
@@ -89,6 +89,9 @@ def source_args(source: dict | None, fps: int) -> list[str]:
         title = str(source.get("window") or "")
         if sys.platform.startswith("linux") and wayland.is_wayland():
             return wayland.video_input(fps) + ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
+        if sys.platform == "darwin":
+            return capture_command.mac_screen_input(fps) + [
+                "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
         if sys.platform.startswith("linux"):
             return ["-f", "x11grab", "-framerate", str(fps), "-i", os.environ.get("DISPLAY") or ":0",
                     "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]

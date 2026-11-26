@@ -19,6 +19,8 @@ def root():
     if sys.platform.startswith("linux"):
         xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
         return Path(xdg) / "UEFN-Ducky" / "imk-recordings"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "UEFN-Ducky" / "imk-recordings"
     base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
     return Path(base) / "UEFN-Ducky" / "imk-recordings"
 
