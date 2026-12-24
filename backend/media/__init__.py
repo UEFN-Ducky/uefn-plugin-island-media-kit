@@ -333,8 +333,9 @@ def build(api, core):
     def imk_asset_bundle(asset_ids=None, max_bytes=0):
         """Several stored assets (artwork, logos, frame samples, waveforms) in one call, base64 and
         hash-checked, so a panel opens a project in a few calls instead of two per image. Linked
-        originals and assets over 12 MiB are skipped; whatever exceeds max_bytes comes back in
-        ``remaining`` for the next call."""
+        originals, assets over 12 MiB and one whose stored file is missing or damaged are skipped (one
+        bad file never costs the others); whatever exceeds max_bytes comes back in ``remaining`` for
+        the next call."""
         if not isinstance(asset_ids, list) or len(asset_ids) > 500:
             raise ValueError("Give a list of up to 500 asset ids.")
         budget = min(int(max_bytes or 8 * 1048576), 24 * 1048576)
@@ -356,9 +357,14 @@ def build(api, core):
             if used and used + size > budget:
                 remaining.append(aid)
                 continue
-            blob = b"".join(chunk_read(row) for row in item["chunks"])
+            try:
+                blob = b"".join(chunk_read(row) for row in item["chunks"])
+            except ValueError:
+                skipped.append(aid)
+                continue
             if len(blob) != size or hashlib.sha256(blob).hexdigest() != item.get("sha256"):
-                raise ValueError("Stored media integrity check failed.")
+                skipped.append(aid)
+                continue
             items.append({"id": aid, "mime": item.get("mime"), "size": size, "sha256": item["sha256"],
                           "b64": base64.b64encode(blob).decode("ascii")})
             used += size

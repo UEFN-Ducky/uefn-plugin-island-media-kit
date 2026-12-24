@@ -38,7 +38,8 @@ def sha(raw):
 
 class PanelMessageLimit(unittest.TestCase):
     def setUp(self):
-        api = types.SimpleNamespace(data=Data(), plugin_id="fixture", changeset=types.SimpleNamespace(record=lambda **kw: None))
+        self.data = Data()
+        api = types.SimpleNamespace(data=self.data, plugin_id="fixture", changeset=types.SimpleNamespace(record=lambda **kw: None))
         core = contracts.Core(api)
         self.pid = contracts.build(api, core)["imk_project_create"]("Limit")["item"]["id"]
         self.actions = media.build(api, core)
@@ -85,6 +86,17 @@ class PanelMessageLimit(unittest.TestCase):
         self.assertEqual([row["id"] for row in reply["items"]], [small])
         self.assertEqual(reply["skipped"], [big])
         self.assertLess(len(json.dumps(reply)), LIMIT)
+
+    def test_a_missing_or_damaged_file_never_costs_the_bundle_its_other_images(self):
+        kept, missing, damaged = (self.store(SIGNATURE + bytes([n]) * 100) for n in (1, 2, 3))
+        paths = [self.data.docs["asset." + aid]["chunks"][0]["path"] for aid in (missing, damaged)]
+        del self.data.files[paths[0]]
+        self.data.files[paths[1]] = b"x" * 108
+        reply = self.actions["imk_asset_bundle"]([missing, damaged, kept], PART)
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual([row["id"] for row in reply["items"]], [kept])
+        self.assertEqual(reply["skipped"], [missing, damaged])
+        self.assertEqual(self.actions["imk_asset_get"](missing, 0)["code"], "invalid_or_unavailable")
 
 
 if __name__ == "__main__":

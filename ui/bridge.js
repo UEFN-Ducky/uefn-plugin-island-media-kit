@@ -58,6 +58,11 @@ async function imageData(id,pid){const uri=await blobData(await download(id));if
 
 const pickedPreviews=new Map();
 const linkedWatches=new Map();
+// A stored picture or sound whose file isn't on this PC (or is damaged) shows blank; it never keeps the whole
+// project shut. Any other failure (no answer, the copy switched) still stops the open.
+const lostAssets=new Set();
+const unreadable=e=>e?.code==='invalid_or_unavailable'||e?.message==='Stored media integrity check failed.';
+async function orLost(id,read,opts){try{const got=await read();lostAssets.delete(id);return got}catch(e){if(!unreadable(e))throw e;lostAssets.add(id);opts?.lost?.push(id);return null}}
 function stopLinkedWatches(){for(const watch of linkedWatches.values()){watch.stopped=true;clearTimeout(watch.timer)}linkedWatches.clear()}
 function watchLinked(row,pid){
 if(!pid||!row.ingest_job_id||row.ingest_status==='ready'||row.ingest_status==='failed')return;
@@ -239,7 +244,7 @@ if(typeof file.url==='string'&&file.url)pickedPreviews.set(result.item.asset_ref
 return hydrate(result.item,pid);
 }
 
-async function hydrate(value,pid='',opts=null){if(Array.isArray(value))return Promise.all(value.map(v=>hydrate(v,pid,opts)));if(value&&typeof value==='object'){if(value.asset_ref&&!value.kind&&(Object.keys(value).length===1||value.mime?.startsWith('image/')))return imageData(value.asset_ref,pid);const o={};for(const[k,v]of Object.entries(value))o[k]=await hydrate(v,pid,opts);if(value.asset_ref&&value.kind){if(value.source_kind==='linked'){const ingest=await rpc('imk_media_ingest_get',{job_id:value.ingest_job_id});if(ingest.item?.status==='completed'&&value.ingest_status!=='ready'){const fresh=await rpc('imk_media_get',{project_id:pid,media_id:value.id});if(fresh.item.asset_ref!==value.asset_ref)throw Error('Linked media identity changed during ingest.');if(fresh.item.ingest_status!=='ready')throw Error('Completed ingest metadata is unavailable.');return hydrate(fresh.item,pid,opts)}const proxy=ingest.proxy_transport,original=ingest.original_transport;o.url=proxy?.ok===true&&proxy.playable===true&&typeof proxy.url==='string'&&proxy.url?proxy.url:(pickedPreviews.get(value.asset_ref)||(original?.ok&&original.url?original.url:null));o.blob=null;o.ingest_status=ingest.item?.status==='failed'?'failed':value.ingest_status;o.ingest_stage=ingest.item?.stage||'queued';o.ingest_progress=ingest.item?.progress||0;o.ingest_error=ingest.item?.status==='failed'?(ingest.item.error||'Media ingest failed.'):null;}else if(opts?.later&&!assets.has(value.asset_ref)){o.blob=null;o.url=null;opts.later.push(value.asset_ref)}else{o.blob=await download(value.asset_ref);o.url=url(o.blob);}if(value.frame_refs)o.frames=await Promise.all(value.frame_refs.map(async id=>blobData(await download(id))));if(value.wave_ref)o.wave=await blobData(await download(value.wave_ref));if(value.source_kind==='linked')watchLinked(o,pid)}return o}return value}
+async function hydrate(value,pid='',opts=null){if(Array.isArray(value))return Promise.all(value.map(v=>hydrate(v,pid,opts)));if(value&&typeof value==='object'){if(value.asset_ref&&!value.kind&&(Object.keys(value).length===1||value.mime?.startsWith('image/')))return orLost(value.asset_ref,()=>imageData(value.asset_ref,pid),opts);const o={};for(const[k,v]of Object.entries(value))o[k]=await hydrate(v,pid,opts);if(value.asset_ref&&value.kind){if(value.source_kind==='linked'){const ingest=await rpc('imk_media_ingest_get',{job_id:value.ingest_job_id});if(ingest.item?.status==='completed'&&value.ingest_status!=='ready'){const fresh=await rpc('imk_media_get',{project_id:pid,media_id:value.id});if(fresh.item.asset_ref!==value.asset_ref)throw Error('Linked media identity changed during ingest.');if(fresh.item.ingest_status!=='ready')throw Error('Completed ingest metadata is unavailable.');return hydrate(fresh.item,pid,opts)}const proxy=ingest.proxy_transport,original=ingest.original_transport;o.url=proxy?.ok===true&&proxy.playable===true&&typeof proxy.url==='string'&&proxy.url?proxy.url:(pickedPreviews.get(value.asset_ref)||(original?.ok&&original.url?original.url:null));o.blob=null;o.ingest_status=ingest.item?.status==='failed'?'failed':value.ingest_status;o.ingest_stage=ingest.item?.stage||'queued';o.ingest_progress=ingest.item?.progress||0;o.ingest_error=ingest.item?.status==='failed'?(ingest.item.error||'Media ingest failed.'):null;}else if(opts?.later&&!assets.has(value.asset_ref)){o.blob=null;o.url=null;opts.later.push(value.asset_ref)}else{o.blob=await orLost(value.asset_ref,()=>download(value.asset_ref),opts);o.url=o.blob?url(o.blob):null;}if(value.frame_refs)o.frames=(await Promise.all(value.frame_refs.map(id=>orLost(id,async()=>blobData(await download(id)),opts)))).filter(Boolean);if(value.wave_ref)o.wave=await orLost(value.wave_ref,async()=>blobData(await download(value.wave_ref)),opts);if(value.source_kind==='linked')watchLinked(o,pid)}return o}return value}
 // Every stored image a project shows (artwork, logos, frame samples, waveforms) comes down in a few
 // batched calls before hydration, instead of two round trips per image.
 function storedRefs(value,out=new Set()){if(Array.isArray(value)){for(const v of value)storedRefs(v,out);return out}if(value&&typeof value==='object'){if(typeof value.asset_ref==='string'&&value.source_kind!=='linked'&&value.kind!=='video'&&value.kind!=='audio')out.add(value.asset_ref);for(const[k,v]of Object.entries(value)){if(k==='frame_refs'&&Array.isArray(v)){for(const id of v)if(typeof id==='string')out.add(id)}else if(k==='wave_ref'&&typeof v==='string')out.add(v);else if(v&&typeof v==='object')storedRefs(v,out)}}return out}
@@ -249,22 +254,24 @@ async function get(pid,lazy=false){const p=(await rpc('imk_project_get',{project
  // Reopening a project the panel already built at this revision is instant.
  const hit=hydratedCache.get(pid);if(hit&&hit.revision===p.revision&&hit.generation===scopeGeneration)return hit.h;
  // Project open: the other artwork variant and uploaded video/audio bytes load after the project is on screen.
- const deferred={variants:p.thumbs?.variants||null,top:p.variants||null,media:[]};
+ const deferred={variants:p.thumbs?.variants||null,top:p.variants||null,media:[],lost:[]};
  const shown={...p,variants:{},thumbs:p.thumbs?{...p.thumbs,variants:{}}:p.thumbs};
  try{await prefetch(storedRefs(shown))}catch(e){}
- const opts={later:deferred.media},h=await hydrate(shown,pid,opts);
+ const opts={later:deferred.media,lost:deferred.lost},h=await hydrate(shown,pid,opts);
  Object.defineProperty(h,'_deferred',{value:deferred,enumerable:false});h._variantKeys=Object.keys((deferred.variants&&Object.keys(deferred.variants).length?deferred.variants:deferred.top)||{});
- hydratedCache.delete(pid);hydratedCache.set(pid,{revision:p.revision,generation:scopeGeneration,h});while(hydratedCache.size>6)hydratedCache.delete(hydratedCache.keys().next().value);
+ // One with blanks is built again at the next open: its files may be back by then.
+ hydratedCache.delete(pid);if(!deferred.lost.length)hydratedCache.set(pid,{revision:p.revision,generation:scopeGeneration,h});while(hydratedCache.size>6)hydratedCache.delete(hydratedCache.keys().next().value);
  return h}
 async function later(c,p){const d=p&&p._deferred;if(!d)return;const pid=p.id,generation=scopeGeneration,live=()=>app===c&&c.state.pid===pid&&generation===scopeGeneration;
  const startVariant=p.thumbs?.vCur||p.vCur||'A',raw=d.variants&&Object.keys(d.variants).length?d.variants:d.top;
  // A click on the other variant before it has loaded waits for this same download instead of starting another.
- const task=(async()=>{if(!raw||!Object.keys(raw).length)return null;try{await prefetch(storedRefs(raw))}catch(e){}return hydrate(raw,pid)})();
+ const task=(async()=>{if(!raw||!Object.keys(raw).length)return null;try{await prefetch(storedRefs(raw))}catch(e){}return hydrate(raw,pid,{lost:d.lost})})();
  c.variantsReady={pid,promise:task.catch(()=>null)};
  try{const vars=await task;
   if(vars&&live()&&(c.state.vCur||'A')===startVariant){c.loading=true;c.setState(s=>({variants:{...vars,...(s.variants||{})},variantKeys:[]}),()=>{c.loading=false})}else if(live())c.setState({variantKeys:[]});
-  for(const ref of d.media){if(!live())return;const blob=await download(ref);if(!live())return;const u=url(blob);
+  for(const ref of d.media){if(!live())return;const blob=await orLost(ref,()=>download(ref),{lost:d.lost});if(!live())return;if(!blob)continue;const u=url(blob);
    c.loading=true;c.setState(s=>({media:s.media.map(m=>m.asset_ref===ref&&!m.url?{...m,blob,url:u}:m)}),()=>{c.loading=false;for(const cl of c.state.clips||[]){const m=c.md(cl.mediaId);if(m&&m.asset_ref===ref&&c.pool[cl.id]&&!c.pool[cl.id].src){try{c.pool[cl.id].pause()}catch(_){}delete c.pool[cl.id]}}c.draw?.(c.tNow||0)})}
+  const lost=new Set(d.lost).size;if(lost&&live())c.toast(lost+(lost===1?' stored picture or sound isn\'t':' stored pictures or sounds aren\'t')+' on this PC and shows blank. Nothing was removed from the project.');
  }catch(e){if(live())c.toast(errorSummary(e).message)}
  if(live())warmSoon(c)}
 // The panel stays open in a hidden tab, so the images of the other recent projects download while it
@@ -275,7 +282,7 @@ async function warm(c){const generation=scopeGeneration,rows=(c.state.projects||
  for(const r of rows){if(app!==c||generation!==scopeGeneration||IMK.hidden)return;if(mutating||c.inflight){warmSoon(c);return}
   try{const p=(await rpc('imk_project_get',{project_id:r.id})).item;remember(p);await prefetch(storedRefs({...p,variants:{},thumbs:p.thumbs?{...p.thumbs,variants:{}}:p.thumbs}))}catch(e){}
   await new Promise(res=>setTimeout(res,400))}}
-async function previewOf(p){const ref=p.preview&&typeof p.preview==='object'?p.preview.asset_ref:null;if(!ref)return typeof p.preview==='string'?p.preview:null;if(previewCache.has(ref))return previewCache.get(ref);const v=await hydrate(p.preview,p.id);previewCache.set(ref,v);return v}
+async function previewOf(p){const ref=p.preview&&typeof p.preview==='object'?p.preview.asset_ref:null;if(!ref)return typeof p.preview==='string'?p.preview:null;if(previewCache.has(ref))return previewCache.get(ref);const v=await hydrate(p.preview,p.id);if(v)previewCache.set(ref,v);return v}
 async function all(){const rows=(await rpc('imk_project_list')).items;return Promise.all(rows.map(async p=>({...p,preview:await previewOf(p).catch(()=>null),_summary:true})))}
 const artworkKeys=['src','srcName','srcW','srcH','box','keyBg','threshold','ownLogo','ownArt','logoPos','logoScaleL','logoScaleP','focalL','focalP','focalLB','lobbyLogo','adj'];
 // The server stores objects with sorted keys: compare content, not key order (a plain JSON compare
@@ -330,12 +337,14 @@ async function putNow(p){
  if(variant!==(current.thumbs?.vCur||current.vCur||'A'))await change('imk_variant_switch',{variant});
  // The outgoing variant has already been saved by the preceding queued snapshot.
  const sourceId=target.src?.asset_ref,oldId=current.thumbs?.src?.asset_ref;
- if(sourceId!==oldId){
+ // Blank only because its file couldn't be read here: the stored artwork stays, a save never clears it.
+ const blank=(mine,stored)=>!mine&&!!stored&&lostAssets.has(stored);
+ if(sourceId!==oldId&&!blank(sourceId,oldId)){
   if(sourceId)await change('imk_artwork_source',{asset_id:sourceId,name:target.srcName||'Source artwork'});
   else if(oldId)await change('imk_artwork_clear',{});
  }
  for(const [key,kind]of [['ownArt','art'],['ownLogo','logo']])
-  if(target[key]?.asset_ref!==current.thumbs?.[key]?.asset_ref)await change('imk_artwork_override',{kind,asset_id:target[key]?.asset_ref||''});
+  if(target[key]?.asset_ref!==current.thumbs?.[key]?.asset_ref&&!blank(target[key]?.asset_ref,current.thumbs?.[key]?.asset_ref))await change('imk_artwork_override',{kind,asset_id:target[key]?.asset_ref||''});
  if(target.box&&!same(target.box,current.thumbs?.box))await change('imk_artwork_box',{box:target.box});
  if(target.adj&&!same(target.adj,current.thumbs?.adj))await change('imk_artwork_adjust',{adjustments:target.adj});
  const layout=subset(target,['keyBg','threshold','logoPos','logoScaleL','logoScaleP','focalL','focalP','focalLB','lobbyLogo']);
