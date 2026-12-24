@@ -393,8 +393,10 @@ def build(api, core):
         d = project(project_id)
         has_b = d.get("vCur")=="B" or isinstance(d.get("variants"),dict) and "B" in d["variants"]
         rows = []
+        advice = []
         for v in (("A","B") if has_b else ("A",)):
             exports = imk_artwork_exports(project_id,v)
+            advice += [dict(w,variant=v) for w in spec.warnings(spec.variant_state(d,v) or {})]
             found = {r["key"]:r for r in exports.get("items",[])}
             for key,s in spec.SPECS.items():
                 if key == "preview":
@@ -437,7 +439,8 @@ def build(api, core):
         attestations = [policy.get(str(i)) is True or policy.get(i) is True for i in range(len(spec.POLICY))]
         count = sum(r["ready"] for r in required)
         return dict(ok=True,items=rows,ready_count=count,required_count=len(required),assets_ready=count==len(required),
-                    policy_confirmed=all(attestations),ready=count==len(required) and all(attestations),revision=d["revision"],
+                    policy_confirmed=all(attestations),policy_open=[p for p,ok in zip(spec.POLICY,attestations) if not ok],
+                    warnings=advice,ready=count==len(required) and all(attestations),revision=d["revision"],
                     rule="From Oct 22 2026 an island can't be published or updated without its landscape and portrait thumbnails and its logo. The trailer and the gameplay video are optional; a Discover feature request needs the gameplay video.",
                     portal_submission_performed=False)
 

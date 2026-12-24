@@ -55,6 +55,16 @@ class Tasks(unittest.TestCase):
         self.assertIn("one unedited take", task)
         self.assertNotIn("Voice-over:", task)
 
+    def test_discover_trailer_task_keeps_the_picture_clean(self):
+        brief = dict(video_type="trailer", title="Sky Ducks", media_ids=["v1"], logo_media_id="a1", style=dict(type="discover"))
+        task = agents.make_video_task(PROJECT, brief, "Sky Ducks · trailer")
+        self.assertIn("no text, titles, logos or end card", task)
+        self.assertIn("never add text", task)
+        self.assertNotIn("End-card logo or picture", task)
+        self.assertNotIn("End-card picture: make ONE", task)
+        self.assertNotIn("cut for sharing", task)
+        self.assertIn('style.type "discover"', agents.fix_issues_task(PROJECT, PROJECT["video"]["seqs"][0], []))
+
     def test_fix_task_lists_the_checks_and_leaves_the_rules_to_the_person(self):
         task = agents.fix_issues_task(PROJECT, PROJECT["video"]["seqs"][0], [dict(label="Length 15–30 seconds", detail="0.0s")])
         self.assertIn("Length 15–30 seconds: 0.0s", task)

@@ -18,18 +18,20 @@ def video_readiness(request):
         check("sources_16_9", videos and all(
             m.get("w") and m.get("h") and abs(m["w"]/m["h"]-16/9)<.02 for m in videos))]
     trailer = seq.get("vMode","trailer")=="trailer"
+    def kind(c):
+        return c.get("kind") or media.get(c.get("mediaId"),{}).get("kind") or "video"
     if trailer:
         # Scene analysis is visual cut detection; it never interprets content, so an
         # unanalysed source is not a failure. Only flagged moments inside used clips block.
         flagged = sum(1 for c in clips for s in (media.get(c.get("mediaId"),{}).get("scenes") or [])
                       if s.get("flag") and s["end"]>c.get("in",0) and s["start"]<c["out"])
-        checks.append(check("no_ga_flagged_moments", flagged==0))
+        checks += [check("no_ga_flagged_moments", flagged==0),
+                   # Epic: clean visuals, no overlaid text, logos, legal lines or end slates.
+                   check("no_text_or_logos", not any(kind(c) in ("text","image") for c in clips))]
     else:
         lanes = seq.get("lanes") or []
         main = next((l["id"] for l in lanes if l.get("main")), "V1")
         takes = [c for c in clips if c.get("track")==main]
-        def kind(c):
-            return c.get("kind") or media.get(c.get("mediaId"),{}).get("kind") or "video"
         overlays = [c for c in clips if c.get("track")!=main and kind(c)!="audio"]
         unedited = len(takes)==1 and not overlays and all(
             c["speed"]==1 and c["trans"]=="none" and not c["fadeIn"] and not c["fadeOut"]

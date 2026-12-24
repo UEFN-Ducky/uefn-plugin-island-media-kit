@@ -15,7 +15,16 @@ SPECS = {
 }
 POLICY = ["Suitable for a general audience", "No outside IP: third-party logos, brands or trademarks",
           "No photos of real people or identifiable personal info", "Accurately represents the actual island experience",
-          "No weapon crosshairs over a character’s face or head"]
+          "No weapon crosshairs over a character’s face or head",
+          # Appended, never reordered: projects store their confirmations by position.
+          "No guns pointed at the viewer", "No guns pointed at a character’s head",
+          "No targeted gunfire: no bullet hits on a character, no bullet trails toward a head",
+          "No blood of any kind, realistic or not", "No sexualized depictions of characters",
+          "Nothing that feels like threat, dread or terror, such as grotesque creatures",
+          "No realistic violence, crude humor, gambling or strong language"]
+# Epic: tags and player counts cover about 200 px (15 %) at the top and bottom of a thumbnail.
+UI_BAND = .15
+MIN_LOGO_CONTRAST = 3
 GA = ["No sexualized depictions of characters", "No jump scares, dread or grotesque creatures",
       "No realistic pain reactions (crying out, collapsing)", "No characters visibly hit or killed by gunfire/explosions",
       "No blood of any kind"]
@@ -38,6 +47,24 @@ def snapshot(t):
 def fingerprint(t):
     doc = {k:t.get(k) for k in TK}
     return hashlib.sha256(json.dumps(doc, sort_keys=True, separators=(",",":"), allow_nan=False).encode()).hexdigest()
+
+def warnings(t):
+    """What Epic advises against in one variant's artwork, each with the call that repairs it."""
+    rows = []
+    adj = {**ADJ, **(t.get("adj") or {})}
+    # The logo starts at the edge of the safe middle, so an offset toward that edge leaves it.
+    top = t.get("logoPos") == "top"
+    if (adj["ly"] < 0) if top else (adj["ly"] > 0):
+        rows.append(dict(id="logo_in_ui_band",
+                         message="The logo reaches into the " + ("top" if top else "bottom") + " 15 % of the thumbnail, where Fortnite shows tags and player counts.",
+                         fix=dict(action="imk_artwork_adjust", adjustments=dict(ly=0))))
+    for key, name in (("L", "landscape"), ("P", "portrait")):
+        ratio = (t.get("contrast") or {}).get(key)
+        if ratio is not None and ratio < MIN_LOGO_CONTRAST:
+            rows.append(dict(id="logo_contrast_" + name,
+                             message="Low logo contrast on the " + name + " thumbnail (" + format(ratio, ".1f") + ":1). A logo with its own bold outline can still read well: look at it small.",
+                             fix=dict(action="imk_artwork_adjust", adjustments=dict(outline=8))))
+    return rows
 
 def variant_state(doc, variant):
     cur = doc.get("vCur", "A")

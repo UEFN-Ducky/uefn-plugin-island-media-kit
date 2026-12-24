@@ -143,6 +143,25 @@ class ApplyTests(unittest.TestCase):
         self.assertTrue(any(c.get("kind") == "text" and c["text"] == "Killer Clown" and c["start"] > 15 for c in out["clips"]))
 
 
+class DiscoverTests(unittest.TestCase):
+    BRIEF = dict(BRIEF, style=dict(type="discover", mood="hype", look="original"))
+
+    def test_discover_trailer_has_no_text_logo_or_end_card(self):
+        s = state()
+        draft = dict(sections=[dict(id="hook", text="KILLER CLOWN"), dict(id="end", text="PLAY NOW", length=4)])
+        doc = trailer.plan(s, self.BRIEF, 24, seed=1, draft=draft)
+        self.assertEqual([x["id"] for x in doc["sections"]], ["hook", "f1", "f2", "f3", "montage"])
+        self.assertAlmostEqual(sum(x["length"] for x in doc["sections"]), 24, places=5)
+        self.assertEqual({x["text"] for x in doc["sections"]}, {""})
+        # A plan edited by hand after planning stays clean too.
+        doc["sections"][0]["text"] = "TITLE"
+        doc["sections"].append(dict(id="end", role="end", length=3., text="PLAY NOW"))
+        out = trailer.apply(s, doc)
+        tl.validate(out)
+        self.assertFalse([c for c in out["clips"] if c.get("kind") == "text" or c.get("mediaId") == "logo"])
+        self.assertAlmostEqual(tl.duration(out), 24, delta=.6)
+
+
 class GameplayAndVoiceTests(unittest.TestCase):
     def test_gameplay_plan_is_one_take_from_the_lobby(self):
         s = state()

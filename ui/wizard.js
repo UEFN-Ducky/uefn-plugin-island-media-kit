@@ -3,10 +3,10 @@
    Nothing is created until Create on the last step. */
 (function(){
 const STEPS=[['video','Video'],['artwork','Artwork'],['footage','Footage'],['audio','Audio'],['overview','Overview'],['plan','Plan']];
-const STYLE=[['atType','Type',[['gameplay','Gameplay'],['cinematic','Cinematic'],['short','Short']]],
+const STYLE=[['atType','Type',[['discover','Discover (Epic)'],['gameplay','Gameplay'],['cinematic','Cinematic'],['short','Short']]],
   ['atMood','Mood',[['hype','Hype'],['chill','Chill'],['epic','Epic'],['funny','Funny']]],
   ['atLook','Look',[['vibrant','Vibrant'],['cinema','Cinema'],['warm','Warm'],['night','Night'],['noir','Noir'],['dream','Dream'],['original','Original']]]];
-const STYLE_NAMES={gameplay:'Gameplay',cinematic:'Cinematic',short:'Short',hype:'Hype',chill:'Chill',epic:'Epic',funny:'Funny',vibrant:'Vibrant',cinema:'Cinema',warm:'Warm',night:'Night',noir:'Noir',dream:'Dream',original:'Original look'};
+const STYLE_NAMES={discover:'Discover (Epic)',gameplay:'Gameplay',cinematic:'Cinematic',short:'Short',hype:'Hype',chill:'Chill',epic:'Epic',funny:'Funny',vibrant:'Vibrant',cinema:'Cinema',warm:'Warm',night:'Night',noir:'Noir',dream:'Dream',original:'Original look'};
 const TRANS_FALLBACK=[['none','None'],['cross','Crossfade'],['dipBlack','Dip to black'],['dipWhite','Dip to white'],['wipe','Wipe'],['slide','Slide']];
 const ROLE_COLOR={hook:'var(--accent)',feature:'var(--blue)',montage:'var(--amber)',end:'var(--green)',take:'var(--accent)'};
 // Durations as people read them: 0:12, 4:05, 1:02:09.
@@ -230,11 +230,11 @@ window.IMKWizardMixin=Base=>class extends Base{
 
   // ---- every value the wizard markup binds to
   atView(){const s=this.state;if(!s.atOpen)return{atOpen:false};
-    const gp=s.atKind==='gameplay_video',step=s.atStep||'video',order=STEPS.map(x=>x[0]),idx=Math.max(0,order.indexOf(step)),visited=s.atVisited||{};
+    const gp=s.atKind==='gameplay_video',clean=!gp&&s.atType==='discover',step=s.atStep||'video',order=STEPS.map(x=>x[0]),idx=Math.max(0,order.indexOf(step)),visited=s.atVisited||{};
     // Voice-over lines (audio rows with m.vo) belong to the Voice-over panel, not the music choice.
     const media=s.media||[],vids=media.filter(m=>m.kind==='video'&&!m.demo),audio=media.filter(m=>m.kind==='audio'&&!m.demo&&!m.vo),o=s.out||{},sel=s.atMedia||[];
     const stepper=STEPS.map(([id,label],i)=>{const cur=id===step,seen=!!visited[id]&&id!=='plan';return{num:String(i+1),label,cls:cur?'cur':seen?'seen':'',title:seen&&!cur?'Go to '+label:'',onClick:seen&&!cur?()=>this.atGo(id):()=>{}}});
-    const kinds=[['trailer','Trailer','✦','15–30 seconds of your best moments with cuts, text, music and voice-over. For the Hero carousel and Epic’s Picks.'],
+    const kinds=[['trailer','Trailer','✦','15–30 seconds of your best moments. Pick the type Discover (Epic) for the Hero carousel and Epic’s Picks: Epic wants a clean picture without text, logo or end card. The other types are for sharing.'],
       ['gameplay_video','Gameplay video','▶','One unedited take of real gameplay with the game’s own sound, the way Epic asks for it in Discover.']].map(([id,label,icon,sub])=>({label,icon,sub,cls:s.atKind===id?'on':'',onClick:()=>this.setState({atKind:id})}));
     const styleGroups=STYLE.map(([key,label,opts])=>({label,pills:opts.map(([id,l])=>({label:l,cls:s[key]===id?'on':'',onClick:()=>this.setState({[key]:id})}))}));
 
@@ -264,12 +264,12 @@ window.IMKWizardMixin=Base=>class extends Base{
     const scriptRole=role('script','✎','Writes the voice-over','Writes short lines from your title and idea and places each one at the right moment.',
       s.atScriptModel?this.atModelName(s.atScriptModel,s.atScriptModelName):'Ducky’s default model',s.atScriptModel?()=>this.atSetModel('script','',''):null,'Use default');
     const imgRole=role('images','◩','Makes pictures','Draws a picture for the end card from your footage, title and style.',gw?(gw.label||gw.model):ownPic?'The AI agent draws it':imgs.length||IMK.agent?'No pictures':'No image model connected',gw||ownPic?()=>this.atSetModel('images','none',''):null,'None');
-    const roles=gp?[planRole]:[planRole,...(s.atAiVo&&!s.atPlanner?[scriptRole]:[]),imgRole];
+    const roles=gp?[planRole]:[planRole,...(s.atAiVo&&!s.atPlanner?[scriptRole]:[]),...(clean?[]:[imgRole])];
 
     // artwork and end card
     const asset=(label,src,hint)=>({label,img:pic(src),noImg:!src,sub:src?'Ready':hint,cls:src?'':'missing'});
     const assets=[asset('Key art',s.src,'Add it in Thumbnails'),asset('Island logo',o.logo,'Made from your key art'),asset('Landscape',o.landLogo,'Rendered in Thumbnails'),asset('Portrait',o.portLogo,'Rendered in Thumbnails'),asset('Lobby background',o.lobby,'Optional')];
-    const logoMedia=media.find(m=>m.id===s.atLogo&&m.kind==='image'),logoSrc=logoMedia?(logoMedia.url||(logoMedia.frames||[])[0]||''):'';
+    const logoMedia=clean?null:media.find(m=>m.id===s.atLogo&&m.kind==='image'),logoSrc=logoMedia?(logoMedia.url||(logoMedia.frames||[])[0]||''):'';
     const code=(s.atCode||'').trim(),title=(s.atTitle||'').trim();
 
     // overview
@@ -281,7 +281,7 @@ window.IMKWizardMixin=Base=>class extends Base{
     // plan
     const plan=s.atPlan||{sections:[]},sections0=plan.sections||[],total=sections0.reduce((n,q)=>n+(+q.length||0),0)||1;
     const sections=sections0.filter(q=>q.role!=='take').map(q=>{const r=q.role||'feature';return{name:q.name,color:ROLE_COLOR[r]||'var(--blue)',length:String(q.length),cut:String(q.cut_every),energy:String(q.energy),transition:q.transition,text:q.text||'',
-      textHint:r==='montage'?'No text (leave empty)':r==='end'?'Island code or call to action':'A few punchy words',hasShots:r!=='end',
+      textHint:clean?'No text in a Discover trailer':r==='montage'?'No text (leave empty)':r==='end'?'Island code or call to action':'A few punchy words',hasShots:r!=='end',
       onName:this.atSection(q.id,'name'),onLength:this.atSection(q.id,'length'),onCut:this.atSection(q.id,'cut_every'),onEnergy:this.atSection(q.id,'energy'),onTransition:this.atSection(q.id,'transition'),onText:this.atSection(q.id,'text'),
       shots:(q.shots||[]).map((x,i)=>{const m=this.atMd(x.media_id)||{},frames=m.frames||[],fi=frames.length?Math.min(frames.length-1,Math.floor((x.in/(m.duration||1))*frames.length)):-1;
         return{thumb:fi>=0?pic(frames[fi]):'none',at:clock(x.in),label:m.name||'?',cls:x.use?'':'skip',useLabel:x.use?'✓ Use':'Skipped',useCls:x.use?'on':'',onUse:this.atUse(q.id,i),onSwap:this.atSwap(q.id,i)}})}});
@@ -310,7 +310,7 @@ window.IMKWizardMixin=Base=>class extends Base{
       // artwork
       atAssets:assets,atGoThumbs:()=>this.setState({atOpen:false,atPick:null,atPlaying:null,tab:'thumbs'}),
       atHasEndImg:!!logoSrc,atNoEndImg:!logoSrc,atEndImg:pic(logoSrc),atEndText:code||title||'Play now',atEndTitle:title||'Play now',atEndCode:code,
-      atLogoStatus:logoMedia?logoMedia.name+' is on the end card':'No picture on the end card yet',atLogoHint:logoMedia?'It is shown above the island code.':o.logo?'Your project logo is ready to use, or upload a PNG.':'The end card shows your title and island code. Add a logo or make a picture to make it pop.',
+      atLogoStatus:clean?'No end card in a Discover trailer':logoMedia?logoMedia.name+' is on the end card':'No picture on the end card yet',atLogoHint:clean?'Epic wants a clean picture: no text, logos or end slates. Pick another type in the first step for a trailer with an end card.':logoMedia?'It is shown above the island code.':o.logo?'Your project logo is ready to use, or upload a PNG.':'The end card shows your title and island code. Add a logo or make a picture to make it pop.',
       atHasProjectLogo:!!o.logo&&!logoMedia,atUseProjectLogo:this.atUseProjectLogo,atUploadLogo:this.atUploadLogo,atClearLogo:()=>this.setState({atLogo:''}),atHasLogo:!!logoMedia,
       atImageRole:[imgRole],atCantPicture:!(gw||ownPic)||!!s.atBusy,atMakePicture:this.atMakePicture,atPictureHint:gw?'Uses '+(gw.label||gw.model)+'. You confirm before anything is spent.':ownPic?'The AI agent looks at your footage and draws it in a chat you can watch.':imgs.length||IMK.agent?'Choose who makes pictures above.':'Connect an image plugin in Ducky to make pictures.',
       atPicLabel:(media.find(m=>m.id===s.atLogo)||{}).name&&/^end[ -]card picture/i.test((media.find(m=>m.id===s.atLogo)||{}).name)?'↻ Make another picture':'✦ Make an end-card picture',atImgAsk:!!s.atImgAsk&&(!!gw||ownPic),atImgAskText:gw?'Make an end-card picture with '+(gw.label||gw.model)+'? This calls a paid image model once. The picture is added to your project and put on the end card.':ownPic?'Have the AI agent make an end-card picture? It looks at your footage and draws one in a chat you can watch. The picture is added to your project and put on the end card.':'',atPictureGo:this.atPictureGo,atPictureCancel:this.atPictureCancel,
@@ -329,7 +329,7 @@ window.IMKWizardMixin=Base=>class extends Base{
       atMakeRows:[['Video',gp?'Gameplay video':'Trailer'],['Length',lenLabel],['Frame','16:9 · 1920×1080'],['Creates',creates]].map(([k,v])=>({k,v})),atPlanCta:s.atBusy?'Working…':s.atPlanner?'✦ Start the AI agent ›':'Plan my video ›',atOverviewGo:s.atPlanner?this.atAgentGo:this.atNext,atPlanNote:s.atPlanner?'A chat opens where you watch the agent work. Every change shows in this panel and can be undone.':'You review the plan before anything is created.',
       atSumThumbs:thumbs,atHasSumThumbs:thumbs.length>0,atSumFootage:gp?(gpMedia?gpMedia.name+' · starts at '+clock(+s.atGpStart||0):'No recording picked'):chosen.length?plural(chosen.length,'video')+' · '+clock(chosenLen)+' of footage':'No videos picked',
       atSumMusic:gp?'The game’s own sound':musicMedia?musicMedia.name:'No music',atSumVo:gp?'No added voice (Epic’s rule)':s.atAiVo?'AI voice-over · '+(voice?voice.label||voice.id:'default voice'):'No AI voice-over',
-      atSumLogoImg:pic(gp?'':logoSrc),atSumLogoGlyph:!gp&&logoSrc?'':'T',atSumLogo:gp?'No overlays in gameplay videos':logoMedia?logoMedia.name+' on the end card':'Title and code on the end card',
+      atSumLogoImg:pic(gp?'':logoSrc),atSumLogoGlyph:!gp&&logoSrc?'':'T',atSumLogo:gp?'No overlays in gameplay videos':clean?'No text, logo or end card (Epic’s rule)':logoMedia?logoMedia.name+' on the end card':'Title and code on the end card',
       atEditFootage:()=>this.atGo('footage'),atEditAudio:()=>this.atGo('audio'),atEditArtwork:()=>this.atGo('artwork'),atRoles:roles,
       // plan
       atBar:sections0.map(q=>{const c=ROLE_COLOR[q.role||'feature']||'var(--blue)';return{name:q.name,len:(+q.length||((q.shots||[])[0]?(q.shots[0].out-q.shots[0].in):0)).toFixed(1)+' s',flex:String(Math.max(.6,(+q.length||1)/total*10)),bg:'color-mix(in srgb, '+c+' 20%, var(--card))',border:'color-mix(in srgb, '+c+' 55%, var(--border))'}}),

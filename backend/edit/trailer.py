@@ -21,7 +21,11 @@ STRUCTURES = {
     "cinematic": (("hook", "Hook", .13), ("f1", "Feature 1", .14), ("f2", "Feature 2", .14),
                   ("f3", "Feature 3", .14), ("montage", "Montage", .29), ("end", "End card", .16)),
     "short": (("hook", "Hook", .18), ("f1", "Feature", .24), ("montage", "Action montage", .40), ("end", "End card", .18)),
+    # Epic's Discover trailer: clean picture from start to end, so no text, logo or end card.
+    "discover": (("hook", "Hook", .13), ("f1", "Feature 1", .14), ("f2", "Feature 2", .14),
+                 ("f3", "Feature 3", .14), ("montage", "Action montage", .45)),
 }
+CLEAN = "discover"
 ROLES = {"hook": "hook", "f1": "feature", "f2": "feature", "f3": "feature", "montage": "montage", "end": "end"}
 ROLE_DEFAULTS = {
     "hook": dict(cut_every=.85, energy=.9),
@@ -70,7 +74,8 @@ def structure(target, kind="gameplay"):
     rows = STRUCTURES.get(kind) or STRUCTURES["gameplay"]
     total = round(float(target), 1)
     lengths = [round(total * share, 1) for _, _, share in rows]
-    lengths[-2] = round(total - sum(lengths) + lengths[-2], 1)  # the montage absorbs rounding
+    m = next(i for i, row in enumerate(rows) if row[0] == "montage")
+    lengths[m] = round(total - sum(lengths) + lengths[m], 1)  # the montage absorbs rounding
     return [dict(id=ident, name=name, length=max(.5, length)) for (ident, name, _), length in zip(rows, lengths)]
 
 
@@ -379,7 +384,7 @@ def plan(state, brief=None, target=24., seed=0, media_ids=None, draft=None):
             cut_every=number(d.get("cut_every"), defaults["cut_every"], 0., 20.) if role != "end" else 0.,
             energy=number(d.get("energy"), defaults["energy"], 0., 1.),
             transition=d.get("transition") if d.get("transition") in TRANSITIONS else moods[min(index, len(moods) - 1)],
-            text=str(d.get("text") if d.get("text") is not None else default_text(section, brief))[:120],
+            text="" if kind == CLEAN else str(d.get("text") if d.get("text") is not None else default_text(section, brief))[:120],
             shots=[],
         )
         if role != "end":
@@ -469,9 +474,12 @@ def apply(state, plan_doc, make_id=uid):
     clips = []
     t = 0.
     shot_count = 0
+    clean = brief["style"]["type"] == CLEAN
     sections = plan_doc.get("sections") or []
     for index, section in enumerate(sections):
         role = section.get("role") or ROLES.get(section.get("id"), "feature")
+        if clean and role == "end":
+            continue
         length = number(section.get("length"), 3., .5, 60.)
         transition = section.get("transition") if section.get("transition") in TRANSITIONS else "none"
         energy = number(section.get("energy"), .5, 0., 1.)
@@ -522,7 +530,7 @@ def apply(state, plan_doc, make_id=uid):
             t += (b - a) / speed
             shot_count += 1
         text = (section.get("text") or "").strip()
-        if text:
+        if text and not clean:
             preset = "title" if role == "hook" else "lower"
             visible = min(length, 2.6 if role == "hook" else 2.2)
             tc = text_clip(preset, text, section_start + .15, visible, make_id)

@@ -146,8 +146,9 @@ async function trailerDraft(c,brief,target,media_ids,model){
  const media=c.state.media.filter(m=>media_ids.includes(m.id)).map(m=>({id:m.id,name:m.name,duration:+(m.duration||0).toFixed(1),
   scenes:(m.scenes||[]).filter(sc=>!sc.flag).slice(0,400).map(sc=>({start:+(+sc.start).toFixed(1),end:+(+sc.end).toFixed(1),energy:+((sc.score>1?sc.score/100:sc.score)||0).toFixed(2),tag:sc.tag||'Scene'}))}));
  const system='You plan short Fortnite island trailers for UEFN creators. Reply with JSON only, no prose: {"sections":[{"id":"hook|f1|f2|f3|montage|end","name":string,"length":seconds,"cut_every":seconds,"energy":0..1,"transition":"none|cross|dipBlack|dipWhite|wipe|wipeDown|iris|slide|push|zoom","text":string,"shots":[{"media_id":string,"in":seconds,"out":seconds}]}]}. Every shot must lie inside one of the given scenes of that media; never reuse a scene; the end card has no shots; section lengths must sum to the target. energy is how intense the shot should feel (scene energy values are given). Text lines are punchy: hook = the island title, features = two to four word benefits, montage = empty, end = the island code.';
- const user=JSON.stringify({brief,target,structure:['hook','f1','f2','f3','montage','end'],media});
- const r=await host('llm.complete',{system,user,model:model||''});
+ const clean=brief.style?.type==='discover';
+ const user=JSON.stringify({brief,target,structure:['hook','f1','f2','f3','montage',...(clean?[]:['end'])],media});
+ const r=await host('llm.complete',{system:system+(clean?' This trailer is for Epic\'s Discover upload: every text is empty and there is no end section.':''),user,model:model||''});
  if(!r?.ok||!r.text)throw Error(r?.error||'The model returned nothing.');
  const text=String(r.text),start=text.indexOf('{'),end=text.lastIndexOf('}');
  if(start<0||end<=start)throw Error('The model did not return a JSON plan.');

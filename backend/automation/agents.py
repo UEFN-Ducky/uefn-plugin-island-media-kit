@@ -44,12 +44,21 @@ def _sequence(project, sequence_id):
     return next((q for q in seqs if q.get("id") == sequence_id), None) or next((q for q in seqs if q.get("id") == video.get("seqCur")), None) or {}
 
 
+def _clean_trailer(brief):
+    """A trailer for Epic's Discover upload: nothing on top of the picture."""
+    b = brief if isinstance(brief, dict) else {}
+    style = b.get("style") if isinstance(b.get("style"), dict) else {}
+    return b.get("video_type") != "gameplay_video" and style.get("type") == "discover"
+
+
 def _brief_block(project, brief):
     b = brief if isinstance(brief, dict) else {}
     style = b.get("style") if isinstance(b.get("style"), dict) else {}
     gameplay = b.get("video_type") == "gameplay_video"
+    clean = _clean_trailer(b)
     text = "Brief:\n"
-    text += _line("Video", "gameplay video (one unedited take of real gameplay, no text, music or voice-over)" if gameplay else "trailer")
+    text += _line("Video", "gameplay video (one unedited take of real gameplay, no text, music or voice-over)" if gameplay else
+                  "Discover trailer (clean picture: no text, titles, logos or end card)" if clean else "trailer")
     text += _line("Title", b.get("title")) + _line("Idea", b.get("idea")) + _line("Island code", b.get("island_code"))
     text += _line("Style", " · ".join(_clean(v, 40) for v in (style.get("type"), style.get("mood"), style.get("look")) if v))
     if b.get("target"):
@@ -60,21 +69,23 @@ def _brief_block(project, brief):
     if not gameplay:
         music = _media_lines(project, [b.get("music_media_id")] if b.get("music_media_id") else [])
         text += "- Music: " + (music.strip(" -") if music else "none") + "\n"
-        logo = _media_lines(project, [b.get("logo_media_id")] if b.get("logo_media_id") else [])
-        text += "- End-card logo or picture: " + (logo.strip(" -") if logo else "none") + "\n"
+        if not clean:
+            logo = _media_lines(project, [b.get("logo_media_id")] if b.get("logo_media_id") else [])
+            text += "- End-card logo or picture: " + (logo.strip(" -") if logo else "none") + "\n"
         if b.get("ai_voiceover"):
             text += "- Voice-over: write short lines and speak them with voice " + _clean(b.get("voice"), 200) + "\n"
         else:
             text += "- Voice-over: none\n"
     images = b.get("image_gateway") or ""
     pick = str((b.get("models") if isinstance(b.get("models"), dict) else {}).get("images") or "")
-    if not gameplay and pick != "none" and (images or not b.get("logo_media_id")):
+    if not gameplay and not clean and pick != "none" and (images or not b.get("logo_media_id")):
         text += ("- End-card picture: make ONE yourself (the person approved it)" + ("; if you cannot make pictures, image gateway " + _clean(images, 80) if images else "") + "\n")
     return text, gameplay
 
 
 def make_video_task(project, brief, name):
     block, gameplay = _brief_block(project, brief)
+    clean = _clean_trailer(brief)
     pid = project.get("id")
     gateway = (brief or {}).get("image_gateway") or ""
     if gameplay:
@@ -105,7 +116,9 @@ def make_video_task(project, brief, name):
         "Read the current revision (imk_project_get) before every change and pass it as expected_revision; on revision_conflict read it again and retry.\n\n"
         + block + "\nSteps:\n" + steps +
         "Last: check the new video (length, 16:9, and for a trailer no General Audience flagged moments) and fix what fails. Do not export unless the person asks. "
-        + ("" if gameplay else "Text, music, voice-over and an end card make this a cut for sharing (MP4); Epic's Discover upload wants plain gameplay. The person chose them, so make it and say so once at the end. ") +
+        + ("" if gameplay else
+           "This one is for Epic's Discover upload: keep style.type \"discover\" and never add text, titles, logos, pictures or an end card. One clear focal point per shot, bright and well lit, and nothing that shows a character hit, hurt or killed. " if clean else
+           "Text, music, voice-over and an end card make this a cut for sharing (MP4); Epic's Discover upload wants plain gameplay (style.type \"discover\"). The person chose them, so make it and say so once at the end. ") +
         "End with three or four sentences: what you made, how long it is, and that the General Audience rules in the Export panel are theirs to confirm."
     )
 
@@ -122,7 +135,7 @@ def fix_issues_task(project, sequence, checks):
         "Use the imk_* tools and read the island-media-kit skill first. Say in one short sentence what you do at each step: the person watches this chat and the panel updates live.\n\n"
         "Checks that fail:\n" + (lines or "- (none listed)\n") + "\n"
         "Rules: a " + ("gameplay video is ONE unedited take of real gameplay with the in-game UI, opening at the start of the capture (the lobby), 15 to 30 seconds, 16:9, no text, no outside music or voice" if gameplay else
-                       "trailer is 15 to 30 seconds, 16:9 footage with real gameplay, no General Audience flagged moments") + ".\n"
+                       "trailer is 15 to 30 seconds, 16:9 footage with real gameplay, no General Audience flagged moments, and a clean picture: no text, titles, logos, pictures or end card (delete those clips, or plan again with brief.style.type \"discover\")") + ".\n"
         + ("The video is empty: build it from the project's footage. Study the videos (imk_shots_start / imk_shots_get, frame thumbnails from imk_media_get), plan with imk_trailer_plan(project_id, sequence_id, brief, target) and build into this video with imk_trailer_build(project_id, sequence_id, plan, expected_revision).\n"
            if empty else
            "Read the timeline (imk_timeline_get) and the media (imk_project_get), then fix it with the timeline tools (trim, move, delete, place media) or rebuild it with imk_trailer_plan / imk_trailer_build on this sequence_id.\n")

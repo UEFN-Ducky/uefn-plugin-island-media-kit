@@ -56,7 +56,9 @@ const ago=t=>{const s=(Date.now()-t)/1000;if(s<60)return'just now';if(s<3600)ret
 const uid=()=>Math.random().toString(36).slice(2,9);
 const ADJ0={exp:100,con:100,sat:100,warm:0,vig:0,zoomL:100,zoomP:100,shadow:0,outline:0,lx:0,ly:0};
 const TK=['src','srcName','srcW','srcH','box','keyBg','threshold','ownLogo','ownArt','logoPos','logoScaleL','logoScaleP','focalL','focalP','focalLB','lobbyLogo','adj'];
-const POLICY=['Suitable for a general audience','No outside IP: third-party logos, brands or trademarks','No photos of real people or identifiable personal info','Accurately represents the actual island experience','No weapon crosshairs over a character’s face or head'];
+const POLICY=['Suitable for a general audience','No outside IP: third-party logos, brands or trademarks','No photos of real people or identifiable personal info','Accurately represents the actual island experience','No weapon crosshairs over a character’s face or head',
+  // Appended, never reordered: projects store their confirmations by position (same list as backend/artwork/spec.py).
+  'No guns pointed at the viewer','No guns pointed at a character’s head','No targeted gunfire: no bullet hits on a character, no bullet trails toward a head','No blood of any kind, realistic or not','No sexualized depictions of characters','Nothing that feels like threat, dread or terror, such as grotesque creatures','No realistic violence, crude humor, gambling or strong language'];
 const fmtB=b=>!b?'':b>=1048576?(b/1048576).toFixed(2)+' MB':Math.max(1,Math.round(b/1024))+' KB';
 const b64=u=>Math.round((u.length-u.indexOf(',')-1)*.75);
 const VK=['media','clips','markers','inPt','outPt','vMode','target','ga','exports','lanes','aspect','seqs','seqCur'];
@@ -693,10 +695,12 @@ class Component extends WITH('IMKGizmoMixin')(WITH('IMKStudioMixin')(WITH('IMKVo
   renderVals(){const s=this.state,o=s.out||{},has=!!o.landArt,hasP=!!s.pid,tab=hasP?s.tab:'home',go=t=>async()=>{this.setState({tab:t});if(t==='submit'&&await this.save()===true)await IMK.readiness(this)};const adj={...ADJ0,...(s.adj||{})};
     const ex=s.exports||{},thumbsReady=['landLogo','landArt','portLogo','portArt','logo','lobby'].filter(k=>o[k]).length;
     const tabs=[['thumbs','Thumbnails',thumbsReady+'/6'],['video','Video',(ex.trailer?1:0)+(ex.gameplay?1:0)+'/2'],['submit','Submission',''],['rules','Rules','']].map(([k,l,c])=>({key:k,label:l,count:c,onClick:go(k),bg:tab===k?ACC:'transparent',color:tab===k?'var(--fg-inverse)':MUTED}));
-    const days=Math.ceil((new Date('2026-10-15T00:00:00')-new Date())/864e5);
+    const days=Math.ceil((new Date('2026-10-22T00:00:00')-new Date())/864e5);
     const warn=r=>r!=null&&r<3;
     const vCur=s.vCur||'A',vars={...Object.fromEntries((s.variantKeys||[]).map(k=>[k,{}])),...(s.variants||{})},hasB=!!(vars.B||vCur==='B'),sizes=o.sizes||{};
-    const card=(fmt,key,title,file,logo)=>{const fp=this.focalPos(fmt),r=logo?(s.contrast||{})[fmt]:null,sz=sizes[key],lim=key==='lobby'?10*1048576:5*1048576;return{title,onDownload:async e=>{e.preventDefault();await IMK.artwork.download(this,undefined,key)},file:this.fname(file),img:o[key]||'',has:!!o[key],empty:!o[key],safe:s.safe,onPick:this.pick(fmt),...fp,warn:warn(r),warnText:'Low logo contrast '+(r?r.toFixed(1):'')+':1',sizeLabel:sz?fmtB(sz)+' / '+(lim/1048576)+' MB max':'',sizeColor:sz>lim?BAD:'var(--muted)'}};
+    // The logo starts at the edge of the safe middle: an offset toward that edge puts it under Fortnite's own tags.
+    const inBand=s.logoPos==='top'?adj.ly<0:adj.ly>0;
+    const card=(fmt,key,title,file,logo)=>{const fp=this.focalPos(fmt),r=logo?(s.contrast||{})[fmt]:null,band=logo&&fmt!=='LB'&&inBand,sz=sizes[key],lim=key==='lobby'?10*1048576:5*1048576;return{title,onDownload:async e=>{e.preventDefault();await IMK.artwork.download(this,undefined,key)},file:this.fname(file),img:o[key]||'',has:!!o[key],empty:!o[key],safe:s.safe,onPick:this.pick(fmt),...fp,warn:band||warn(r),warnText:band?'Logo is in the '+s.logoPos+' 15% where Fortnite shows tags':'Low logo contrast '+(r?r.toFixed(1):'')+':1',sizeLabel:sz?fmtB(sz)+' / '+(lim/1048576)+' MB max':'',sizeColor:sz>lim?BAD:'var(--muted)'}};
     const outOf=k=>k===vCur?o:((vars[k]||{}).out||{});
     const abCards=['A','B'].map(k=>{const oo=outOf(k),cur=k===vCur;return{key:k,title:cur?'Editing now':'Variant '+k,img:oo.landLogo||'',has:!!oo.landLogo,empty:!oo.landLogo,badgeBg:cur?ACC:'var(--border-light)',badgeFg:cur?INK:'var(--fg)',border:cur?ACC:'var(--border-light)',editLabel:cur?'Editing':'Edit '+k,onEdit:()=>this.switchVariant(k)}});
     const va=vCur==='A'?this.snapVariant():vars.A||{},vb=vCur==='B'?this.snapVariant():vars.B||{},abDiffs=[];
@@ -798,7 +802,8 @@ class Component extends WITH('IMKGizmoMixin')(WITH('IMKStudioMixin')(WITH('IMKVo
     const analyzed=usedV.length>0&&usedV.every(m=>m.scenes);
     const chk=(ok,label,detail)=>({bg:ok?OK:BAD,mark:ok?'✓':'!',label,detail});
     const autoChecks=[chk(plen>=15&&plen<=30,'Length 15–30 seconds',plen.toFixed(1)+'s'),chk((s.aspect||'16:9')==='16:9','Project size 16:9',s.aspect||'16:9'),chk(arOk,'16:9 sources',usedV.length?usedV.length+' source'+(usedV.length>1?'s':''):'none')];
-    if(isT)autoChecks.push(chk(flaggedN===0,'No GA-flagged moments',analyzed?flaggedN+' flagged by scene analysis':'Manual review · confirm the GA rules below'));
+    if(isT){autoChecks.push(chk(flaggedN===0,'No GA-flagged moments',analyzed?flaggedN+' flagged by scene analysis':'Manual review · confirm the GA rules below'));
+      const over=progClips.filter(c=>['text','image'].includes(this.kindOf(c))).length;autoChecks.push(chk(!over,'No text, logos or pictures',over?over+' to remove for Discover':'Clean picture'))}
     else{const v1=progClips.filter(c=>c.track===mainId),others=progClips.filter(c=>c.track!==mainId&&this.kindOf(c)!=='audio'),single=v1.length===1&&!others.length&&v1.every(c=>c.speed===1&&(c.trans||'none')==='none'&&!c.fadeIn&&!c.fadeOut&&c.exp===1&&c.con===1&&c.sat===1&&!c.temp&&c.scale===1&&(c.effect||'none')==='none');
       autoChecks.push(chk(single,'Single unedited take',v1.length+' clip'+(v1.length===1?'':'s')+(others.length?' + overlays':'')));autoChecks.push(chk(!!(v1[0]&&v1[0].in<1),'Opens at start of capture (lobby)',v1[0]?tc(v1[0].in):'—'));autoChecks.push(chk(!progClips.some(c=>c.kind==='text'),'No text overlays',''))}
     const list=isT?GA:GP,ga=s.ga||{},confirms=list.map((l,i)=>{const on=!!ga[i];return{label:l,mark:on?'✓':'',bg:on?ACC:'var(--input-bg)',border:on?ACC:'var(--border-light)',onClick:()=>this.setState(st=>({ga:{...st.ga,[i]:!st.ga[i]}}))}});

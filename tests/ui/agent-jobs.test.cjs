@@ -40,5 +40,9 @@ const {boot,tick,MEDIA}=require('./wizard-harness.cjs');
   ({c,calls}=boot({agent,rpc:async(m,p)=>{calls.push(['rpc',m,p]);if(m==='imk_trailer_get')return{item:{target:26,brief:{video_type:'trailer',title:'Old Title',idea:'old idea',island_code:'1111-2222-3333',style:{type:'cinematic',mood:'epic',look:'neon'},ai_voiceover:true,voice:'windows:David'}}};if(m==='imk_voices')return{voices:[],default:''};return{}}}));
   c.state.media=MEDIA();await c.regenerateVideo();
   assert.equal(c.state.atOpen,true);assert.equal(c.state.atStep,'overview');assert.equal(c.state.atTitle,'Old Title');assert.equal(c.state.atTarget,26);assert.equal(c.state.atType,'cinematic');assert.equal(c.state.atAiVo,true);assert.equal(c.state.atNewSeq,true);
+  // 7. A Discover (Epic) trailer: no end card, no picture role, no text hint asking for words.
+  c.setState({atType:'discover',atLogo:'pic9',media:[...MEDIA(),{id:'pic9',kind:'image',name:'Logo',url:'blob:p'}]});v=c.atView();
+  assert.ok(!v.atRoles.some(r=>r.key==='images'));assert.equal(v.atHasLogo,false);assert.match(v.atLogoStatus,/No end card/);assert.match(v.atSumLogo,/No text, logo or end card/);
+  assert.equal(v.atHeroChips[0].label,'Discover (Epic)');c.setState({atType:'gameplay'});assert.equal(c.atView().atHasLogo,true,'the other types keep their end card');
   console.log('PASS AI jobs run as a watchable agent chat: wizard hands over the brief, picture job, Fix with AI agent, pill with Watch / Stop, Regenerate');
 })().catch(e=>{console.error('FAIL',e.stack||e.message);process.exitCode=1});

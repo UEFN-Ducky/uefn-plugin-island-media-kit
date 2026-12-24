@@ -20,6 +20,32 @@ be published or updated without the landscape and portrait thumbnails and the lo
 Generation: `imk_gateway_capabilities`, then `imk_gateway_generate(..., confirm_spend=True)` only
 with the person's explicit approval of the prompt, model, size and cost.
 
+**Epic's thumbnail rules.** Check the picture against every line before you show it, and repair
+what breaks one:
+
+- The logo is never part of the art. Upload clean art as the own-art override
+  (`imk_artwork_override(kind="art")`) and the logo as a transparent PNG (`kind="logo"`). The kit
+  makes the `art-logo` files itself, for Epic's "With art and logo" slots; `art-only` stays clean.
+- Keep the kit's logo defaults: `logoPos` bottom, `logoScaleL` 50, `logoScaleP` 80, `lx` and `ly`
+  0. Fortnite places the logo on the art-only tile itself, at the top or the bottom.
+- The top and bottom 15 % (about 200 px) belong to Fortnite's tags and player counts: no face,
+  hand or key action there. The band above the bottom one stays simple, because the logo sits there.
+- General audience: no gun pointed at the viewer or at a character's head, no bullet hit on a
+  character, no bullet trail toward a head, no crosshair on a face, no blood of any kind, nothing
+  sexualized, no dread or grotesque creatures, no gambling, crude humor or strong language. Two
+  characters in a fight aim at something else (a wall, a flying piece of a building).
+- No third-party characters, brands or logos, no Fortnite logo, no real people. The art shows what
+  the island really is.
+- One clear focal point, readable at 300 px wide.
+
+`imk_submission_readiness` returns `warnings[]` (a logo in the 15 % bands, low logo contrast), each
+with the `fix` call, and `policy_open[]`, the rules nobody has confirmed. Apply the fixes and render
+again. Only the person confirms the rules (`imk_policy_attest`); tell them which are open.
+
+One own-art picture serves both shapes. When the tall art is its own composition, put both on one
+sheet of 2160×3175: wide art 2160×1215 on top, a 40 px gutter, tall art 1440×1920 bottom left, with
+`focalL` y 0, `focalP` x 0 y 1, `focalLB` y 0.19 and `zoomP` 150.
+
 **Make the key art say this island** (from unslop by @heydamir, CC BY 4.0; full recipe:
 `skill_read_subskill("agent-skills", "unslop_visuals")`):
 
