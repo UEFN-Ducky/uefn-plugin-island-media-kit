@@ -687,7 +687,7 @@ def build(api,core,actions):
                 subprocess.Popen(["xdg-open",str(Path(str(path)).parent)],creationflags=_NO_WINDOW)
                 return dict(ok=True)
             if sys.platform=="darwin":
-                subprocess.Popen(["open","-R",str(Path(str(path)))])  # Finder, file selected
+                subprocess.Popen(["open","-R",str(Path(str(path)))],creationflags=_NO_WINDOW)  # Finder, file selected
                 return dict(ok=True)
             subprocess.Popen(["explorer","/select,",str(Path(str(path)))],creationflags=_NO_WINDOW)
             return dict(ok=True)
