@@ -9,6 +9,8 @@ import base64
 from pathlib import Path
 
 from ..edit import export_fonts
+from ..motion import templates
+from ..motion.scene import SceneError
 from . import style
 from .fonts import MAX_FONT_BYTES, FontError, FontStore
 
@@ -114,6 +116,19 @@ def build(api, core, actions):
             data.put("text.palettes", saved)
         return dict(ok=True, palettes=[dict(name=n, colors=c) for n, c in sorted(saved.items())])
 
-    imk_text_font_upload.panel_only = imk_text_font_data.panel_only = True
+    def imk_text_template(template: str = "", params: dict = None) -> dict:
+        """The scene of one template with these values, for the preview; without a template every template with its
+        fields and a scene for its picture."""
+        try:
+            if template:
+                return dict(ok=True, html=templates.build_scene(template, params))
+            rows = templates.describe()
+            for row in rows:
+                row.update(html=templates.build_scene(row["id"]), at=round(.55 * templates.resolve_params(row["id"])["duration"], 2))
+            return dict(ok=True, templates=rows)
+        except SceneError as exc:
+            return dict(ok=False, code="template_refused", error=str(exc))
+
+    imk_text_font_upload.panel_only = imk_text_font_data.panel_only = imk_text_template.panel_only = True
     return {f.__name__: f for f in (imk_text_fonts, imk_text_font_add, imk_text_font_remove, imk_text_font_upload,
-                                    imk_text_font_data, imk_text_palettes)}
+                                    imk_text_font_data, imk_text_palettes, imk_text_template)}

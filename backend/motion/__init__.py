@@ -18,7 +18,11 @@ from .scene import SceneError
 
 DEFAULT_FPS = 30
 MAX_SCENES = 200
-KEYWORDS = (("countdown", "countdown"), ("count down", "countdown"), ("lower third", "lower_third"),
+KEYWORDS = (("chapter", "chapter_card"), ("feature list", "feature_list"), ("split screen", "split_screen"), ("split-screen", "split_screen"),
+            ("before and after", "before_after"), ("before/after", "before_after"), ("product card", "product_card"), ("tutorial", "tutorial_steps"),
+            ("diagram", "diagram"), ("map route", "map_route"), ("podcast", "podcast"), ("end screen", "end_screen"), ("scorebug", "scorebug"),
+            ("scoreboard", "scorebug"), ("stream alert", "stream_alert"), ("name tag", "name_tag"), ("big number", "big_number"), ("quote", "quote_card"),
+            ("countdown", "countdown"), ("count down", "countdown"), ("lower third", "lower_third"),
             ("lower-third", "lower_third"), ("name bar", "lower_third"), ("kinetic", "kinetic_text"),
             ("lyric", "kinetic_text"), ("beat", "beat_pulse"), ("equalizer", "beat_pulse"),
             ("pulse", "beat_pulse"), ("logo", "logo_reveal"), ("reveal", "logo_reveal"),
@@ -70,9 +74,12 @@ def build(api, core, actions=None):
 
     def imk_motion_generate(project_id="", prompt="", template="", params=None, html="", name="", fps=DEFAULT_FPS):
         """Make a motion scene (.motion.html: duration, bpm, size and a render(t) that draws one frame).
-        template is one of title_card, lower_third, kinetic_text, countdown, beat_pulse, logo_reveal
-        (chosen from prompt when empty); params overrides its title, subtitle, colors bg/bg2/fg/accent,
-        duration, bpm, size and, for countdown, from. Or pass html you wrote: it is checked and refused
+        template is one of title_card, lower_third, kinetic_text, countdown, beat_pulse, logo_reveal,
+        chapter_card, feature_list, split_screen, before_after, product_card, tutorial_steps, diagram,
+        map_route, podcast, end_screen, scorebug, stream_alert, name_tag, big_number, quote_card (chosen
+        from prompt when empty); params overrides its own fields (imk_motion_list gives each template's
+        fields), colors bg/bg2/fg/accent, duration, bpm and size. Templates marked overlay are placed with
+        transparent=True. Or pass html you wrote: it is checked and refused
         when it needs anything from outside (remote URLs, imports, network calls)."""
         try:
             if not isinstance(project_id, str) or not project_id:
@@ -87,7 +94,7 @@ def build(api, core, actions=None):
                 chosen, source = None, str(html)
             else:
                 chosen = template or pick_template(prompt)
-                if "title" not in given and prompt and chosen in ("title_card", "kinetic_text", "lower_third", "logo_reveal", "countdown", "beat_pulse"):
+                if "title" not in given and prompt and "title" in templates.SPECS.get(chosen, {}).get("defaults", {}):
                     given["title"] = re.sub(r"\s+", " ", str(prompt)).strip()[:templates.MAX_TEXT]
                 source = templates.build_scene(chosen, given)
             sid = uuid.uuid4().hex[:10]

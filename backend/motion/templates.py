@@ -1,4 +1,4 @@
-"""Six motion templates. Each builds a complete ``.motion.html`` scene from a few parameters.
+"""Motion templates: six here, fifteen in ``library``. Each builds a complete ``.motion.html`` scene from a few parameters.
 
 Every template draws from ``render(t, ctx, w, h)`` only (a pure function of time) and uses the
 beat clock ``b = t * bpm / 60`` for anything rhythmic.
@@ -7,10 +7,14 @@ from __future__ import annotations
 import json
 import re
 
+from . import library
 from .scene import DEFAULT_SIZE, SceneError, parse_size, validate_scene
 
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_TEXT = 120
+MAX_ITEMS = 8
+IMAGE = re.compile(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}")
+MAX_IMAGE = 230_000  # characters; two pictures and the scene stay under the scene's 512 KB
 
 PRELUDE = """
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
@@ -127,14 +131,35 @@ SPECS = {
 COLORS = dict(bg="#0b1020", bg2="#1d2b64", fg="#ffffff", accent="#ffcc33")
 NUMBERS = dict(duration=(0.5, 300.0), bpm=(30.0, 300.0), **{"from": (1, 60)})
 TEXTS = ("title", "subtitle")
+_LABELS = dict(title="Title", subtitle="Line below", bg="Background", bg2="Second background", fg="Text color", accent="Accent color",
+               duration="Length in seconds", bpm="Beats per minute", **{"from": "Count from"})
+for _name, _spec in library.SPECS.items():
+    SPECS[_name] = dict(label=_spec["label"], about=_spec["about"], overlay=_spec.get("overlay", False), fields=_spec["fields"],
+                        defaults=dict({f[0]: f[3] for f in _spec["fields"]}, duration=_spec["duration"], bpm=120))
 
 
 def template_names():
     return list(SPECS)
 
 
+def fields(name):
+    """Every field of a template for a form: name, kind (text, list, image, choice, number, color), label, default, limits."""
+    defaults, out = _all_defaults(name), []
+    own = {f[0]: f for f in SPECS[name].get("fields") or ()}
+    for key in [*own, *(k for k in (*TEXTS, "from", *COLORS, "duration", "bpm") if k in defaults and k not in own)]:
+        kind = own[key][1] if key in own else "text" if key in TEXTS else "color" if key in COLORS else "number"
+        row = dict(name=key, kind=kind, label=own[key][2] if key in own else _LABELS[key], default=defaults[key])
+        if kind == "number":
+            row["lo"], row["hi"] = own[key][4:6] if key in own else NUMBERS[key]
+        if kind == "choice":
+            row["choices"] = list(own[key][4])
+        out.append(row)
+    return out
+
+
 def describe():
-    return [dict(id=k, label=v["label"], about=v["about"], params=sorted(_all_defaults(k))) for k, v in SPECS.items()]
+    return [dict(id=k, label=v["label"], about=v["about"], params=sorted(_all_defaults(k)), overlay=bool(v.get("overlay")), fields=fields(k))
+            for k, v in SPECS.items()]
 
 
 def _all_defaults(name):
@@ -144,15 +169,51 @@ def _all_defaults(name):
     return merged
 
 
+def _own(key, kind, value, limits):
+    """One checked value of a ``library`` field."""
+    if kind == "list":
+        rows = value.split("\n") if isinstance(value, str) else value
+        if not isinstance(rows, (list, tuple)):
+            raise SceneError("%s must be a list of texts." % key)
+        rows = [str(r).strip() for r in rows if str(r).strip()]
+        if not 1 <= len(rows) <= MAX_ITEMS or any(len(r) > MAX_TEXT for r in rows):
+            raise SceneError("%s takes 1 to %d lines of up to %d characters." % (key, MAX_ITEMS, MAX_TEXT))
+        return rows
+    if kind == "image":
+        value = str(value or "")
+        if value and (len(value) > MAX_IMAGE or not IMAGE.fullmatch(value)):
+            raise SceneError("%s must be a png, jpeg or webp picture as a data: URI of up to %d KB." % (key, MAX_IMAGE // 1000))
+        return value
+    if kind == "choice":
+        if value not in limits[0]:
+            raise SceneError("%s must be one of %s." % (key, ", ".join(limits[0])))
+        return value
+    if kind == "number":
+        try:
+            value = int(round(float(value)))
+        except (TypeError, ValueError, OverflowError):
+            raise SceneError("%s must be a number." % key)
+        if not limits[0] <= value <= limits[1]:
+            raise SceneError("%s must be between %g and %g." % (key, limits[0], limits[1]))
+        return value
+    value = " ".join(str(value).split())
+    if len(value) > MAX_TEXT:
+        raise SceneError("%s is longer than %d characters." % (key, MAX_TEXT))
+    return value
+
+
 def resolve_params(name, params=None):
     """Defaults for ``name`` overlaid with checked ``params``. Raises SceneError."""
     if name not in SPECS:
         raise SceneError("Unknown template %r. Choose one of: %s." % (name, ", ".join(SPECS)))
     out = _all_defaults(name)
+    own = {f[0]: f for f in SPECS[name].get("fields") or ()}
     for key, value in (params or {}).items():
         if key not in out:
             raise SceneError("Template %s has no parameter %r." % (name, key))
-        if key in TEXTS:
+        if key in own:
+            value = _own(key, own[key][1], value, own[key][4:])
+        elif key in TEXTS:
             value = str(value).replace("\r", " ").replace("\n", " ").strip()
             if len(value) > MAX_TEXT:
                 raise SceneError("%s is longer than %d characters." % (key, MAX_TEXT))
@@ -182,17 +243,21 @@ def build_scene(name, params=None):
     """A validated ``.motion.html`` document for template ``name``. Raises SceneError."""
     p = resolve_params(name, params)
     w, h = parse_size(p["size"])
-    shown = {k: (int(v) if k == "from" else v) for k, v in p.items() if k not in ("duration", "bpm", "size")}
+    pictures = [f[0] for f in SPECS[name].get("fields") or () if f[1] == "image"]
+    shown = {k: (int(v) if k == "from" else v) for k, v in p.items() if k not in ("duration", "bpm", "size", *pictures)}
+    more = name in library.BODIES
+    # Pictures are elements of the page: they are decoded before the first frame is drawn.
+    images = "".join('<img id="%s" alt="" style="display:none" src="%s">\n' % (k, p[k]) for k in pictures if p[k])
     fmt = lambda v: ("%g" % v)
     html = (
         '<!doctype html>\n<html><head><meta charset="utf-8">\n'
         '<meta name="motion:duration" content="%s">\n<meta name="motion:bpm" content="%s">\n'
         '<meta name="motion:size" content="%dx%d">\n<meta name="motion:template" content="%s">\n'
         '<style>html,body{margin:0;background:#000}canvas{display:block}</style></head>\n'
-        '<body><canvas id="stage" width="%d" height="%d"></canvas>\n<script>\n'
+        '<body><canvas id="stage" width="%d" height="%d"></canvas>\n%s<script>\n'
         'const P=%s;\nconst DUR=%s, BPM=%s;\n%s%s\n</script></body></html>\n'
-        % (fmt(p["duration"]), fmt(p["bpm"]), w, h, name, w, h, _js(shown), fmt(p["duration"]), fmt(p["bpm"]),
-           PRELUDE, BODIES[name])
+        % (fmt(p["duration"]), fmt(p["bpm"]), w, h, name, w, h, images, _js(shown), fmt(p["duration"]), fmt(p["bpm"]),
+           PRELUDE + (library.PRELUDE if more else ""), library.BODIES[name] if more else BODIES[name])
     )
     checked = validate_scene(html)
     if not checked["ok"]:

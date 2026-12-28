@@ -7,11 +7,16 @@ import json
 import mimetypes
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "edit"))
 from test_export_text import small_font  # noqa: E402
+from imk_runtime import text  # noqa: E402
+
+TOOLS = text.build(SimpleNamespace(data=None, local_dir=lambda name="": str(ROOT / "unused")), None, {})
+GALLERY = TOOLS["imk_text_template"]()["templates"]
 
 SITE = "http://kit.test"
 CLIP = dict(speed=1, volume=1, muted=False, fadeIn=0, fadeOut=0, opacity=1, scale=1, x=0, y=0, rot=0, flip=False, fit="contain", exp=1, con=1, sat=1,
@@ -25,6 +30,9 @@ project = dict(id="p1", name="Test island", revision=4, vCur="A", policy={}, var
 FONT = dict(sha256="b" * 64, name="Block Test", style="Regular", licence="Test licence", restricted=False, variable=False)
 PARENT = """<iframe id=p sandbox="allow-scripts" style="width:1500px;height:950px;border:0" src="/plugin-ui/island-media-kit/ui/index.html"></iframe><script>
 const P=%s,FONT=%s,BYTES=%s;let added=[],palettes=[];window.calls=[];addEventListener('message',e=>{const m=e.data;if(!m?.method)return;const say=result=>e.source.postMessage({channel:'uefn-plugin-ui',id:m.id,ok:true,result},'*');
+ if(m.method==='plugin.call'&&m.params.method==='imk_text_template')return template(m.params.params).then(say);
+ if(m.method==='plugin.call'&&m.params.method==='imk_motion_generate'){calls.push([m.params.method,m.params.params]);return say({ok:true,scene:{id:'sc1'}})}
+ if(m.method==='plugin.call'&&m.params.method==='imk_motion_place'){calls.push([m.params.method,m.params.params]);return say({ok:true,placed:true})}
  if(m.method!=='plugin.call')return say(m.method==='theme.get'?{vars:{}}:{ok:true});const {method,params}=m.params;calls.push([method,params]);
  if(method==='imk_project_list')return say({ok:true,items:[{id:P.id,name:P.name,updated:1,revision:4,summary:{}}]});
  if(method==='imk_project_open')return say({ok:true,item:P,links:{},missing:[],later:[],ingest:{}});
@@ -53,6 +61,7 @@ with sync_playwright() as p:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Island Media Kit" in m.text else None)
+    page.expose_function("template", lambda q: TOOLS["imk_text_template"](**q))
     page.route("**/*", serve)
     page.goto(SITE + "/")
     frame = page.frames[1]
@@ -151,10 +160,37 @@ with sync_playwright() as p:
     # A font that is not here: said plainly.
     frame.evaluate("()=>{c.setPicked({fontFile:{sha256:'c'.repeat(64),name:'Lost Sans',style:''}});c.seek(3)}")
     frame.wait_for_function("document.body.innerText.includes('\"Lost Sans\" is not on this PC')")
+
+    # Templates: every one has a picture, its fields, a playing preview and lands on the timeline.
+    frame.evaluate("()=>c.setState({lTab:'templates',lOpen:true})")
+    frame.wait_for_function("Object.keys(c.state.txStills||{}).length===21", timeout=60000)
+    if len(sys.argv) > 1:
+        page.screenshot(path=sys.argv[1].replace(".png", "-gallery.png"))
+    for t in GALLERY:
+        frame.evaluate("id=>c.txOpen(c.state.txTemplates.find(t=>t.id===id))", t["id"])
+        frame.wait_for_function("id=>c.state.txTpl.id===id&&c.txSpot&&c.txSpot.querySelector('iframe')&&c.state.txDocSize", arg=t["id"])
+        missing = [f["label"] for f in t["fields"] if f["label"] not in frame.evaluate("document.body.innerText")]
+        assert not missing, (t["id"], missing)
+    frame.evaluate("()=>c.txOpen(c.state.txTemplates.find(t=>t.id==='scorebug'))")
+    frame.get_by_label("First team", exact=True).fill("WOLVES")
+    frame.wait_for_function("c.txScene.includes('WOLVES')")
+    assert not frame.evaluate("c.state.txTplError")
+    frame.get_by_label("First team", exact=True).fill("x" * 130)
+    frame.wait_for_function("c.state.txTplError.includes('longer than 120')")
+    frame.get_by_label("First team", exact=True).fill("WOLVES")
+    frame.wait_for_function("!c.state.txTplError")
+    page.wait_for_timeout(700)
+    if len(sys.argv) > 1:
+        page.screenshot(path=sys.argv[1].replace(".png", "-template.png"))
+    frame.get_by_text("Place at the playhead", exact=True).click()
+    page.wait_for_timeout(400)
+    sent = {m: q for m, q in page.evaluate("calls")}
+    assert sent["imk_motion_generate"]["params"] == dict(left="WOLVES", size="1280x720"), sent["imk_motion_generate"]
+    assert (sent["imk_motion_place"]["transparent"], sent["imk_motion_place"]["track"], sent["imk_motion_place"]["scene_id"]) == (True, "__top", "sc1")
     if len(sys.argv) > 1:
         frame.evaluate("()=>{c.setPicked({fontFile:undefined,font:'Bungee',tanim:undefined,gradient:{stops:[[0,'#FFD400'],[1,'#FF0055']],angle:90}});c.seek(3)}")
         page.wait_for_timeout(400)
         page.screenshot(path=sys.argv[1])
     assert not errors, errors
     browser.close()
-print("PASS text settings: any color, a color from the picture, a font of this PC, gradient, shadow, moving words, palettes")
+print("PASS text settings: any color, a color from the picture, a font of this PC, gradient, shadow, moving words, palettes, 21 templates with pictures and fields")

@@ -132,9 +132,53 @@ class Render(unittest.TestCase):
 
 
 class Templates(unittest.TestCase):
-    def test_six_templates_all_valid(self):
+    PICTURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+
+    def test_every_template_draws_frames_and_keeps_its_ends_clear(self):
+        """Three frames each in the installed Edge, wide and upright: something is drawn, it moves, overlays stay see-through."""
+        import io
+        import os
+        from PIL import Image
+        headless = importlib.import_module("motion_checks.motion.headless")
+        if not headless.available():
+            self.skipTest("no Edge")
+        save = os.environ.get("IMK_TEMPLATE_SHEETS")
+        for name in templates.library.SPECS:
+            for size in ((480, 270), (270, 480)):
+                with self.subTest(name, size=size):
+                    html = templates.build_scene(name, dict(size="%dx%d" % size))
+                    length = templates.resolve_params(name)["duration"]
+                    drawn = [Image.open(io.BytesIO(raw)).convert("RGBA") for raw in headless.draw_frames(html, [.3, length * .3, length * .6], size)]
+                    self.assertEqual(len(drawn), 3)
+                    self.assertGreater(len(drawn[2].getcolors(200000) or [0] * 999), 8)
+                    self.assertNotEqual(drawn[0].tobytes(), drawn[2].tobytes())
+                    clear = drawn[2].getchannel("A").histogram()[0] / (size[0] * size[1])
+                    self.assertTrue(clear > .5 if templates.library.SPECS[name].get("overlay") else clear == 0, clear)
+                    if save:
+                        sheet = Image.new("RGBA", (size[0] * 3, size[1]), (70, 90, 110, 255))
+                        for i, image in enumerate(drawn):
+                            sheet.alpha_composite(image, (i * size[0], 0))
+                        sheet.convert("RGB").save(Path(save) / ("%s-%d.png" % (name, size[0])))
+
+    def test_library_fields(self):
+        self.assertEqual(len(templates.library.SPECS), 15)
+        for row in templates.describe():
+            kinds = {f["name"]: f["kind"] for f in row["fields"]}
+            self.assertEqual(set(kinds) | {"size"}, set(row["params"]), row["id"])
+            self.assertTrue(all(f["label"] for f in row["fields"]))
+        self.assertIn('id="image2"', templates.build_scene("before_after", dict(image=self.PICTURE, image2=self.PICTURE)))
+        self.assertEqual(templates.resolve_params("diagram", dict(items="One\n\nTwo"))["items"], ["One", "Two"])
+        for name, params in (("diagram", dict(items=[])), ("diagram", dict(items=["x"] * 9)), ("podcast", dict(image="https://x/a.png")),
+                             ("podcast", dict(image='data:image/png;base64,AA"><script>')), ("scorebug", dict(goal="up")), ("scorebug", dict(score=-1)),
+                             ("scorebug", dict(score="many")), ("quote_card", dict(title="x" * 121))):
+            with self.assertRaises(scene.SceneError, msg=str((name, params))):
+                templates.build_scene(name, params)
+        self.assertEqual([motion.pick_template(p) for p in ("an end screen", "chapter 2", "title for the intro", "count down")],
+                         ["end_screen", "chapter_card", "title_card", "countdown"])
+
+    def test_templates_all_valid(self):
         names = templates.template_names()
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 21)
         for name in names:
             html = templates.build_scene(name)
             result = scene.validate_scene(html)

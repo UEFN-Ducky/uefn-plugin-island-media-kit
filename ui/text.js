@@ -105,7 +105,46 @@ EXT.block('txColor',`<div style="display:flex;flex-direction:column;gap:7px">
 EXT.block('txFile',`<label style="${btn};display:flex;align-items:center;justify-content:center;font-weight:600"><input type="file" accept=".ttf,.otf,.woff,.woff2" sc-camel-on-change="{{ bk.onFile }}" style="display:none">{{ bk.text }}</label>`);
 EXT.block('txLine',`<div style="display:flex;gap:6px"><input value="{{ bk.value }}" sc-camel-on-change="{{ bk.onChange }}" sc-camel-on-key-down="{{ bk.onKey }}" placeholder="{{ bk.hint }}" aria-label="{{ bk.hint }}" style="${field};flex:1"><button sc-camel-on-click="{{ bk.onClick }}" style="${btn}">{{ bk.button }}</button></div>`);
 
+EXT.block('txInput',`<input value="{{ bk.value }}" sc-camel-on-change="{{ bk.onChange }}" aria-label="{{ bk.name }}" style="${field};width:100%;box-sizing:border-box">`);
+EXT.block('txImage',`<div style="display:flex;gap:6px"><label style="${btn};flex:1;display:flex;align-items:center;justify-content:center"><input type="file" accept="image/*" sc-camel-on-change="{{ bk.onFile }}" style="display:none">{{ bk.text }}</label><sc-if value="{{ bk.filled }}"><button sc-camel-on-click="{{ bk.onClear }}" style="${btn}">Remove</button></sc-if></div>`);
+EXT.block('txScene',`<div ref="{{ bk.host }}" style="position:relative;aspect-ratio:{{ bk.ar }};max-height:300px;border-radius:3px;overflow:hidden;background:var(--bg-hover)"></div>`);
+
+// A scene of our own templates in a frame that reaches nothing outside: `script` draws it.
+const SEALED="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
+const sealed=(html,script)=>'<!doctype html><meta http-equiv="Content-Security-Policy" content="'+SEALED+'"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent!important}#stage{display:block;width:100%;height:100%;object-fit:contain}</style>'+html+'<script>'+script+'<\/script>';
+const playing=html=>sealed(html,'addEventListener("load",()=>{const c=document.getElementById("stage"),x=c.getContext("2d"),w=c.width,h=c.height,t0=performance.now();(function go(){x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.clearRect(0,0,w,h);render(((performance.now()-t0)/1000)%(DUR+0.6),x,w,h);requestAnimationFrame(go)})()})');
+// One picture of a scene, as a data: address.
+function still(html,at){return new Promise((ok,bad)=>{const el=document.createElement('iframe'),end=()=>{clearTimeout(timer);window.removeEventListener('message',hear);el.remove()},timer=setTimeout(()=>{end();bad(Error('The template did not draw.'))},8000);
+  const hear=e=>{if(e.source!==el.contentWindow||!e.data||!e.data.imkStill)return;end();ok(e.data.imkStill)};window.addEventListener('message',hear);
+  el.setAttribute('sandbox','allow-scripts');el.setAttribute('aria-hidden','true');el.tabIndex=-1;el.style.cssText='position:fixed;left:-10000px;top:0;width:16px;height:16px;border:0;opacity:0;pointer-events:none';
+  el.srcdoc=sealed(html,'addEventListener("load",()=>{const c=document.getElementById("stage");c.width=320;c.height=180;render('+(+at||0)+',c.getContext("2d"),320,180);parent.postMessage({imkStill:c.toDataURL("image/png")},"*")})');document.body.appendChild(el)})}
+// A picked picture, small enough for a scene: the longest side first, then the quality.
+async function shrink(file){const img=await createImageBitmap(file),MOST=225000;for(const side of [1280,960,720,480,320]){const f=Math.min(1,side/Math.max(img.width,img.height)),cv=Object.assign(document.createElement('canvas'),{width:Math.max(1,Math.round(img.width*f)),height:Math.max(1,Math.round(img.height*f))});cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+  for(const q of [.9,.75,.6]){const url=cv.toDataURL('image/webp',q);if(url.length<=MOST)return url}}throw Error('This picture is too large.')}
+const SHAPES={'16:9':[1280,720],'9:16':[720,1280],'1:1':[960,960],'4:5':[864,1080]};
+
 EXT.mixin(Base=>class extends Base{
+  // ---------- templates ----------
+  async txTemplates(){if(this.txTplAsked)return;this.txTplAsked=true;
+    try{const r=await IMK.rpc('imk_text_template',{});this.setState({txTemplates:r.templates||[]});
+      for(const t of r.templates||[]){try{const url=await still(t.html,t.at);this.setState(s=>({txStills:{...s.txStills,[t.id]:url}}))}catch(e){}}}
+    catch(e){this.txTplAsked=false}}
+  txSize(){return(SHAPES[this.state.aspect]||SHAPES['16:9']).join('x')}
+  txOpen(t){this.txScene='';this.setState({txTpl:{id:t.id,params:{}},txTplError:''});this.txPreview()}
+  // The preview follows the form a moment after the last change.
+  txPreview(){clearTimeout(this.txWait);this.txWait=setTimeout(async()=>{const q=this.state.txTpl;if(!q)return;const params={...q.params,size:this.txSize()};
+    try{const r=await IMK.rpc('imk_text_template',{template:q.id,params});if(this.state.txTpl===q){this.txScene=playing(r.html);this.txShow();this.setState({txDocSize:params.size,txTplError:''})}}catch(e){if(this.state.txTpl===q)this.setState({txTplError:e.message})}},250)}
+  // The playing scene sits in a frame of its own; the markup only keeps its place.
+  txHost=el=>{this.txSpot=el;if(el)this.txShow()};
+  txShow(){const el=this.txSpot;if(!el||!this.txScene||el.firstChild&&el.firstChild.srcdoc===this.txScene)return;const f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');f.title='Preview';f.tabIndex=-1;f.style.cssText='position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none';
+    f.srcdoc=this.txScene;f.onload=()=>{while(el.firstChild&&el.firstChild!==f)el.firstChild.remove()};el.appendChild(f)}
+  txClose(){this.txScene='';this.setState({txTpl:null,txDocSize:'',txTplError:''})}
+  txParam(name,value){this.setState(s=>s.txTpl?{txTpl:{...s.txTpl,params:{...s.txTpl.params,[name]:value}}}:null);this.txPreview()}
+  async txPlace(t){const s=this.state,q=s.txTpl;if(!s.pid||!q||s.txPlacing)return;const pid=s.pid,at=this.tNow||0;this.setState({txPlacing:true,txTplError:''});
+    try{const made=await IMK.rpc('imk_motion_generate',{project_id:pid,template:q.id,params:{...q.params,size:this.txSize()},name:t.label});await IMK.projects.idle();
+      const r=await IMK.rpc('imk_motion_place',{project_id:pid,scene_id:made.scene.id,sequence_id:s.seqCur||'',at,fps:30,transparent:!!t.overlay,track:t.overlay?'__top':''});
+      await IMK.projects.refresh();this.toast(r.placed?t.label+' placed at the playhead':r.place_error||'Added to Media')}
+    catch(e){this.setState({txTplError:e.message})}finally{this.setState({txPlacing:false})}}
   renderClip(x,c,p,...rest){this.txAt=p;return super.renderClip(x,c,p,...rest)}
   drawText(x,c,W,H,zoom){if(!styled(c))return super.drawText(x,c,W,H,zoom);if(!IMK.fontsReady)return;if(c.fontFile)this.txFont(c.fontFile);
     paint(x,c,W,H,zoom,{q:moment(c,this.txAt||0,EXT.length(c))})}
@@ -138,7 +177,7 @@ EXT.mixin(Base=>class extends Base{
       catch(err){this.toast('This picture does not give its colors away. Type the color instead.')}};
     const stop=e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();end()}},end=()=>{window.removeEventListener('pointerdown',down,true);window.removeEventListener('keydown',stop,true);document.body.style.cursor='';this.txPickEnd=null;this.setState({txPicking:null})};
     this.txPickEnd=end;window.addEventListener('pointerdown',down,true);window.addEventListener('keydown',stop,true);document.body.style.cursor='crosshair';this.setState({txPicking:key});this.toast('Click a color in the picture')}
-  componentWillUnmount(){this.txPickEnd?.();super.componentWillUnmount?.()}
+  componentWillUnmount(){this.txPickEnd?.();clearTimeout(this.txWait);super.componentWillUnmount?.()}
 });
 
 // A color row: swatches, saved palettes, the system picker, a code field and the picture picker.
@@ -155,6 +194,21 @@ function part(c,k,label,value,min,max,step,unit,put,rest){const v=Number.isFinit
   return k.Bk('slider',{label,value:v,min,max,step,track:'var(--border-light)',num:mine?q.text:v+unit,numHint:'',numTitle:'Type a value, or use the arrow keys',onChange:e=>go(+e.target.value),onReset:()=>put(rest),onNumDown:()=>{},onNumReset:()=>put(rest),onNumFocus:e=>e.currentTarget.select(),onNum:e=>c.setState({txNum:{label,text:e.target.value}}),onNumBlur:done,
     onNumKey:e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();go(+(v+step*(e.shiftKey?10:1)*(e.key==='ArrowUp'?1:-1)).toFixed(3))}else if(e.key==='Enter')e.currentTarget.blur();else if(e.key==='Escape')c.setState({txNum:null})}})}
 const MOVES=[['none','None'],['typewriter','Typewriter'],['highlight','Word highlight'],['bounce','Bounce'],['slide','Slide up'],['reveal','Rise from a line'],['counter','Count up'],['tracking','Letters close up']];
+
+EXT.leftTab({key:'templates',glyph:'▤',label:'Templates',count:(c,s)=>s.txTemplates?s.txTemplates.length:'',blocks(c,s,k){
+  c.txTemplates();const{Bk,TI}=k,all=s.txTemplates||[],q=s.txTpl,t=q&&all.find(r=>r.id===q.id);if(!all.length)return[Bk('note',{text:'Loading the templates…'})];
+  if(!t)return[Bk('note',{text:'Pick one, fill it in and place it at the playhead.'}),Bk('tiles',{min:'104px',items:all.map(r=>TI({label:r.label,ar:'16 / 9',hasImg:!!s.txStills?.[r.id],img:s.txStills?.[r.id]?'url('+s.txStills[r.id]+')':'none',hasBadge:!!r.overlay,badge:'overlay',onClick:()=>c.txOpen(r)}))})];
+  if(s.txDocSize&&s.txDocSize!==c.txSize()&&!s.txTplError)Promise.resolve().then(()=>c.txPreview());
+  const out=[Bk('button',{text:'‹  All templates',onClick:()=>c.txClose()}),Bk('txScene',{label:t.label,host:c.txHost,ar:(SHAPES[s.aspect]||SHAPES['16:9']).join(' / ')}),Bk('note',{text:t.about+(t.overlay?' It lies over your video.':'')})];
+  for(const f of t.fields){const v=q.params[f.name]!==undefined?q.params[f.name]:f.default,put=n=>c.txParam(f.name,n);
+    if(f.kind==='text')out.push(Bk('txInput',{label:f.label,name:f.label,value:v,onChange:e=>put(e.target.value)}));
+    else if(f.kind==='list')out.push(Bk('text',{label:f.label,value:Array.isArray(v)?v.join('\n'):v,onChange:e=>put(e.target.value)}));
+    else if(f.kind==='choice')out.push(Bk('select',{label:f.label,value:v,onChange:e=>put(e.target.value),options:f.choices.map(o=>({v:o,label:o==='none'?'Nobody':t.fields.find(g=>g.name===o)?String(q.params[o]!==undefined?q.params[o]:t.fields.find(g=>g.name===o).default):o}))}));
+    else if(f.kind==='color')out.push(colorRow(c,s,k,f.label,'tpl-'+f.name,v,n=>put(n.slice(0,7).toLowerCase()),{list:[]}));
+    else if(f.kind==='image')out.push(Bk('txImage',{label:f.label,filled:!!v,text:v?'Change picture':'Choose picture',onClear:()=>put(''),onFile:async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{put(await shrink(file))}catch(err){c.toast(err.message||'This picture can\'t be read')}}}));
+    else out.push(f.hi>1000?Bk('txInput',{label:f.label,name:f.label,value:v,onChange:e=>put(e.target.value)}):part(c,k,f.label,v,f.lo,f.name==='duration'?30:f.hi,f.name==='duration'?.5:1,'',put,f.default))}
+  if(s.txTplError)out.push(Bk('note',{text:s.txTplError}));
+  out.push(Bk('button',{text:s.txPlacing?'Making the clip…':s.pid?'Place at the playhead':'Open a project first',onClick:()=>c.txPlace(t)}));return out}});
 
 EXT.rightTab({key:'text',glyph:'T',label:'Text',kinds:['text'],blocks(c,s,clip,k){
   c.txList();const{Bk,S,SG}=k,set=patch=>c.setPicked(patch),of=(key,def)=>clip[key]!=null?clip[key]:def,row=(label,key,opt)=>colorRow(c,s,k,label,key,clip[key]||null,v=>set({[key]:v==null?null:v}),opt),out=[];
