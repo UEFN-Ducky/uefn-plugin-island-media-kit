@@ -53,10 +53,13 @@ function steady(clip,md,t){const s=clip.stab;if(!s||!s.path||s.on===false||s.str
   return[...a.map((v,i)=>v+(b[i]-v)*(at-n)),zoom]}
 function steadyPoint(clip,md,t,u,v){const s=steady(clip,md,t);if(!s)return[u,v];const r=md.w/md.h,x=(u-.5)*r,y=v-.5,c=Math.cos(s[2]),d=Math.sin(s[2]);return[.5+((x*c-y*d)/r+s[0])*s[3],.5+(x*d+y*c+s[1])*s[3]]}
 // ---------- from the picture to the finished frame ----------
-function unzoomed(clip,md,p,u,v,W,H){[u,v]=steadyPoint(clip,md,E.at(clip,p),u,v);const C=clip.crop||{},l=C.l||0,t=C.t||0,cw=Math.max(.001,1-l-(C.r||0)),ch=Math.max(.001,1-t-(C.b||0)),sw=md.w*cw,sh=md.h*ch;u=(u-l)/cw;v=(v-t)/ch;
+// (u, v) of the whole picture -> pixels of the frame, as a 3 x 3 matrix: steadied, then drawn with the clip's corners,
+// stretch, skew and anchor (IMKShape in gizmo.js). A crop only hides edges: nothing moves.
+function mapOf(clip,md,p,W,H){const S=window.IMKShape;
   const q=clip.anim?.length&&window.IMKAnim?window.IMKAnim.at(clip,p).clip:clip,zs=clip.effect==='crash'?1+.3*(1-(1-Math.min(1,p/.25))**3):clip.effect==='slow'?1+.035*p:1;
-  const k=(clip.fit==='cover'?Math.max:Math.min)(W/sw,H/sh)*(q.scale==null?1:q.scale)*zs,x=(u-.5)*sw*k*(clip.sx||1)*(clip.flip?-1:1),y=(v-.5)*sh*k*(clip.sy||1),a=(q.rot||0)*rad;
-  return[W/2+(q.x||0)*W/100+x*Math.cos(a)-y*Math.sin(a),H/2+(q.y||0)*H/100+x*Math.sin(a)+y*Math.cos(a)]}
+  const k=(clip.fit==='cover'?Math.max:Math.min)(W/md.w,H/md.h)*zs,m=S.frame(q,md.w*k,md.h*k,W,H),s=steady(clip,md,E.at(clip,p));if(!s)return m;
+  const r=md.w/md.h,z=s[3],c=Math.cos(s[2])*z,d=Math.sin(s[2])*z;return S.mul(m,[c,-d/r,.5-c/2+d/r/2+s[0]*z,d*r,c,.5-d*r/2-c/2+s[1]*z,0,0,1])}
+const unzoomed=(clip,md,p,u,v,W,H)=>window.IMKShape.at(mapOf(clip,md,p,W,H),u,v);
 // What part of the frame a zoom shows: [left, top, amount]. Half a second is averaged: no jitter.
 function focus(clip,md,p,W,H){const z=clip.tracked?.zoom,it=z&&itemOf(clip,z.item);if(!it||z.amount<=1)return null;const L=E.length(clip);let sx=0,sy=0;
   for(let n=-5;n<6;n++){const q=lim(p+n*.05,0,L),o=position(it,E.at(clip,q)),[x,y]=unzoomed(clip,md,q,o.x,o.y,W,H);sx+=x/11;sy+=y/11}const w=W/z.amount,h=H/z.amount;return[lim(sx-w/2,0,W-w),lim(sy-h/2,0,H-h),z.amount]}
@@ -122,6 +125,10 @@ E.draw({stage:'placed',match:c=>!!(c.tracked&&(c.tracked.zoom||c.tracked.follow)
 const NAMES={rect:'Rectangle',ellipse:'Ellipse',polygon:'Polygon',pen:'Pen'},HIT=11,newId=()=>Math.random().toString(36).slice(2,10);
 const pic=k=>k==='video'||k==='image',clean=(m,k,v)=>{const n={...m,[k]:v};if(v===undefined||v===(k==='w'||k==='h'?(drawn(m)?1:.5):NUM[k]))delete n[k];return n};
 E.mixin(Base=>class extends Base{
+  // While a shape is drawn or something is picked in the preview, Enter and Esc are for that, before any other shortcut.
+  mkBaseKey=this.onKey;
+  onKey=e=>{const s=this.state,tg=e.target;if(s.tab!=='video'||s.rTab!=='masks'||!(s.maskDraw||s.maskPick)||!['Enter','Escape'].includes(e.key)||tg&&(tg.tagName==='INPUT'&&tg.type!=='range'||tg.tagName==='TEXTAREA'||tg.tagName==='SELECT'))return this.mkBaseKey(e);
+    e.preventDefault();if(e.key==='Enter'){if(s.maskDraw)this.mkClosePath();return}this.mkPts=[];this.mkBox=null;this.mkDrag=null;this.setState({maskDraw:null,maskPick:null})};
   // ---------- the clip and the time the tab works on ----------
   mkClip(){const c=this.selClip&&this.selClip();return c&&this.kindOf(c)!=='audio'?c:null}
   mkNow(c){return lim((this.tNow!=null?this.tNow:this.state.t||0)-c.start,0,Math.max(0,E.length(c)-1e-4))}
@@ -174,8 +181,9 @@ E.mixin(Base=>class extends Base{
   mkMode(){const s=this.state,c=this.mkClip();if(!c||s.tab!=='video'||!s.rOpen||s.rTab!=='masks'||s.playing||s.recording||!this.mkShows(c)||!pic(this.kindOf(c))||this.laneOf(c).lock)return null;
     const part=s.maskPart||'shapes';if(part==='shapes'){if(s.maskDraw)return{c,how:'draw'};const m=(c.masks||[]).find(q=>q.id===s.maskSel);return m?{c,m,how:'shape'}:null}
     if(part==='key')return s.maskPick==='color'?{c,how:'color'}:null;if(part==='track'){if(s.maskPick==='box')return{c,how:'box'};const it=itemOf(c,s.maskItem);return it?{c,it,how:'item'}:null}return null}
-  mkMap(c){const cv=this.canvasRef.current,W=cv.width,H=cv.height,md=sizeOf(this,c),p=this.mkNow(c),at=(u,v)=>toFrame(c,md,p,u,v,W,H),o=at(0,0),a=at(1,0),b=at(0,1),A=[a[0]-o[0],a[1]-o[1]],B=[b[0]-o[0],b[1]-o[1]],D=A[0]*B[1]-A[1]*B[0]||1e-9;
-    return{md,out:(u,v)=>[o[0]+A[0]*u+B[0]*v,o[1]+A[1]*u+B[1]*v],back:(x,y)=>[((x-o[0])*B[1]-(y-o[1])*B[0])/D,(A[0]*(y-o[1])-A[1]*(x-o[0]))/D]}}
+  mkMap(c){const cv=this.canvasRef.current,W=cv.width,H=cv.height,md=sizeOf(this,c),p=this.mkNow(c),S=window.IMKShape,f=focus(c,md,p,W,H);let m=mapOf(c,md,p,W,H);if(f)m=S.mul([f[2],0,-f[0]*f[2],0,f[2],-f[1]*f[2],0,0,1],m);
+    // A picture slanted into a line has no way back: the pointer then stays at the middle.
+    const n=S.inv(m);return{md,out:(u,v)=>S.at(m,u,v),back:(x,y)=>n?S.at(n,x,y):[.5,.5]}}
   // Places of the handles in canvas pixels: [kind, index, x, y].
   mkHandles(q){const M=this.mkMap(q.c),t=this.mkT(q.c),{w,h}=M.md;
     if(q.how==='item'){const o=position(q.it,t);return{M,s:o,path:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>M.out(o.x+i*o.w/2,o.y+j*o.h/2)),at:[]}}
@@ -236,7 +244,6 @@ E.mixin(Base=>class extends Base{
   mkKey(c,patch){const k={type:'chroma',...(c.key||{}),...patch};for(const n in KEY)if(n!=='type'&&k[n]===KEY[n])delete k[n];for(const n of ['on','bright'])if(k[n]===(n==='on'))delete k[n];this.mkPut(c,{key:k})}
   mkStab(c,patch){const k={...(c.stab||{}),...patch};for(const n in k)if(k[n]===undefined||['denoise','deflicker','sharpen','zoom'].includes(n)&&!k[n]||n==='on'&&k[n]===true)delete k[n];this.mkPut(c,{stab:Object.keys(k).length?k:undefined})}
 });
-for(const [k,run] of [['Enter',c=>c.mkClosePath()],['Escape',c=>{c.mkPts=[];c.mkBox=null;c.mkDrag=null;c.setState({maskDraw:null,maskPick:null})}]])E.key(k,run,(c,s)=>!!(s.rTab==='masks'&&(s.maskDraw||s.maskPick)));
 E.part('clip','<sc-for list="{{ c.mkSeen }}" as="g" hint-placeholder-count="0"><div title="{{ g.title }}" style="position:absolute;left:{{ g.left }};width:{{ g.width }};bottom:0;height:4px;background:{{ g.color }};pointer-events:none"></div></sc-for>');
 E.block('masklist','<div style="display:flex;flex-direction:column;gap:3px"><sc-for list="{{ bk.items }}" as="r" hint-placeholder-count="0"><div data-anim="swap" style="display:flex;align-items:center;gap:6px;border-radius:3px;background:{{ r.bg }}"><button sc-camel-on-click="{{ r.onPick }}" style="flex:1;min-width:0;border:0;background:transparent;color:{{ r.color }};font:inherit;font-size:12px;font-weight:600;padding:7px 8px;text-align:start;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ r.name }}</button><span style="font-size:11px;color:{{ r.noteColor }};white-space:nowrap">{{ r.note }}</span><button sc-camel-on-click="{{ r.onToggle }}" title="{{ r.toggleTitle }}" aria-label="{{ r.toggleTitle }}" style="border:0;background:transparent;color:{{ r.color }};font:inherit;font-size:12px;width:24px;height:26px;cursor:pointer;padding:0">{{ r.toggle }}</button><button sc-camel-on-click="{{ r.onRemove }}" title="Remove" aria-label="Remove" style="border:0;background:transparent;color:{{ r.color }};font:inherit;font-size:14px;width:24px;height:26px;cursor:pointer;padding:0">×</button></div></sc-for></div>');
 E.block('maskjob','<div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:4px;border-radius:2px;overflow:hidden;background:var(--border-light)"><div style="height:100%;width:{{ bk.pct }};background:var(--accent);transition:width .3s"></div></div><button sc-camel-on-click="{{ bk.onStop }}" style="border:1px solid var(--border);background:transparent;color:var(--fg);font:inherit;font-size:11px;font-weight:600;height:24px;padding:0 9px;border-radius:3px;cursor:pointer">Stop</button></div>');

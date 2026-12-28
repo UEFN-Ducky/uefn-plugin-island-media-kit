@@ -115,6 +115,10 @@ SHAPES = dict(
     animated=[dict(shape="ellipse", w=.3, h=.5, keys=[dict(t=0, x=.2), dict(t=1, x=.8, rot=30, ease="inOut")])])
 
 
+BENT = dict(crop=dict(crop=dict(l=.2, t=0, r=0, b=0)), skew=dict(skx=20, sky=-8), anchor=dict(ax=0), corners=dict(corners=[[.1, .05], [-.2, .15], [.05, -.1], [-.15, .1]]),
+            all=dict(crop=dict(l=.05, t=.1, r=0, b=0), sx=1.3, ax=.2, skx=12, corners=[[0, 0], [.1, .1], [0, 0], [0, -.1]], rot=-15, scale=.7, flip=True, x=4))
+
+
 class Stored(unittest.TestCase):
     def state(self, **more):
         return dict(lanes=[dict(id="V1", main=True)], media=[row("m")], clips=[clip(**more)])
@@ -169,7 +173,7 @@ class PanelMath(unittest.TestCase):
     def node(self, body, data):
         script = ("const fs=require('fs'),window={IMKExt:null};global.window=window;const c=q=>q;" +
                   "window.IMKExt={at:(c,p)=>c.in+p*c.speed,length:c=>(c.out-c.in)/c.speed};const d=JSON.parse(fs.readFileSync(0,'utf8'));" +
-                  "for(const f of ['anim.js','masks.js'])new Function('window','IMKAnim',fs.readFileSync(" + json.dumps(str(ROOT / "ui")) + "+'/'+f,'utf8'))(window);" +
+                  "for(const f of ['anim.js','gizmo.js','masks.js'])new Function('window','IMKAnim',fs.readFileSync(" + json.dumps(str(ROOT / "ui")) + "+'/'+f,'utf8'))(window);" +
                   "const M=window.IMKMasks;process.stdout.write(JSON.stringify((()=>{" + body + "})()))")
         run = subprocess.run([NODE, "-e", script], input=json.dumps(data), capture_output=True, text=True, encoding="utf-8", **HIDE)
         self.assertEqual(run.returncode, 0, run.stderr[-1500:])
@@ -196,7 +200,8 @@ class PanelMath(unittest.TestCase):
         item = dict(id="i", name="T", kind="point", keys=[[0, .2, .3, .1, .1], [1, .8, .5, .1, .1]], lost=[[.4, .5]])
         base = dict(tracked=dict(items=[item]), stab=dict(path=path, fps=30, t0=0, strength=60))
         hosts = [clip(**base), clip(**base, x=12, y=-5, rot=20, scale=.6, flip=True, speed=2), clip(**{**base, "stab": {}}, fit="cover", crop=dict(l=.1, t=.05, r=.2, b=0), anim=[dict(t=0, x=-20, scale=1), dict(t=1, x=10, scale=1.4, rot=9, ease="out")]),
-                 clip(**{**base, "tracked": dict(items=[item], zoom=dict(item="i", amount=2.2))})]
+                 clip(**{**base, "tracked": dict(items=[item], zoom=dict(item="i", amount=2.2))}),
+                 *(clip(**base, **look) for look in BENT.values()), clip(**{**base, "tracked": dict(items=[item], zoom=dict(item="i", amount=1.7))}, **BENT["all"])]
         md, label = dict(w=1920, h=1200), clip("b", start=.2, end=.9, tracked=dict(follow=dict(clip="a", item="i", at=[.4, .4])))
         got = self.node("return d.hosts.map(h=>[0,.2,.45,.8].map(p=>[...M.toFrame(h,d.md,p,.3,.6,640,360),...M.shift(d.label,h,d.md,p,640,360).map(Number)]))", dict(hosts=hosts, md=md, label=label))
         want = [[[*track.to_frame(h, md, p, .3, .6, 640, 360), *track.shift(label, h, md, p, 640, 360)] for p in (0, .2, .45, .8)] for h in hosts]
@@ -243,7 +248,7 @@ class Export(unittest.TestCase):
                 self.skipTest("no Edge")
             page = browser.new_page()
             page.set_content("<style>:root{--fg:#fff;--bg:#000}</style>")
-            for f in ("ext.js", "anim.js", "masks.js"):
+            for f in ("ext.js", "anim.js", "gizmo.js", "masks.js"):
                 page.add_script_tag(content=(ROOT / "ui" / f).read_text(encoding="utf-8").replace("'var(--fg)'", "'#fff'").replace("'var(--bg)'", "'#000'"))
             for name, c, t in jobs:
                 data = base64.b64encode((self.dir / name).read_bytes()).decode()
@@ -279,6 +284,27 @@ class Export(unittest.TestCase):
         self.assertEqual(len(frames), FPS)
         for n in (0, 7, 15, 24):
             self.assertAlmostEqual(middle(frames[n], lambda p: p[0] > 128)[0], (.2 + .6 * n / FPS) * W, delta=1.5)
+
+    def test_a_place_on_a_bent_clip_is_where_it_is_drawn(self):
+        """A dot at (.3, .3) of the picture, found again in the exported frame."""
+        w, h = 1280, 720
+        dot = Image.new("RGB", (w, h))
+        dot.paste((255, 255, 255), (376, 208, 392, 224))
+        dot.save(self.dir / "dot.png")
+        media, item = row("m", "image", w, h), dict(id="i", name="Dot", kind="point", keys=[[0, .3, .3, .05, .05]])
+        zoom = dict(tracked=dict(items=[item], zoom=dict(item="i", amount=1.8)))
+        known = dict(plain=(384, 216), crop=(384, 216), anchor=(1024, 216))
+        for name, look in {"plain": {}, **BENT, **{"zoom, " + k: {**BENT[k], **zoom} for k in ("crop", "corners", "all")}}.items():
+            c = clip(**look)
+            seen = export(request([c], [media], .034, w, h), dict(m=self.dir / "dot.png"), self.dir)[0].convert("L")
+            light = [(v, n % w, n // w) for n, v in enumerate(seen.tobytes()) if v > 24]
+            total = sum(v for v, _, _ in light)
+            drawn = sum(v * x for v, x, _ in light) / total + .5, sum(v * y for v, _, y in light) / total + .5
+            said = track.to_frame(c, media, 0., .3, .3, w, h)
+            with self.subTest(look=name, drawn=drawn, said=said):
+                self.assertLess(math.dist(drawn, said), .5 * (1.8 if "zoom" in name else 1) + .1)
+                if name in known:
+                    self.assertLess(math.dist(said, known[name]), 1e-6)
 
     def test_round_picture_in_picture(self):
         Image.new("RGB", (W, H), (200, 40, 40)).save(self.dir / "red.png")
@@ -647,6 +673,20 @@ class Panel(unittest.TestCase):
             frame.locator("select").last.select_option("a/i1")
             page.wait_for_timeout(100)
             self.assertEqual(of("t")["tracked"]["follow"]["item"], "i1")
+            # On a skewed, pinned and turned clip a handle still lands under the pointer.
+            frame.evaluate("look=>new Promise(r=>c.setState(s=>({clips:s.clips.map(q=>q.id==='a'?{...q,...look,masks:[{id:'z',shape:'rect',w:.3,h:.3}]}:q),maskSel:'z'}),r))", BENT["all"])
+            show("a", "shapes")
+
+            def spot(u, v):
+                x, y = track.to_frame(clip(**BENT["all"]), row("vid", w=1280, h=720), 0., u, v, 1280, 720)
+                return x / 1280, y / 720
+            drag(spot(.5, .5), spot(.6, .4))
+            m = of()["masks"][0]
+            self.assertLess(math.hypot(m["x"] - .6, m.get("y", .5) - .4), .006, m)
+            drag(spot(.75, .55), spot(.8, .6))
+            m = of()["masks"][0]
+            self.assertLess(math.hypot(m["w"] - .4, m["h"] - .4), .012, m)
+            frame.evaluate("look=>new Promise(r=>c.setState(s=>({clips:s.clips.map(q=>{if(q.id!=='a')return q;const n={...q};for(const k in look)delete n[k];return{...n,rot:0,scale:1,flip:false,x:0}})}),r))", BENT["all"])
             # The clip as the export takes it.
             state = dict(lanes=[dict(id="V1", main=True)], media=[row("vid", duration=5.)], clips=[clip(media="vid", end=5.)])
             timeline.clip_patch(state, "a", {k: of()[k] for k in ("masks", "tracked")})

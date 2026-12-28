@@ -21,6 +21,7 @@ from fractions import Fraction
 from ..edit import anim as motion
 from ..render import hooks
 from ..render.runtime import _NO_WINDOW
+from ..transform import shape
 
 KINDS = ("point", "area")
 MAX_ITEMS, MAX_KEYS = 12, 4000
@@ -166,17 +167,14 @@ def unzoomed(clip, media, p, u, v, W, H):
     """A place in the picture (shares) as a place in the frame (pixels), as the clip stands at its second p."""
     from . import cleanup
     u, v = cleanup.steady_point(clip, media, hooks.source_at(clip, p), u, v)
-    crop = clip.get("crop") or {}
-    l, t, r, b = (float(crop.get(k) or 0) for k in "ltrb")
-    cw, ch = max(.001, 1 - l - r), max(.001, 1 - t - b)
-    sw, sh = float(media.get("w") or W) * cw, float(media.get("h") or H) * ch
-    u, v = (u - l) / cw, (v - t) / ch
+    sw, sh = float(media.get("w") or W), float(media.get("h") or H)
     rows = clip.get("anim") or []
     at = {k: motion.value(rows, k, p) for k in ("x", "y", "scale", "rot")} if rows else motion.IDENTITY
     fit = (max if clip.get("fit") == "cover" else min)(W / sw, H / sh)
     scale = fit * float(clip.get("scale") or 1) * at["scale"] * effect_zoom(clip.get("effect"), p)
-    x = (u - .5) * sw * scale * float(clip.get("sx") or 1) * (-1 if clip.get("flip") else 1)
-    y = (v - .5) * sh * scale * float(clip.get("sy") or 1)
+    # Pulled corners, stretch, skew and anchor as they are drawn. A crop only hides edges: nothing moves.
+    x, y = shape.at(shape.matrix(clip, sw * scale, sh * scale), u, v)
+    x = -x if clip.get("flip") else x
     turn = (float(clip.get("rot") or 0) + at["rot"]) * math.pi / 180
     return (W / 2 + (float(clip.get("x") or 0) + at["x"]) * W / 100 + x * math.cos(turn) - y * math.sin(turn),
             H / 2 + (float(clip.get("y") or 0) + at["y"]) * H / 100 + x * math.sin(turn) + y * math.cos(turn))
@@ -303,6 +301,9 @@ def stick(clip, ctx):
 def zoomed(clip, ctx):
     """Export stage "placed": enlarged around the target."""
     media = _media(ctx, clip) or ctx.media
+    # A turned clip comes here without its x and y: they are already in the picture. The path needs them.
+    whole = next((c for c in ctx.request["sequence"]["clips"] if c["id"] == clip["id"]), clip)
+    clip = {**clip, "x": whole.get("x"), "y": whole.get("y")}
     ctx.clip_start = clip["start"]
     rows = [(t, focus(clip, media, p, ctx.w, ctx.h)) for t, p in _times(ctx)]
     if not rows[0][1]:
