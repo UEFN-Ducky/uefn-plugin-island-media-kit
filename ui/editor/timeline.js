@@ -1,5 +1,12 @@
 /* The timeline: placing, dragging, trimming and splitting clips, tracks, zoom, snapping and shortcuts. Mixed into the panel component (logic.js). */
+const TRACK_H=[28,240],TRACK_COLORS=[['blue','Blue'],['purple','Purple'],['green','Green'],['amber','Amber'],['yellow','Yellow'],['red','Red']];
+const TRACK_ICON={eye:'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',eyeOff:'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8ZM2.5 13.5l11-11',
+  lock:'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5',unlock:'M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 4.8-1',sync:'M6.5 9.5l3-3M7 5l1.6-1.6a2.4 2.4 0 0 1 3.4 3.4L10.5 8.4M9 11l-1.6 1.6A2.4 2.4 0 0 1 4 9.2l1.5-1.6'};
+// Solo is for listening only: it never reaches a recording, a reference capture or the export.
+EXT.sound({level:(c,p,v,panel)=>{const s=panel.state;return s.recording||panel.referenceCapture||!(s.lanes||[]).some(l=>l.solo)||panel.laneOf(c).solo?v:0}});
+EXT.vals(c=>({headW:c.headW()+'px',headScrollLeft:'calc('+c.headW()+'px + 20px)',headRef:c.headRef,onTlScroll:c.onTlScroll,onHeadWheel:c.onHeadWheel}));
 window.IMKTimelineMixin=Base=>class extends Base{
+  headRef=React.createRef();
   // ---------- video editor ----------
   dur(){return (this.state.clips||[]).reduce((a,c)=>Math.max(a,cend(c)),0)}
   md(id){return (this.state.media||[]).find(m=>m.id===id)}
@@ -9,15 +16,20 @@ window.IMKTimelineMixin=Base=>class extends Base{
   mainId(){return ((this.state.lanes||[]).find(l=>l.main)||{}).id||'V1'}
   mkLane(){return{id:uid(),hide:false,mute:false,lock:false}}
   laneFits(lanes,id){return !!lanes.find(q=>q.id===id)}
-  freeAt(st,lanes,clip,ids){const end=cend(clip);return ids.map(id=>lanes.find(l=>l.id===id)).find(l=>l&&!st.clips.some(c=>c.track===l.id&&c.start<end-1e-3&&cend(c)>clip.start+1e-3))}
-  closeGap(id,a,len){this.edit(st=>({clips:st.clips.map(c=>c.track===id&&c.start>=a+len-1e-3?{...c,start:c.start-len}:c)}))}
+  freeAt(st,lanes,clip,ids){const end=cend(clip);return ids.map(id=>lanes.find(l=>l.id===id)).find(l=>l&&!l.lock&&!st.clips.some(c=>c.track===l.id&&c.start<end-1e-3&&cend(c)>clip.start+1e-3))}
+  closeGap(id,a,len){this.edit(st=>({clips:this.resolve(this.shift(st.clips,st.lanes,id,a+len,-len))}))}
+  // A ripple moves what comes after `from` on its own track and on every track that keeps in sync; a locked one stays.
+  shift(clips,lanes,track,from,by){const move=new Set([track,...lanes.filter(l=>l.sync&&!l.lock).map(l=>l.id)]);return clips.map(c=>move.has(c.track)&&c.start>=from-1e-3?{...c,start:Math.max(0,c.start+by)}:c)}
+  // Would these clips change anything on a locked track? Agents get the same refusal from backend/edit/timeline.py.
+  touchesLock(st,clips){if(clips===st.clips)return false;return st.lanes.some(l=>{if(!l.lock)return false;const was=new Map(st.clips.filter(c=>c.track===l.id).map(c=>[c.id,c])),now=clips.filter(c=>c.track===l.id);return now.length!==was.size||now.some(c=>{const o=was.get(c.id);return !o||(o!==c&&SIG(o)!==SIG(c))})})}
+  guarded(fn){let refused=false;this.setState(st=>{const p=typeof fn==='function'?fn(st):fn;refused=!!(p&&p.clips&&this.touchesLock(st,p.clips));return refused?null:p},()=>{if(refused)this.toast('This track is locked')})}
   snapshot(){return JSON.stringify({clips:this.state.clips,markers:this.state.markers,lanes:this.state.lanes})}
   // Every discrete edit closes the step before it, so each shows up as its own history step.
-  edit(fn){this.commitHistory();this.setState(fn)}
+  edit(fn){this.commitHistory();this.guarded(fn)}
   resolve(cl){const out=[];[...new Set(cl.map(c=>c.track))].forEach(k=>{let e=0;cl.filter(c=>c.track===k).sort((a,b)=>a.start-b.start).forEach(c=>{const st=Math.max(c.start,e-1e-6);const n=st!==c.start?{...c,start:st}:c;out.push(n);e=cend(n)})});return out}
   tidy=()=>{this.setState(st=>{const used=new Set(st.clips.map(c=>c.track));const ln=st.lanes.filter(l=>l.main||used.has(l.id));return ln.length!==st.lanes.length?{lanes:ln}:null})};
   setClip(id,patch){if(!this.burst)this.commitHistory();clearTimeout(this.burst);this.burst=setTimeout(()=>{this.burst=null},600);
-    this.setState(st=>({clips:this.resolve(st.clips.map(c=>c.id===id?{...c,...patch}:c))}))}
+    this.guarded(st=>({clips:this.resolve(st.clips.map(c=>c.id===id?{...c,...patch}:c))}))}
   snapPoints(ex){const s=this.state,p=[0,this.tNow,...s.markers];if(s.inPt!=null)p.push(s.inPt);if(s.outPt!=null)p.push(s.outPt);s.clips.forEach(c=>{if(!ex.includes(c.id))p.push(c.start,cend(c))});return p}
   snapT(t,ex){if(!this.state.snap)return t;const thr=8/this.state.pps;let best=null;this.snapPoints(ex).forEach(q=>{if(Math.abs(q-t)<thr&&(best==null||Math.abs(q-t)<Math.abs(best-t)))best=q});return best!=null?best:t}
   placeMedia(m,trk,t){if(m.source_kind==='linked'&&(!(m.duration>0)||!Number.isFinite(m.duration))){this.toast('Media metadata is still processing.');return}const kind=m.kind,c={...CLIP0,id:uid(),mediaId:m.id,start:Math.max(0,t),in:0,out:kind==='image'?5:m.duration};
@@ -27,12 +39,12 @@ window.IMKTimelineMixin=Base=>class extends Base{
         else id=(lanes.find(l=>l.main)||lanes[0]).id}
       return{lanes,clips:this.resolve([...st.clips,{...c,track:id}]),sel:[c.id],...(this.isNarrow()?{rOpen:false}:{rOpen:true})}})}
   isNarrow(){return typeof window!=='undefined'&&window.innerWidth<1200}
-  appendMedia(m){const s=this.state;if(m.kind==='audio'){const mi=s.lanes.findIndex(l=>l.main),below=s.lanes.slice(mi+1).filter(l=>s.clips.some(c=>c.track===l.id&&this.kindOf(c)==='audio'));
+  appendMedia(m){const s=this.state;if(m.kind==='audio'){const mi=s.lanes.findIndex(l=>l.main),below=s.lanes.slice(mi+1).filter(l=>!l.lock&&s.clips.some(c=>c.track===l.id&&this.kindOf(c)==='audio'));
       if(below.length){const l=below[0],end=s.clips.filter(c=>c.track===l.id).reduce((a,c)=>Math.max(a,cend(c)),0);this.placeMedia(m,l.id,end)}else this.placeMedia(m,'__bottom',0);return}
     const id=this.mainId(),end=s.clips.filter(c=>c.track===id).reduce((a,c)=>Math.max(a,cend(c)),0);this.placeMedia(m,id,end)}
   textClip(p,t){return{...CLIP0,id:uid(),mediaId:null,kind:'text',text:p.text,font:p.font||'Geist',weight:p.weight||800,size:p.size||56,color:p.color||'var(--fg-inverse)',outline:p.outline||0,outlineColor:p.outlineColor||'var(--bg)',bg:p.bg||null,align:p.align||'center',ty:p.ty!=null?p.ty:.5,glow:!!p.glow,start:Math.max(0,t),in:0,out:3,track:null}}
   placeOnFree(st,clip){let lanes=st.lanes;const mi=lanes.findIndex(l=>l.main),cand=lanes.slice(0,Math.max(0,mi)).reverse(),end=cend(clip);
-    let l=cand.find(q=>!st.clips.some(c=>c.track===q.id&&c.start<end-1e-3&&cend(c)>clip.start+1e-3));if(!l){l=this.mkLane();lanes=[l,...lanes]}
+    let l=cand.find(q=>!q.lock&&!st.clips.some(c=>c.track===q.id&&c.start<end-1e-3&&cend(c)>clip.start+1e-3));if(!l){l=this.mkLane();lanes=[l,...lanes]}
     return{lanes,clips:this.resolve([...st.clips,{...clip,track:l.id}])}}
   addText(p,laneId,t){const c=this.textClip(p,t!=null?t:this.tNow);
     this.edit(st=>{if(laneId&&laneId!=='__top'&&laneId!=='__bottom'&&this.laneFits(st.lanes,laneId))return{clips:this.resolve([...st.clips,{...c,track:laneId}]),sel:[c.id],rTab:'text',...(this.isNarrow()?{rOpen:false}:{rOpen:true})};
@@ -94,7 +106,7 @@ window.IMKTimelineMixin=Base=>class extends Base{
     const sx=e.clientX;let moved=false;
     const mv=ev=>{moved=true;const pps=this.state.pps,dt=(ev.clientX-sx)/pps;
       if(side==='r'){const end=this.snapT(cend(o)+dt,[c.id]);let out=clamp(o.in+(end-o.start)*o.speed,o.in+.1,maxOut);if(!this.state.ripple)out=Math.min(out,o.in+(nextStart-o.start)*o.speed);const delta=(out-o.out)/o.speed,oe=cend(o);
-        this.setState({snapX:end,clips:base.map(x=>x.id===c.id?{...x,out}:(this.state.ripple&&x.track===c.track&&x.start>=oe-1e-3?{...x,start:x.start+delta}:x))})}
+        this.setState({snapX:end,clips:(this.state.ripple?this.shift(base,this.state.lanes,c.track,oe,delta):base).map(x=>x.id===c.id?{...x,out}:x)})}
       else{const st0=this.snapT(o.start+dt,[c.id]);let lo=o.in-(o.start-prevEnd)*o.speed;if(bounded)lo=Math.max(0,lo);const inn=clamp(o.in+(st0-o.start)*o.speed,lo,o.out-.1);
         this.setState({snapX:st0,clips:base.map(x=>x.id===c.id?{...x,in:inn,start:o.start+(inn-o.in)/o.speed}:x)})}};
     const up=()=>{window.removeEventListener('mousemove',mv);window.removeEventListener('mouseup',up);if(moved){this.setState(st=>({snapX:null,clips:this.resolve(st.clips)}))}};
@@ -103,7 +115,7 @@ window.IMKTimelineMixin=Base=>class extends Base{
     this.edit(st=>({clips:this.resolve(st.clips.flatMap(c=>{if(!hit.find(x=>x.id===c.id))return[c];const cut=c.in+(t-c.start)*c.speed;return[{...c,out:cut,fadeOut:0},{...c,id:uid(),start:t,in:cut,fadeIn:0,trans:'none'}]})),sel:[]}))}
   split=()=>{const s=this.state,t=this.tNow;const ids=s.sel.length?s.sel:s.clips.filter(c=>!this.laneOf(c).lock&&t>c.start&&t<cend(c)).map(c=>c.id);this.splitAt(ids,t)};
   del(ripple){const s=this.state;if(!s.sel.length)return;const rm=s.clips.filter(c=>s.sel.includes(c.id));
-    this.edit(st=>{let cl=st.clips.filter(c=>!st.sel.includes(c.id));if(ripple)rm.sort((a,b)=>b.start-a.start).forEach(r=>{const Ln=clen(r),re=cend(r);cl=cl.map(c=>c.track===r.track&&c.start>=re-1e-3?{...c,start:c.start-Ln}:c)});return{clips:cl,sel:[]}});setTimeout(this.tidy,0)}
+    this.edit(st=>{let cl=st.clips.filter(c=>!st.sel.includes(c.id));if(ripple)rm.sort((a,b)=>b.start-a.start).forEach(r=>{const Ln=clen(r),re=cend(r);cl=this.shift(cl,st.lanes,r.track,re,-Ln)});return{clips:ripple?this.resolve(cl):cl,sel:[]}});setTimeout(this.tidy,0)}
   dup=()=>{const s=this.state;if(!s.sel.length)return;const src=s.clips.filter(c=>s.sel.includes(c.id));const off=Math.max(...src.map(cend))-Math.min(...src.map(c=>c.start));const nc=src.map(c=>({...c,id:uid(),start:c.start+off}));this.edit(st=>({clips:this.resolve([...st.clips,...nc]),sel:nc.map(c=>c.id)}))};
   addMarker=()=>{const t=this.tNow;this.edit(st=>({markers:[...st.markers.filter(m=>Math.abs(m-t)>.05),t].sort((a,b)=>a-b)}))};
   setIn=()=>this.setState(s=>({inPt:this.tNow,outPt:s.outPt!=null&&s.outPt<=this.tNow?null:s.outPt}));
@@ -113,7 +125,39 @@ window.IMKTimelineMixin=Base=>class extends Base{
   nextEdit=()=>{const t=this.tNow,p=this.edits().find(x=>x>t+.02);if(p!=null)this.seek(p)};
   setZoom(p){const el=this.tlRef.current,old=this.state.pps,np=zoomOf(p);if(el){const tc0=this.tNow*old+HW-el.scrollLeft;this.setState({pps:np},()=>{el.scrollLeft=Math.max(0,this.tNow*np+HW-tc0)})}else this.setState({pps:np})}
   zoomFit=()=>{const el=this.tlRef.current;const w=(el?el.clientWidth:900)-HW-40;this.setZoom(w/Math.max(this.dur(),10));if(el)el.scrollLeft=0};
-  toggleLane(id,k){this.setState(st=>({lanes:st.lanes.map(l=>l.id===id?{...l,[k]:!l[k]}:l)}))}
+  // ---------- track headers ----------
+  headW(){return typeof window!=='undefined'&&window.innerWidth<760?116:196}
+  laneName(l,i){return l.name||(l.vo?'Voice-over':l.main?'Main':'Track '+(i+1))}
+  // A setting at its default is not stored, so an old project stays as it was.
+  setLane(id,patch){this.edit(st=>({lanes:st.lanes.map(l=>{if(l.id!==id)return l;const n={...l,...patch};for(const k of ['name','solo','sync','height','color'])if(!n[k])delete n[k];return n})}))}
+  toggleLane(id,k){this.setLane(id,{[k]:!(this.lane(id)||{})[k]})}
+  moveLane(id,at){const from=this.state.lanes.findIndex(l=>l.id===id);if(from<0||at===from||at===from+1)return;this.edit(st=>{const lanes=st.lanes.slice(),[l]=lanes.splice(from,1);lanes.splice(at>from?at-1:at,0,l);return{lanes}})}
+  renameLane(id){this.laneEditing=id;this.setState({laneEdit:id,lanePick:null})}
+  laneNamed(id,value){if(this.laneEditing!==id)return;this.laneEditing=null;this.setState({laneEdit:null});if(value==null)return;const i=this.state.lanes.findIndex(l=>l.id===id),l=this.state.lanes[i];if(!l)return;
+    const name=String(value).trim().slice(0,60),plain=this.laneName({...l,name:''},i),next=name===plain?'':name;if(next!==(l.name||''))this.setLane(id,{name:next})}
+  onTlScroll=e=>{const h=this.headRef.current;if(h)h.style.transform='translateY('+-e.currentTarget.scrollTop+'px)'};
+  onHeadWheel=e=>{const el=this.tlRef.current;if(el)el.scrollTop+=e.deltaY};
+  // Dragging a header up or down reorders the tracks; what is higher is drawn on top.
+  headDown(id){return e=>{if(e.button!==0||e.target.closest('button,input'))return;e.preventDefault();const y0=e.clientY,box=e.currentTarget.closest('[data-heads]');let moved=false;
+    const mv=ev=>{if(!moved&&Math.abs(ev.clientY-y0)<5)return;if(!moved&&this.laneOf({track:id}).lock){this.toast('This track is locked');up();return}moved=true;
+      const rows=[...box.querySelectorAll('[data-head]')];let at=rows.findIndex(r=>{const b=r.getBoundingClientRect();return ev.clientY<b.top+b.height/2});if(at<0)at=rows.length;if((this.state.laneDrag||{}).at!==at)this.setState({laneDrag:{id,at}})};
+    const up=()=>{window.removeEventListener('mousemove',mv);window.removeEventListener('mouseup',up);const d=this.state.laneDrag;if(d){this.setState({laneDrag:null});this.moveLane(d.id,d.at)}};
+    window.addEventListener('mousemove',mv);window.addEventListener('mouseup',up)}}
+  headResize(id){return e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();const y0=e.clientY,h0=e.currentTarget.closest('[data-head]').offsetHeight;let h=null;
+    const mv=ev=>{h=clamp(Math.round(h0+ev.clientY-y0),...TRACK_H);this.setState({laneSize:{id,h}})};
+    const up=()=>{window.removeEventListener('mousemove',mv);window.removeEventListener('mouseup',up);this.setState({laneSize:null});if(h!=null&&h!==h0)this.setLane(id,{height:h})};
+    window.addEventListener('mousemove',mv);window.addEventListener('mouseup',up)}}
+  headVals(s,l,i,n){const small=this.headW()<150,ink=on=>on?'var(--fg)':'var(--muted)',B=(k,on,title,o)=>({key:k,title,on:!!on,label:'',hasIcon:!!o.d,d:o.d||'',bg:o.bg||'transparent',color:o.color||ink(on),onClick:()=>this.toggleLane(l.id,k),...(o.label?{label:o.label}:{})});
+    const btns=[B('hide',l.hide,l.hide?'Show this track':'Hide this track',{d:l.hide?TRACK_ICON.eyeOff:TRACK_ICON.eye,color:l.hide?'var(--muted)':'var(--fg-dim)'}),
+      B('mute',l.mute,l.mute?'Turn the sound on':'Mute: no sound here or in the export',{label:'M',bg:l.mute?'var(--red)':'transparent',color:l.mute?INK:'var(--fg-dim)'}),
+      B('solo',l.solo,l.solo?'Hear every track again':'Solo: hear only this track while editing',{label:'S',bg:l.solo?ACC:'transparent',color:l.solo?INK:'var(--fg-dim)'}),
+      B('lock',l.lock,l.lock?'Unlock this track':'Lock: nobody can change it, AI agents included',{d:l.lock?TRACK_ICON.lock:TRACK_ICON.unlock,color:l.lock?ACC:'var(--fg-dim)'}),
+      B('sync',l.sync,l.sync?'Stop moving along':'Keep in sync: move along when another track ripples',{d:TRACK_ICON.sync,color:l.sync?ACC:'var(--fg-dim)'})].filter(b=>!small||!['solo','sync'].includes(b.key));
+    const d=s.laneDrag,line=d&&d.at===i?'inset 0 2px 0 var(--accent)':d&&d.at===n&&i===n-1?'inset 0 -2px 0 var(--accent)':'none',picking=s.lanePick===l.id,editing=s.laneEdit===l.id;
+    return{isHead:true,name:this.laneName(l,i),editing,naming:!editing,picking,notPicking:!picking&&!editing,btns,line,headDim:d&&d.id===l.id?.5:l.hide?.6:1,dot:l.color||'var(--border-light)',
+      onDot:()=>this.setState({lanePick:picking?null:l.id}),onHead:this.headDown(l.id),onSize:this.headResize(l.id),onAutoSize:()=>this.setLane(l.id,{height:0}),onName:()=>this.renameLane(l.id),
+      onNamed:e=>this.laneNamed(l.id,e.target.value),onNameKey:e=>{if(e.key==='Enter')this.laneNamed(l.id,e.target.value);else if(e.key==='Escape'){e.stopPropagation();this.laneNamed(l.id,null)}},
+      swatches:[['','No colour'],...TRACK_COLORS].map(([k,label])=>{const c=k?'var(--'+k+')':'';return{label,c:c||'var(--border-light)',ring:(l.color||'')===c?RING:'none',onClick:()=>{this.setState({lanePick:null});this.setLane(l.id,{color:c})}}})}}
   selClip(){const s=this.state;return s.clips.find(c=>c.id===s.sel[0])}
   onKey=e=>{const s=this.state;if(!s.pid||s.exportOpen||s.atOpen)return;const tg=e.target;if(tg&&((tg.tagName==='INPUT'&&tg.type!=='range')||tg.tagName==='TEXTAREA'||tg.tagName==='SELECT'||tg.isContentEditable))return;if(EXT.pressed(this,e))return;
     const k=e.key.length===1?e.key.toLowerCase():e.key,mod=e.metaKey||e.ctrlKey;
@@ -135,7 +179,7 @@ window.IMKTimelineMixin=Base=>class extends Base{
     const scr=s.scr||{sx:0,cw:3000},vis0=Math.max(0,(scr.sx-scr.cw-HW)/pps),vis1=Math.min(total,(scr.sx+2*scr.cw)/pps);
     for(let x=Math.floor(vis0/step)*step;x<=vis1;x+=step){ticks.push({left:x*pps+'px',label:x===0?'0':step<1?fmtT(x):fmtS(x)});for(let j=1;j<5;j++)dots.push({left:(x+step*j/5)*pps+'px'})}
     const TBn=(label,on,fn,title)=>({label,title,onClick:fn,bg:on?ACC:'var(--bg-hover)',color:on?INK:'var(--muted)'});
-    const laneRow=l=>{const mine=clips.filter(c=>c.track===l.id),ks=mine.map(c=>this.kindOf(c)),hh=ks.some(k=>k==='video'||k==='image')||(l.main&&!mine.length)?70:ks.some(k=>k==='audio')?44:36,btns=[];
+    const laneRow=(l,li)=>{const mine=clips.filter(c=>c.track===l.id),ks=mine.map(c=>this.kindOf(c)),hh=(s.laneSize&&s.laneSize.id===l.id?s.laneSize.h:0)||+l.height||(ks.some(k=>k==='video'||k==='image')||(l.main&&!mine.length)?70:ks.some(k=>k==='audio')?44:36);
       const gaps=[];let ge=0;mine.slice().sort((a,b)=>a.start-b.start).forEach((c,i)=>{if((i>0||l.main)&&c.start-ge>.05&&(c.start-ge)*pps>22)gaps.push({left:ge*pps+'px',width:(c.start-ge)*pps+'px',icon:'⌫',onDown:(a=>e=>{e.stopPropagation();this.closeGap(l.id,a,c.start-a)})(ge)});ge=Math.max(ge,cend(c))});
       const sorted=mine.slice().sort((a,b)=>a.start-b.start),joins=[];sorted.forEach((c,i)=>{if(this.kindOf(c)==='audio')return;const pv=sorted[i-1],nx=sorted[i+1],touch=pv&&Math.abs(cend(pv)-c.start)<.05,w=clen(c)*pps,inset=Math.min(12,w/4);
         const pick=edge=>e=>{e.stopPropagation();this.setState({sel:[c.id],lOpen:true,lTab:'transitions',rOpen:true,rTab:'transition',trEdge:edge})};
@@ -143,7 +187,7 @@ window.IMKTimelineMixin=Base=>class extends Base{
         if((touch||i===0)&&w>=24){const on=c.trans&&c.trans!=='none';joins.push({left:(c.start*pps+inset)+'px',bg:on?ACC:'var(--card)',fg:on?INK:'var(--fg)',glyph:touch?'⇄':'▶',title:touch?'Transition into this clip':'Intro: how the video starts',onDown:pick('in')})}
         // Only the last clip on the track gets an outro marker, at its end.
         if(!nx&&w>=48){const on=c.transOut&&c.transOut!=='none';joins.push({left:(cend(c)*pps-inset)+'px',bg:on?ACC:'var(--card)',fg:on?INK:'var(--fg)',glyph:'■',title:'Outro: how the video ends',onDown:pick('out')})}});
-      return{id:l.id,h:hh+'px',pad:'3px',bg:'var(--bg-panel)',border:'1px solid transparent',btns,gaps,onDrop:this.laneDrop(l.id),empty:!mine.length,hint:'Drag media or text here',joins,
+      return{...this.headVals(s,l,li,lanes.length),id:l.id,h:hh+'px',pad:'3px',bg:l.color?'color-mix(in srgb, '+l.color+' 10%, var(--bg-panel))':'var(--bg-panel)',border:'1px solid transparent',gaps,onDrop:this.laneDrop(l.id),empty:!mine.length,hint:l.lock?'Locked':'Drag media or text here',joins,
         clips:mine.map(c=>{const m=this.md(c.mediaId),kind=c.kind||(m&&m.kind)||'video',sel=s.sel.includes(c.id),Ln=clen(c),wpx=Math.max(6,Ln*pps),film=(kind==='video'||kind==='image')&&m&&m.frames&&m.frames.length>0,wave=(kind==='video'||kind==='audio')&&m&&m.wave;
           const n=film?Math.ceil(wpx/80):0,tiles=[];const scr=s.scr||{sx:0,cw:3000},cx0=c.start*pps,tv0=scr.sx-scr.cw-HW-cx0,tv1=scr.sx+2*scr.cw-cx0;for(let i=Math.max(0,Math.floor(tv0/80)-1);i<n&&i*80<=tv1;i++){const px=i*80;if(px+80<tv0)continue;const tt=c.in+((px+40)/pps)*c.speed,fi=kind==='image'?0:clamp(Math.floor(tt/m.duration*m.frames.length),0,m.frames.length-1);tiles.push({img:'url('+m.frames[fi]+')',left:px+'px'})}
           const fxn=c.effect&&c.effect!=='none'?(EFFECTS.find(q=>q[0]===c.effect)||[])[1]:'';
@@ -154,7 +198,7 @@ window.IMKTimelineMixin=Base=>class extends Base{
             icon:vo?vo.icon:kind==='text'?'T':kind==='audio'?'♪':kind==='image'?'▣':'▶',label:vo?vo.label:kind==='text'?(c.text||'').split('\n')[0]:(m?m.name:'Missing media'),sub:Ln.toFixed(1)+'s'+(c.speed!==1?' · '+Math.round(c.speed*100)+'%':''),hasFx:!!fxn,fx:'✦ '+fxn,sel,
             fadeInW:(c.fadeIn||0)*pps+'px',fadeOutW:(c.fadeOut||0)*pps+'px',flags:m&&m.scenes?m.scenes.filter(q=>q.flag&&q.end>c.in&&q.start<c.out).map(q=>({left:(Math.max(q.start,c.in)-c.in)/c.speed*pps+'px',width:(Math.min(q.end,c.out)-Math.max(q.start,c.in))/c.speed*pps+'px'})):[],
             cursor:s.tool==='blade'?'crosshair':(l.lock?'not-allowed':'grab'),dim:(l.hide||(l.mute&&kind==='audio'))?.45:1,onDown:this.clipDown(c),onTrimL:this.trimDown(c,'l'),onTrimR:this.trimDown(c,'r')}})}};
-    const newRow=(id)=>{const has=clips.some(c=>c.track===id);return{id,h:has?'40px':'16px',pad:'2px',bg:has?'color-mix(in srgb, var(--accent) 6%, transparent)':'transparent',border:'1px solid transparent',btns:[],gaps:[],onDrop:this.laneDrop(id),empty:false,hint:'',joins:[],clips:clips.filter(c=>c.track===id).map(c=>({cid:'',left:c.start*pps+'px',width:Math.max(6,clen(c)*pps)+'px',bg:'var(--border-light)',ring:RING,isFilm:false,tiles:[],hasWave:false,labelH:'100%',labelBg:'transparent',icon:'+',label:'New track',sub:'',hasFx:false,sel:false,fadeInW:'0px',fadeOutW:'0px',flags:[],cursor:'grabbing',dim:1}))}};
+    const newRow=(id)=>{const has=clips.some(c=>c.track===id);return{id,h:has?'40px':'16px',pad:'2px',bg:has?'color-mix(in srgb, var(--accent) 6%, transparent)':'transparent',border:'1px solid transparent',isHead:false,btns:[],swatches:[],gaps:[],onDrop:this.laneDrop(id),empty:false,hint:'',joins:[],clips:clips.filter(c=>c.track===id).map(c=>({cid:'',left:c.start*pps+'px',width:Math.max(6,clen(c)*pps)+'px',bg:'var(--border-light)',ring:RING,isFilm:false,tiles:[],hasWave:false,labelH:'100%',labelBg:'transparent',icon:'+',label:'New track',sub:'',hasFx:false,sel:false,fadeInW:'0px',fadeOutW:'0px',flags:[],cursor:'grabbing',dim:1}))}};
     const laneRows=[newRow('__top'),...lanes.map(laneRow),newRow('__bottom')];
     return{laneRows,ticks,dots,total}}
 };
