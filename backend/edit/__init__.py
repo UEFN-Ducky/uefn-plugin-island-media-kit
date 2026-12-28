@@ -8,6 +8,7 @@ from threading import RLock
 import time
 from . import timeline as tl
 from . import trailer as trailer_module
+from .ops import OPS
 from .presets import SK, presets
 
 ACTIONS = ('clip_patch','trim_left','trim_right','move','split','delete','duplicate','close_gap',
@@ -99,7 +100,7 @@ def build(api, core):
         Gesture previews stay in the panel; submit one delta relative to the original baseline.
         Inspector calls within 600ms share one undo entry. Locked tracks refuse edits.
         """
-        if action not in ACTIONS:
+        if action not in ACTIONS and action not in OPS:
             return dict(ok=False,error='Unknown timeline action',code='invalid_edit')
         try:
             project_id=core.safe_id(project_id)

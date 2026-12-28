@@ -47,14 +47,11 @@ def number(value, label, minimum=None):
 
 def make_request(project, sequence_id, kind, render_context=None, resolution=0):
     video = project.get("video") or {}
-    seqs = video.get("seqs") or []
-    seq = next((s for s in seqs if isinstance(s, dict) and s.get("id") == sequence_id), None)
+    # With the live values of the open video; nested videos, adjustment clips and detached sound as plain clips.
+    from ..edit.ops import resolved
+    seq = resolved(video, sequence_id)
     if not seq:
         raise ValueError("Sequence not found.")
-    seq = copy.deepcopy(seq)
-    # The active sequence has unsaved live SK values in source-compatible video.
-    if video.get("seqCur") == sequence_id:
-        seq.update({k: copy.deepcopy(video[k]) for k in SK if k in video})
     aspect = seq.get("aspect", "16:9")
     if aspect not in ASPECTS:
         raise ValueError("Choose a supported aspect ratio.")
