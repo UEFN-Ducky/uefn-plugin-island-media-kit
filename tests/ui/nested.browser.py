@@ -226,6 +226,24 @@ with tempfile.TemporaryDirectory(prefix="imk-nested-panel-") as tmp, sync_playwr
     frame.evaluate("()=>{c.setState(s=>({seqs:s.seqs.map(q=>q.id==='intro'?{...q,aspect:'16:9'}:q)}))}")
     frame.locator("[data-nested-error]").wait_for(state="detached", timeout=9000)
     shows(1.5, "blue")
+
+    # Footage is red, then blue. Reversed it ends on red: that is what waits after it and shows under a transition.
+    back = clip("back", "V1", 0, 0, 4, mediaId="rb", rev=True)
+    put = lambda *clips: frame.evaluate("clips=>new Promise(r=>c.setState({clips,sel:[]},r))", list(clips))
+    put(back, clip("empty", "V1", 4, 0, 3, kind="text", text="", trans="push", transDur=1))
+    shows(.5, "blue")
+    frame.evaluate("()=>c.seek(4.05)")
+    until("c.pool.back&&!c.pool.back.seeking&&Math.abs(c.pool.back.currentTime-.04)<.11&&pixel()==='red'", "a reversed clip leaves on the first picture of its footage")
+    put({**back, "start": 1})
+    frame.evaluate("()=>c.seek(.2)")
+    until("!c.pool.back.seeking&&Math.abs(c.pool.back.currentTime-4)<.11", "and waits for its start on the last one")
+    # A plain clip waits where it always did, also a fast one; a ramp that ends in a freeze waits on that picture.
+    for more, at in ((dict(), 3.96), (dict(speed=4), 3.96), (dict(hold=[dict(t=4, d=1)]), 4), (dict(rev=True, ramp=[dict(t=0, v=2), dict(t=4, v=.5)]), .04)):
+        put({**clip("back", "V1", 0, 0, 4, mediaId="rb"), **more})
+        frame.evaluate("()=>c.seek(.5)")
+        until("c.pool.back&&c.pool.back._active&&!c.pool.back.seeking", more)
+        frame.evaluate("()=>c.seek(IMKExt.length(c.state.clips[0])+.3)")
+        until("!c.pool.back._active&&!c.pool.back.seeking&&Math.abs(c.pool.back.currentTime-%r)<.11" % at, "%s waits at %s" % (more, at))
     browser.close()
 assert not errors, errors
-print("PASS nested: colours of a nested video, an adjustment clip on its own seconds, detached sound without a picture, live volume and moves, one question per saved change and none for plain videos, titles captured, an error on its clip")
+print("PASS nested: colours of a nested video, an adjustment clip on its own seconds, detached sound without a picture, live volume and moves, one question per saved change and none for plain videos, titles captured, an error on its clip, reversed and ramped clips wait on their own first and last picture")

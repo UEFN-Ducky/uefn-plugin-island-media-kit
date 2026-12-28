@@ -52,7 +52,8 @@ window.IMKPreviewMixin=Base=>class extends Base{
       if(act){const target=EXT.at(c,p);let v=c.volume;if(c.fadeIn&&p<c.fadeIn)v*=p/c.fadeIn;if(c.fadeOut&&Ln-p<c.fadeOut)v*=(Ln-p)/c.fadeOut;v=EXT.level(c,p,v,this);if(v>1||e._gain)this.boost(e,Math.max(1,v));e.volume=clamp(v,0,1);e.muted=!!(c.muted||this.laneOf(c).mute);
         if(playing&&!step){if(Math.abs(e.playbackRate-rate)>.01)e.playbackRate=rate;if(e.paused){if(!e.seeking&&Math.abs(e.currentTime-target)>.05)e.currentTime=target;e.play().catch(()=>{})}else if(!e.seeking&&e.readyState>=3&&Math.abs(e.currentTime-target)>.3)e.currentTime=target}
         else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-target)>.02)e.currentTime=target}}
-      else{if(!e.paused)e.pause();const hold=p>=Ln&&p<Ln+2?c.out-.04:(p<0&&p>-2?c.in:null);if(hold!=null&&!e.seeking&&Math.abs(e.currentTime-hold)>.1)e.currentTime=hold}}
+      // Beside the clip the player waits on its first or last picture (.04 s of footage before the end), by the clip's own clock.
+      else{if(!e.paused)e.pause();const hold=p>=Ln&&p<Ln+2?EXT.at(c,Math.max(0,Ln-.04/(Math.abs(EXT.rate(c,Math.max(0,Ln-.001)))||1))):(p<0&&p>-2?EXT.at(c,0):null);if(hold!=null&&!e.seeking&&Math.abs(e.currentTime-hold)>.1)e.currentTime=hold}}
     for(const k in this.pool)if(!ids.has(k)){this.pool[k].pause();delete this.pool[k]}}
   draw(t){const cv=this.canvasRef.current;if(!cv)return;const x=cv.getContext('2d'),W=cv.width,H=cv.height,s=this.state;
     if(!this.layer||this.layer.width!==W||this.layer.height!==H){this.layer=mk(W,H);this.layer2=mk(W,H)}
