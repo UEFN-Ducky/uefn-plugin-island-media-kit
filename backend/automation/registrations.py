@@ -1,18 +1,59 @@
 """Literal MCP, RPC and node adapters; signatures copied from domain sources."""
+import functools
+import inspect
 
 REGISTERED_NAMES = ["imk_shots_start","imk_shots_get","imk_shots_cancel","imk_artwork_materialize","imk_qa_request", "imk_qa_get","imk_export_sequence","imk_golden_get","imk_golden_request","imk_action_catalog","imk_artwork_adjust","imk_artwork_box","imk_artwork_clear","imk_artwork_complete","imk_artwork_execute","imk_artwork_exports","imk_artwork_get","imk_artwork_job_get","imk_artwork_job_restore","imk_artwork_layout","imk_artwork_overlay","imk_artwork_override","imk_artwork_render","imk_artwork_runtime","imk_artwork_source","imk_artwork_specs","imk_artwork_variant","imk_asset_begin","imk_asset_commit","imk_asset_get","imk_asset_bundle","imk_asset_list","imk_asset_putchunk","imk_asset_remove","imk_asset_undo","imk_storage_cleanup","imk_edit_presets","imk_gateway_capabilities","imk_gateway_generate","imk_gateway_operation","imk_media_get","imk_media_ingest_get","imk_media_ingest_retry","imk_media_demo","imk_media_link","imk_trailer_plan","imk_trailer_get","imk_trailer_build","imk_voices","imk_media_frames","imk_media_add_picture","imk_voiceover_generate","imk_voiceover_update","imk_voiceover_save","imk_export_folder","imk_export_save","imk_export_reveal","imk_media_list","imk_media_probe","imk_media_put","imk_media_remove","imk_policy_attest","imk_project_create","imk_project_delete","imk_project_duplicate","imk_project_get","imk_project_list","imk_project_rename","imk_project_restore","imk_project_save","imk_render_background_start","imk_render_cancel","imk_render_claim","imk_render_complete","imk_render_config","imk_render_create","imk_render_fail","imk_render_get","imk_render_list","imk_render_native_execute","imk_render_progress","imk_render_recover","imk_render_restore","imk_render_runtime_install","imk_render_runtime_status","imk_render_source_decode","imk_render_source_get","imk_render_source_url","imk_rules_get","imk_selftest","imk_sequence_apply","imk_sequence_delete","imk_sequence_new","imk_sequence_rename","imk_sequence_switch","imk_sequence_tag","imk_submission_readiness","imk_timeline_apply","imk_timeline_aspect","imk_timeline_attest","imk_timeline_clip_patch","imk_timeline_close_gap","imk_timeline_delete","imk_timeline_duplicate","imk_timeline_effect","imk_timeline_filter","imk_timeline_get","imk_timeline_history_clear","imk_timeline_marker_add","imk_timeline_marker_remove","imk_timeline_mode","imk_timeline_move","imk_timeline_navigation","imk_timeline_place_media","imk_timeline_place_text","imk_timeline_preview","imk_timeline_range_clear","imk_timeline_range_in","imk_timeline_range_out","imk_timeline_redo","imk_timeline_remove_media","imk_timeline_selection","imk_timeline_split","imk_timeline_target","imk_timeline_track_toggle","imk_timeline_transition","imk_timeline_trim_left","imk_timeline_trim_right","imk_timeline_undo","imk_variant_get","imk_variant_remove_b","imk_variant_switch"]
 from .studio_registration import NAMES as STUDIO_NAMES
 REGISTERED_NAMES = REGISTERED_NAMES + STUDIO_NAMES
 
 
+class OwnArguments:
+    """The adapters below are written by hand; an action that has other arguments by now is offered with its own."""
+
+    def __init__(self, api, find):
+        self._api, self._find = api, find
+
+    def __getattr__(self, name):
+        return getattr(self._api, name)
+
+    def tool(self, name, **options):
+        from . import resolve_awaitable
+        register = self._api.tool(name=name, **options)
+
+        def add(adapter):
+            own = self._find(name)
+            if parameters(own) != parameters(adapter):
+                @functools.wraps(own)
+                def current(**arguments):
+                    return resolve_awaitable(self._find(name)(**arguments))
+                current.__doc__ = own.__doc__ or adapter.__doc__
+                adapter = current
+            register(adapter)
+            return adapter
+        return add
+
+
+def parameters(fn):
+    return [(p.name, p.kind, p.default) for p in inspect.signature(fn).parameters.values()]
+
+
 def install(api, actions, handler):
     from . import resolve_awaitable
-    if set(actions) != set(REGISTERED_NAMES):
-        raise ValueError("Action registry differs from the frozen literal registrations.")
+    missing = set(REGISTERED_NAMES) - set(actions)
+    if missing:
+        raise ValueError("Actions without a function: " + ", ".join(sorted(missing)))
     # Agents get compact answers (no hashes, preview refs or default-valued clip fields);
     # panel RPCs and workflow nodes registered below keep the full documents.
     from .compact import agent_api
-    api = agent_api(api)
+    from ..features import offer
+    from ..gateway.exports import EXPORT_ACTIONS, wrap_export_actions
+    checked = wrap_export_actions(actions)
+    plain, tools = api, agent_api(api)
+    api = OwnArguments(tools, lambda name: (checked if name in EXPORT_ACTIONS else actions)[name])
+    # Actions a package added since: no adapter to write.
+    added = {name: fn for name, fn in actions.items() if name not in REGISTERED_NAMES}
+    for name, fn in added.items():
+        offer(plain, tools, name, fn, handler)
 
     from . import studio_registration
     installed_studio = studio_registration.install(api, actions, handler)
@@ -1559,4 +1600,5 @@ def install(api, actions, handler):
         "imk_shots_cancel": imk_shots_cancel,
         **installed_artwork,
         **installed_studio,
+        **added,
     }

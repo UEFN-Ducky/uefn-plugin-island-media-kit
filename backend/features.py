@@ -30,6 +30,14 @@ def modules(log=None):
     return found
 
 
+def offer(api, tools, name, fn, node_handler):
+    """One function as agent tool, workflow node and panel call; only the panel call with ``panel_only``."""
+    if not getattr(fn, "panel_only", False):
+        tools.tool(name=name, listener=False)(fn)
+        api.register_pipeline_node("island-media-kit." + name)(node_handler(fn))
+    api.register_panel_rpc(name, fn)
+
+
 def install(api, core, actions, node_handler, agent_api=None):
     """Register every feature beside the editor's own actions; returns the names added."""
     tools, added = (agent_api(api) if agent_api else api), []
@@ -45,8 +53,6 @@ def install(api, core, actions, node_handler, agent_api=None):
                 raise ValueError("Feature %s names an action that exists: %s" % (lane, name))
             if not getattr(fn, "panel_only", False):
                 actions[name] = fn
-                tools.tool(name=name, listener=False)(fn)
-                api.register_pipeline_node("island-media-kit." + name)(node_handler(fn))
-            api.register_panel_rpc(name, fn)
+            offer(api, tools, name, fn, node_handler)
             added.append(name)
     return added

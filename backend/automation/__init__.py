@@ -162,6 +162,8 @@ def _node_handler(fn):
 def install_actions(api, actions: dict) -> list:
     """Install author-time literal registrations once on the combined registry."""
     from .registrations import install
+    for name in [n for n, fn in actions.items() if getattr(fn, "panel_only", False)]:
+        api.register_panel_rpc(name, actions.pop(name))
     specs = describe_actions(actions)
     installed = install(api, actions, _node_handler)
     if set(installed) != set(actions):

@@ -74,6 +74,39 @@ class Registration(unittest.TestCase):
             self.assertIs(getattr(tools[name], "__wrapped__", tools[name]), rpc[name])  # agents get a compacting wrapper
             self.assertIn("island-media-kit." + name, nodes)
 
+    def test_a_package_can_add_arguments_and_actions(self):
+        """No list to edit: a new argument reaches the tool, a new action is a tool, a panel-only one is a panel call."""
+        import inspect
+        build = backend.capture.build
+
+        def levels():
+            return dict(ok=True)
+        levels.panel_only = True
+
+        def changed(api, core):
+            made = build(api, core)
+
+            def start(mode="record", target="screen", title="", fps=30, audio="auto", max_seconds=3600,
+                      replay_seconds=30, label="", crew=""):
+                return dict(ok=True, crew=crew)
+
+            def library(state=""):
+                """List the takes."""
+                return dict(ok=True, state=state)
+            return dict(made, imk_record_start=start, imk_record_shelf=library, imk_record_meter=levels)
+        backend.capture.build = changed
+        try:
+            tools, rpc, nodes = registered()
+        finally:
+            backend.capture.build = build
+        self.assertEqual(rpc["imk_record_start"](crew="B")["crew"], "B")
+        self.assertIn("crew", inspect.signature(tools["imk_record_start"]).parameters)
+        self.assertIn("Start recording", tools["imk_record_start"].__doc__)
+        self.assertEqual(tools["imk_record_shelf"](state="kept")["state"], "kept")
+        self.assertIn("island-media-kit.imk_record_shelf", nodes)
+        self.assertIn("imk_record_meter", rpc)
+        self.assertNotIn("imk_record_meter", tools)
+
     def test_voices_is_the_music_one(self):
         tools, _, _ = registered()
         from backend.music import voices
