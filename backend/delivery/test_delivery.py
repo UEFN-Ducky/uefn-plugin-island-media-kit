@@ -1,0 +1,144 @@
+"""Delivery: every rule has a source, Epic's modes stay apart, presets and size limits hold."""
+import datetime
+import importlib
+import json
+from pathlib import Path
+import sys
+import types
+import unittest
+
+pkg = types.ModuleType("delivery_checks")
+pkg.__path__ = [str(Path(__file__).resolve().parents[1])]
+sys.modules["delivery_checks"] = pkg
+delivery = importlib.import_module("delivery_checks.delivery")
+platforms, presets = delivery.platforms, delivery.presets
+TOOLS = delivery.build(None, None, {})
+
+MASTER = dict(width=1920, height=1080, duration=24, fps=60, container="mov", video_codec="prores",
+              audio_codec="pcm_s16le", channels=2, overlays=False, hud=False)
+
+
+def severities(place, facts):
+    return {f["rule"]: f["severity"] for f in platforms.check(place, facts)["findings"]}
+
+
+class Rules(unittest.TestCase):
+    def test_every_rule_names_its_source_and_says_if_it_was_read(self):
+        for place in platforms.PLACES.values():
+            self.assertTrue(place["rules"], place["id"])
+            ids = [r["id"] for r in place["rules"]]
+            self.assertEqual(len(ids), len(set(ids)), place["id"])
+            for rule in place["rules"]:
+                self.assertTrue(rule["source"].startswith("https://"), (place["id"], rule["id"]))
+                self.assertIn(rule["level"], platforms.LEVELS)
+                self.assertIn(rule["op"], platforms.OPS)
+                self.assertEqual(rule["confirmed"], bool(rule["checked"]))
+                if rule["checked"]:
+                    datetime.date.fromisoformat(rule["checked"])
+                if rule["op"] == "look":
+                    self.assertTrue(rule["note"])
+                else:
+                    self.assertIn(rule["field"], platforms.LABELS)
+
+    def test_places_point_at_real_presets(self):
+        for place in platforms.PLACES.values():
+            for preset in place["presets"]:
+                self.assertIn(preset, presets.PRESETS)
+
+    def test_social_presets_never_break_their_place(self):
+        for place in platforms.PLACES.values():
+            if place["group"] == "live":
+                continue
+            for ident in place["presets"]:
+                p = presets.get(ident)
+                facts = {k: p[k] for k in ("width", "height", "container", "video_codec", "audio_codec", "audio_rate", "channels")}
+                blocked = [f for f in platforms.check(place["id"], facts)["findings"] if f["severity"] == "block"]
+                self.assertEqual(blocked, [], (place["id"], ident))
+
+    def test_kick_blocks_the_old_9000_kbps(self):
+        stream = dict(video_codec="h264", rate_control="cbr", video_bitrate=9000000)
+        self.assertEqual(severities("kick_live", stream), {"video_bitrate_max": "block"})
+        self.assertTrue(platforms.check("kick_live", dict(stream, video_bitrate=8000000))["passed"])
+
+    def test_shorts_length_and_shape(self):
+        ok = dict(width=1080, height=1920, duration=180)
+        self.assertTrue(platforms.check("youtube_shorts", ok)["passed"])
+        self.assertEqual(severities("youtube_shorts", dict(ok, duration=181))["duration_max"], "block")
+        self.assertEqual(severities("youtube_shorts", dict(ok, width=1920, height=1080))["aspect_max"], "block")
+
+    def test_steam_asks_for_a_look(self):
+        self.assertEqual(set(severities("steam", {}).values()), {"review"})
+
+    def test_unmeasured_values_are_review_and_advice_is_a_suggestion(self):
+        self.assertEqual(severities("tiktok", {})["bytes_max"], "review")
+        self.assertEqual(severities("tiktok", {"container": "mov"})["container_in"], "suggestion")
+
+
+class Epic(unittest.TestCase):
+    def test_modes_are_apart(self):
+        self.assertTrue(platforms.check("epic_discover", MASTER)["passed"])
+        self.assertFalse(platforms.check("epic_gameplay", dict(MASTER, single_take=False, speed=1))["passed"])
+        take = dict(MASTER, single_take=True, speed=1, hud=True, generated=False, extra_audio=False)
+        self.assertTrue(platforms.check("epic_gameplay", take)["passed"])
+        for change in (dict(speed=1.1), dict(overlays=True), dict(extra_audio=True), dict(generated=True), dict(hud=False)):
+            self.assertFalse(platforms.check("epic_gameplay", dict(take, **change))["passed"], change)
+
+    def test_legal_line_belongs_to_social_only(self):
+        self.assertEqual(severities("epic_social", {"epic_line": False})["epic_line_is"], "block")
+        self.assertEqual(severities("epic_discover", dict(MASTER, overlays=True))["overlays_is"], "block")
+        self.assertEqual(platforms.CONFLICTS[0]["places"], ["epic_discover", "epic_social"])
+
+    def test_review_copy_is_never_final(self):
+        self.assertFalse(platforms.check("epic_review", {"final": True})["passed"])
+
+
+class Presets(unittest.TestCase):
+    def test_sizes(self):
+        got = {p["id"]: (p["width"], p["height"], p["aspect"]) for p in presets.listing()}
+        self.assertEqual(got["feed_portrait"], (1080, 1350, "4:5"))
+        self.assertEqual(got["square"], (1080, 1080, "1:1"))
+        self.assertEqual(got["tall_pin"], (1000, 1500, "2:3"))
+        alpha = presets.get("transparent")
+        self.assertEqual((alpha["codec_tag"], alpha["pixel_format"], alpha["alpha"]), ("ap4h", "yuva444p10le", True))
+        self.assertTrue(presets.get("edit_master_stems")["stems"])
+
+    def test_exportable_tells_the_truth(self):
+        got = {p["id"]: p["exportable"] for p in presets.listing()}
+        for ident in ("landscape_1080", "landscape_4k", "vertical", "feed_portrait", "square", "epic_discover", "review"):
+            self.assertTrue(got[ident], ident)
+        for ident in ("tall_pin", "cinematic", "transparent", "edit_master_stems", "message"):
+            self.assertFalse(got[ident], ident)
+
+    def test_size_budget(self):
+        got = presets.size_budget(20000000, 30, 160000)
+        self.assertEqual(got["video_bitrate"], 4906666)
+        self.assertTrue(got["quality_ok"])
+        small = presets.size_budget(20000000, 600, 160000)
+        self.assertFalse(small["quality_ok"])
+        self.assertTrue(presets.size_budget(20000000, small["longest_s"], 160000)["quality_ok"])
+
+    def test_custom_values(self):
+        self.assertEqual(presets.get("vertical", width=720, height=1280)["aspect"], "9:16")
+        self.assertEqual(presets.get("square", width=1920, height=804)["aspect"], "custom")
+        for bad in (dict(width=1001), dict(width=True), dict(codec="x")):
+            with self.assertRaises(ValueError):
+                presets.get("square", **bad)
+
+
+class Tools(unittest.TestCase):
+    def test_tools_answer_plain_data_and_refuse_bad_input(self):
+        for name, fn in TOOLS.items():
+            self.assertTrue(name.startswith("imk_") and fn.__doc__)
+        json.dumps([TOOLS["imk_delivery_places"](), TOOLS["imk_delivery_presets"]()], allow_nan=False)
+        self.assertEqual(TOOLS["imk_delivery_check"]("nowhere")["code"], "invalid_arguments")
+        self.assertEqual(TOOLS["imk_delivery_presets"]("nope")["code"], "invalid_arguments")
+        self.assertFalse(TOOLS["imk_delivery_size"](0, 10)["ok"])
+
+    def test_answers_are_copies(self):
+        TOOLS["imk_delivery_places"]("steam")["places"][0]["rules"].clear()
+        TOOLS["imk_delivery_places"]()["places"][0]["rules"].clear()
+        self.assertTrue(platforms.PLACES["steam"]["rules"] and platforms.PLACES["youtube"]["rules"])
+
+
+if __name__ == "__main__":
+    unittest.main()
