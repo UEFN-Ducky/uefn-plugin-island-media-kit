@@ -9,6 +9,7 @@ import functools
 import inspect
 import json
 import re
+from . import placeholders
 from ..render.spec import digest
 
 EXPORT_ACTIONS = ("imk_render_config", "imk_render_create", "imk_render_get",
@@ -51,7 +52,7 @@ def wrap_export_actions(actions):
         if getattr(fn, "_imk_export_boundary", False):
             continue
         signature = inspect.signature(fn)
-        def make_wrapper(fn, signature):
+        def make_wrapper(fn, signature, creates=name == "imk_render_create"):
             @functools.wraps(fn)
             def run(*args, **kwargs):
                 try:
@@ -77,6 +78,11 @@ def wrap_export_actions(actions):
                     revision = arguments["expected_revision"] = int(revision)
                 if revision is not None and (type(revision) is not int or revision < 0):
                     return _failure("invalid_arguments")
+                if creates and callable(actions.get("imk_project_get")):
+                    opened = actions["imk_project_get"](project_id=arguments.get("project_id", ""))
+                    refused = placeholders.refusal(opened.get("item"), arguments.get("sequence_id", "")) if opened.get("ok") else None
+                    if refused:
+                        return refused
                 result = fn(**arguments)
                 if not isinstance(result, dict):
                     return _failure("invalid_result")

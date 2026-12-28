@@ -355,5 +355,138 @@ class Shots(unittest.TestCase):
         self.assertEqual((clip["mediaId"], clip["out"], video["clips"]), ("mid", 5, []))
 
 
+SCRIPT = """Scene 1: The drop
+[The bus over the island] Welcome to Duck Island!
+
+Four teams race for the golden egg. [Wide shot of the bridge]
+
+# The twist
+The bridge falls after every round, so the way back is never the same.
+
+[Logo] Play it today."""
+
+
+class Storyboards(unittest.TestCase):
+    def setUp(self):
+        self.f, self.maker = Fixture(self), Maker()
+        self.f.rows.append(self.maker.row())
+
+    def call(self, tool, /, **kw):
+        return self.f.tools["imk_storyboard_" + tool](project_id=self.f.pid, **kw)
+
+    def ok(self, tool, /, **kw):
+        got = self.call(tool, **kw)
+        self.assertTrue(got["ok"], got)
+        return got
+
+    def export(self, sequence_id):
+        exports = importlib.import_module("generate_checks.gateway.exports")
+        done = []
+
+        def create(project_id="", sequence_id="", kind="webm", expected_revision=None):
+            done.append(sequence_id)
+            return dict(ok=True)
+        wrapped = exports.wrap_export_actions(dict(self.f.actions, imk_render_create=create))
+        got = wrapped["imk_render_create"](project_id=self.f.pid, sequence_id=sequence_id)
+        self.assertEqual(got["ok"], bool(done))
+        return got
+
+    def test_a_script_becomes_an_editable_video_with_placeholders(self):
+        self.f.footage("bridge", 20)
+        story = self.ok("make", text=SCRIPT, name="Duck Island", aspect="9:16")["item"]
+        self.assertEqual([c["purpose"] for c in story["cards"]], ["The drop", "Scene 2", "The twist", "Ending"])
+        self.assertEqual((story["cards"][0]["say"], story["cards"][0]["show"]), ("Welcome to Duck Island!", "The bus over the island"))
+        self.assertEqual(story["text"], "4 cards, 4 missing")
+        self.assertEqual(story["cards"][1]["suggested"][0]["media_id"], "bridge")
+        self.ok("edit", story_id=story["id"], card_id=story["cards"][1]["id"], fields=dict(source=dict(media_id="bridge", start=3)))
+        built = self.ok("build", story_id=story["id"])
+        self.assertEqual((built["item"]["missing"], built["item"]["cards"][1]["state"]), (3, "ready"))
+        video = self.f.core.get_project(self.f.pid)["video"]
+        self.assertEqual((video["seqCur"], video["aspect"], len(video["clips"])), (built["sequence_id"], "9:16", 4))
+        self.assertEqual(next(q["name"] for q in video["seqs"] if q["id"] == built["sequence_id"]), "Duck Island")
+        self.assertEqual(video["clips"][1]["in"], 3)
+        self.assertAlmostEqual(video["clips"][3]["start"], sum(c["seconds"] for c in built["item"]["cards"][:3]), 2)
+        self.assertTrue(self.ok("build", story_id=story["id"])["already"])
+
+        refused = self.export(built["sequence_id"])
+        self.assertEqual((refused["code"], len(refused["missing"])), ("placeholders", 3))
+        self.assertIn("The drop The bus over the island", refused["error"])
+        self.assertFalse(self.call("draft", sequence_id=built["sequence_id"])["ok"])
+        self.ok("draft", sequence_id=built["sequence_id"], confirm=True)
+        self.assertTrue(self.export(built["sequence_id"])["ok"])
+        self.assertFalse(self.export(built["sequence_id"])["ok"])  # one draft only
+        other = next(q["id"] for q in video["seqs"] if q["id"] != built["sequence_id"])
+        self.assertTrue(self.export(other)["ok"])
+
+        # One placeholder gets the person's own shot, the others a made one.
+        cards = built["item"]["cards"]
+        self.ok("edit", story_id=story["id"], sheet=dict(colors="yellow and teal"))
+        self.ok("edit", story_id=story["id"], card_id=cards[0]["id"], fields=dict(source=dict(media_id="bridge")))
+        self.assertNotIn("text", self.f.clip(cards[0]["clip_id"]))
+        for one in (cards[2], cards[3]):
+            quoted = self.f.quote(clip_id=one["clip_id"], prompt=one["show"] or one["say"])
+            self.assertTrue(quoted["ok"], quoted)
+            job = self.f.make(job_id=quoted["job"]["id"], confirm=True, wait=10)["job"]
+            self.assertEqual((job["status"], job["take"]), ("done", "B"))
+            self.assertEqual(self.f.takes(clip_id=one["clip_id"])["items"][0]["name"], "Placeholder")
+            self.assertTrue(self.f.use(clip_id=one["clip_id"], take="B")["ok"])
+        self.assertIn("colors: yellow and teal", self.maker.asked[0][0])
+        done = self.ok("get", story_id=story["id"])["item"]
+        self.assertEqual([c["state"] for c in done["cards"]], ["ready", "ready", "made", "made"])
+        self.assertEqual((done["cards"][2]["cost"], done["cards"][2]["rights"]["provider"], done["missing"]), ("0.40 USD", "Mock Video", 0))
+        self.assertTrue(self.export(built["sequence_id"])["ok"])
+        self.assertTrue(self.f.use(clip_id=cards[2]["clip_id"], take="A")["ok"])  # back to the placeholder
+        self.assertTrue(self.f.clip(cards[2]["clip_id"])["text"].startswith("Missing shot"))
+        self.assertFalse(self.export(built["sequence_id"])["ok"])
+
+    def test_long_text_is_parted_between_sentences(self):
+        words = "This sentence has exactly eight words in it. " * 6
+        cards = self.ok("make", text=words)["item"]["cards"]
+        self.assertEqual(" ".join(c["say"] for c in cards), words.strip())
+        self.assertTrue(all(2 <= c["seconds"] <= 8 for c in cards), cards)
+        self.assertGreater(len(self.ok("make", text="\u6700\u521d\u306e\u6587\u3067\u3059\u3088\u306d\u3047\u3002" * 4)["item"]["cards"]), 1)
+
+    def test_a_brief_keeps_its_claims_and_says_what_it_lacks(self):
+        story = self.ok("make", source="brief", seconds=16, text="Title: Egg Rush\nGoal: more players\n- Four teams\n- 12 maps\nCTA: Play now")["item"]
+        self.assertEqual([c["show"] for c in story["cards"]], ["Egg Rush", "Four teams", "12 maps", "Play now"])
+        self.assertEqual((story["seconds"], story["brief_lacks"], story["name"]), (16, ["audience"], "Egg Rush"))
+        self.assertFalse(self.call("make", source="brief", brief=dict(tone="fast"))["ok"])
+
+    def test_a_recording_gives_its_best_scenes_in_order(self):
+        self.f.footage("match", 60)
+        plain = self.ok("make", source="recording", media_id="match", seconds=12)["item"]
+        self.assertEqual((plain["count"], plain["seconds"], plain["missing"]), (3, 12, 0))
+        scenes = [dict(id=i, start=i * 10., end=i * 10. + 8, tag="t%d" % i, score=s, flag=f)
+                  for i, (s, f) in enumerate([(10, None), (90, None), (99, "blurry"), (80, None), (20, None)])]
+        self.f.data.docs["media." + self.f.pid + ".match"]["scenes"] = scenes
+        best = self.ok("make", source="recording", media_id="match", seconds=12)["item"]
+        self.assertEqual([c["show"] for c in best["cards"]], ["t1", "t3"])
+        self.assertEqual(best["cards"][0]["source"], dict(media_id="match", start=11))
+        self.assertTrue(self.export(self.ok("build", story_id=best["id"])["sequence_id"])["ok"])
+
+    def test_local_only_never_quotes_a_paid_maker(self):
+        self.f.rows.append(dict(plugin_id="home", kind="video", label="Home", paid=False,
+                                fn=lambda p, **o: dict(b64=base64.b64encode(MP4).decode(), mime="video/mp4")))
+        story = self.ok("make", source="scenes", scenes=[dict(show="A duck", seconds=4)], allow_paid=False)["item"]
+        clip = self.ok("build", story_id=story["id"])["item"]["cards"][0]["clip_id"]
+        self.assertEqual(self.f.quote(clip_id=clip, prompt="A duck", provider="mock")["code"], "local_only")
+        free = self.f.quote(clip_id=clip, prompt="A duck", provider="home")
+        self.assertEqual((free["needs_confirm"], free["job"]["cost"]["text"]), (False, "Free"))
+        self.assertEqual(self.f.make(job_id=free["job"]["id"], wait=10)["job"]["status"], "done")
+        self.assertEqual(self.maker.asked, [])
+
+    def test_cards_are_added_ordered_and_removed(self):
+        story = self.ok("make", source="scenes", scenes=[dict(show="one"), dict(show="two")])["item"]
+        one, two = (c["id"] for c in story["cards"])
+        added = self.ok("edit", story_id=story["id"], card_id=one, add=dict(show="between"))["item"]
+        self.assertEqual([c["show"] for c in added["cards"]], ["one", "between", "two"])
+        ids = [c["id"] for c in added["cards"]][::-1]
+        self.assertEqual([c["show"] for c in self.ok("edit", story_id=story["id"], order=ids)["item"]["cards"]], ["two", "between", "one"])
+        self.assertEqual(self.ok("edit", story_id=story["id"], card_id=two, remove=True)["item"]["count"], 2)
+        for bad in (dict(order=[one]), dict(card_id="nope", fields={}), dict(card_id=one, fields=dict(source=dict(media_id="gone"))), dict(sheet=dict(mood="x"))):
+            self.assertFalse(self.call("edit", story_id=story["id"], **bad)["ok"], bad)
+        self.assertEqual(self.ok("get")["items"][0]["count"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

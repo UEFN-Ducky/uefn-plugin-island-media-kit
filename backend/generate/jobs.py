@@ -21,6 +21,7 @@ from pathlib import Path
 
 from ..edit import timeline as tl
 from ..gateway import media_gen
+from ..gateway.placeholders import is_placeholder
 from . import providers
 
 ACTIVE = ("submitting", "running", "saving")   # work is, or may be, going on at the provider
@@ -30,6 +31,24 @@ SILENT_AFTER = 30 * 60    # seconds until a job of another Ducky without news co
 DONE = ("done", "completed", "complete", "succeeded", "success", "finished")
 FAILED = ("failed", "error", "rejected", "expired")
 CANCELLED = ("cancelled", "canceled")
+
+
+# What makes a clip a text clip; a placeholder drops it when a shot goes in.
+TEXT_KEYS = ("kind", "text", "font", "weight", "size", "color", "outline", "outlineColor", "bg", "align", "ty", "glow",
+             "tanim", "gradient", "tracking", "leading", "shadows")
+
+
+def guard(fn):
+    """Refusals as results: tools and the panel show the sentence."""
+    @functools.wraps(fn)
+    def run(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except PermissionError as exc:
+            return dict(ok=False, code="read_only", error=str(exc))
+        except (ValueError, KeyError, TypeError) as exc:
+            return dict(ok=False, code="invalid_input", error=str(exc)[:300])
+    return run
 
 
 def yes(value):
@@ -74,11 +93,15 @@ def swap(state, clip_id, row, start, wanted):
         length = min(length, float(row.get("duration") or 0) - start)
     if start < 0 or length < .1:
         raise ValueError("The take has no picture at that start time.")
+    if is_placeholder(clip):
+        for name in TEXT_KEYS:
+            clip.pop(name, None)
     clip.update({"mediaId": row["id"], "in": start, "out": start + length})
     return clip
 
 
-def build(api, core, actions):
+def build(api, core, actions, rules=lambda pid, clip_id: {}):
+    """``rules(project, clip)`` is what a storyboard says about a clip: {keep, allow_paid}."""
     data = api.data
     lock = threading.RLock()      # never held while a provider is asked
     session = uuid.uuid4().hex[:12]
@@ -126,11 +149,12 @@ def build(api, core, actions):
                 video = project(pid)["video"]
                 _, clip = find_clip(video, clip_id)
                 row = media_row(video, clip.get("mediaId"))
-                if row is None:
+                if row is None and not is_placeholder(clip):
                     raise ValueError("Pick a video, picture or sound clip.")
-                span = {"media_id": row["id"], "in": clip["in"], "out": clip["out"]}
+                span = {"media_id": row["id"] if row else None, "in": clip["in"], "out": clip["out"]}
                 shot = dict(project_id=pid, clip_id=clip_id, created=now(), keep="",
-                            original=dict(span, media=copy.deepcopy(row)), used=span, length=clip["out"] - clip["in"])
+                            original=dict(span, media=copy.deepcopy(row or {}), **({} if row else {"clip": copy.deepcopy(clip)})),
+                            used=span, length=clip["out"] - clip["in"])
             if keep is not None:
                 shot["keep"] = str(keep).strip()[:2000]
             data.put(shot_key(pid, clip_id), copy.deepcopy(shot))
@@ -141,17 +165,6 @@ def build(api, core, actions):
         if not doc:
             raise ValueError("Choose an existing project first.")
         return doc
-
-    def guard(fn):
-        @functools.wraps(fn)
-        def run(*args, **kwargs):
-            try:
-                return fn(*args, **kwargs)
-            except PermissionError as exc:
-                return dict(ok=False, code="read_only", error=str(exc))
-            except (ValueError, KeyError, TypeError) as exc:
-                return dict(ok=False, code="invalid_input", error=str(exc)[:300])
-        return run
 
     def writable():
         if data.scope().get("readOnly"):
@@ -363,11 +376,11 @@ def build(api, core, actions):
         video = project(pid)["video"]
         state, clip = find_clip(video, clip_id)
         source = media_row(video, clip.get("mediaId"))
-        if source is None:
+        if source is None and not is_placeholder(clip):
             raise ValueError("Pick a video, picture or sound clip.")
         if kind not in providers.KINDS:
             return dict(ok=False, code="unsupported_kind", error="kind is video, image or music.")
-        if (source.get("kind") == "audio") != (kind == "music"):
+        if ((source or {}).get("kind") == "audio") != (kind == "music"):
             raise ValueError("A sound clip takes music, a picture or video clip takes a video or picture.")
         prompt = str(prompt or "").strip()
         if not 1 <= len(prompt) <= 16000:
@@ -376,8 +389,12 @@ def build(api, core, actions):
         if row is None:
             return dict(ok=False, code="gateway_unavailable", available=[r["plugin_id"] for r in providers.makers(kind)],
                         error="No connected " + kind + " maker" + (" '" + provider + "'" if provider else "") + ". Connect one, or use your own media.")
+        story = rules(pid, clip_id)
+        if providers.paid(row) and story.get("allow_paid") is False:
+            return dict(ok=False, code="local_only", error="This storyboard uses no paid makers. Put your own shot in, or allow paid making for it.")
         shot = shot_of(pid, clip_id)
-        keep = str(keep or "").strip()[:2000] or (shot or {}).get("keep", "")
+        own = str(keep or "").strip()[:2000]
+        keep = own or (shot or {}).get("keep", "") or story.get("keep", "")
         picture = reference_of(video, clip, reference)
         lengths = sorted(float(d) for d in providers.capabilities(row, str(model or "")).get("durations") or [])
         if not float(duration or 0) and lengths:  # the shortest one that covers the shot
@@ -404,8 +421,8 @@ def build(api, core, actions):
                    settled=None, charge="none", status="quoted", take=0, created=now(), error="", sends=sends, retention=offer["retention"],
                    request=hashlib.sha256(same.encode()).hexdigest(),
                    rights=dict(origin="generated", provider=label, model=str(model or ""), terms=offer["terms"], made_from=clip.get("mediaId"), note=""))
-        if keep != (shot or {}).get("keep", ""):
-            remember_shot(pid, clip_id, keep)
+        if own:  # what the storyboard says stays with the storyboard
+            remember_shot(pid, clip_id, own)
         save(job)
         return dict(ok=True, job=view(job), needs_confirm=job["paid"], price_known=cost["amount"] is not None,
                     over_ceiling=bool(limit and cost["amount"] is not None and cost["amount"] > limit["amount"]))
@@ -526,7 +543,9 @@ def build(api, core, actions):
                         w=media.get("w"), h=media.get("h"), frame_refs=media.get("frame_refs") or [], in_use=bool(using) and media.get("id") == using, **more)
 
         takes = [side("A", media_row(video, first["media_id"]) or first["media"], original=True, readable=True, start=first["in"],
-                      cost=dict(text="Original"), rights=dict(origin="original", note=""), mark="", note="")]
+                      cost=dict(text="Original" if first["media_id"] else "Placeholder"), rights=dict(origin="original", note=""), mark="", note="")]
+        if not first["media_id"]:
+            takes[0].update(name="Placeholder", in_use=is_placeholder(clip))
         for job in jobs_of(pid, clip_id):
             if job["status"] == "done":
                 media = media_row(video, job["media_id"]) or job.get("media") or {}
@@ -545,7 +564,7 @@ def build(api, core, actions):
         return dict(ok=True, clip_id=clip_id, seconds=round(tl.length(clip), 3), keep=(shot or {}).get("keep", ""), items=takes, count=len(takes),
                     spent=[providers.amount_text(v, k) for k, v in spent.items()],
                     before=picture_of(video, before, before["out"] - .05 if before else 0), after=picture_of(video, after, after["in"] if after else 0),
-                    other_in_use=bool(using) and not any(t["in_use"] for t in takes))
+                    placeholder=is_placeholder(clip), other_in_use=bool(using) and not any(t["in_use"] for t in takes))
 
     def readable(media):
         """The file really decoded; an unread take has a made-up length."""
@@ -570,7 +589,10 @@ def build(api, core, actions):
                 raise ValueError("That take is not ready.")
             media, begin = job["media"], float(start or 0)
         row = media_row(project(pid)["video"], media.get("id"))
-        if row is None:  # removed from the media list: bring it back
+        blank = shot["original"].get("clip") if original else None
+        if blank:
+            pass
+        elif row is None:  # removed from the media list: bring it back
             fields = {k: media.get(k) for k in ("asset_ref", "name", "kind", "duration", "w", "h", "hue", "frame_refs", "wave_ref") if media.get(k) is not None}
             back = media_gen._retry(actions["imk_media_put"], core, pid, media_id=media["id"], fields=fields)
             if not back.get("ok"):
@@ -583,13 +605,23 @@ def build(api, core, actions):
         def change(doc):
             video = doc["video"]
             state, clip = find_clip(video, clip_id)
-            row = media_row(video, media["id"])
+            row = media_row(video, media.get("id"))
             if not original and not readable(row):
                 return dict(ok=False, code="take_not_readable", error="This take could not be played, so it was not put in the shot.")
             now_at = {"media_id": clip.get("mediaId"), "in": clip["in"], "out": clip["out"]}
             # A short take shortened the clip: the shot's own length counts until the person trims it.
             length = shot["length"] if now_at == shot["used"] else clip["out"] - clip["in"]
-            swap(state, clip_id, row, begin, length)
+            if blank:
+                if tl.lane(state, clip["track"]).get("lock"):
+                    raise ValueError("Track is locked")
+                place = {k: clip[k] for k in ("id", "track", "start", "speed")}
+                clip.clear()
+                clip.update(copy.deepcopy(blank), **place)
+                clip.update({"in": 0, "out": length})
+                state["clips"] = tl.resolve(state["clips"])
+                clip = next(c for c in state["clips"] if c["id"] == clip_id)
+            else:
+                swap(state, clip_id, row, begin, length)
             tl.validate(dict(state, media=video["media"], lanes=state.get("lanes") or video.get("lanes")))
             exports = dict(video.get("exports") or {})
             exports.pop(state.get("vMode", "trailer"), None)
@@ -605,7 +637,7 @@ def build(api, core, actions):
         clip = done["clip"]
         with lock:
             shot = shot_of(pid, clip_id)
-            shot.update(length=done["length"], used={"media_id": clip["mediaId"], "in": clip["in"], "out": clip["out"]})
+            shot.update(length=done["length"], used={"media_id": clip.get("mediaId"), "in": clip["in"], "out": clip["out"]})
             data.put(shot_key(pid, clip_id), shot)
         short = (done["length"] - (clip["out"] - clip["in"])) / float(clip.get("speed") or 1)
         return dict(ok=True, clip=clip, take="A" if original else letter(job["take"]), short_by=round(short, 3) if short > .01 else 0,
