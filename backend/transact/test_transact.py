@@ -117,6 +117,15 @@ class Batch(unittest.TestCase):
         self.assertTrue(self.undo("pass-01")["ok"])
         self.assertEqual(self.videos(self.f.doc()), self.videos(before))
 
+    def test_precise_edits_take_part_and_say_when_the_footage_ended(self):
+        r = self.run_batch([dict(op="roll", clip_id="car-07", delta=1), dict(op="slip", clip_id="map-01", delta=90), dict(op="lift", start=1, stop=2, tracks=["V1"])], "commit")
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(r["commands"][1]["limited"])
+        self.assertEqual((self.clips()["map-01"]["start"], self.clips()["map-01"]["out"]), (11, 60))
+        self.assertIn("gap", [w["code"] for w in r["warnings"]])
+        self.assertTrue(self.undo()["ok"])
+        self.assertIn("Command 1", self.run_batch([dict(op="imk_edit_ops", action="roll")], op="x")["error"])
+
     def test_one_bad_command_leaves_everything_as_it_was(self):
         docs = copy.deepcopy(self.f.data.docs)
         for bad in (dict(op="audio.duck", depth=3), dict(op="clip_patch", clip_id="nope", patch={}), dict(op="move"), dict(op="imk_project_delete"), dict(op="attest", index=0, value=True),
@@ -124,7 +133,12 @@ class Batch(unittest.TestCase):
             r = self.run_batch(self.zoom + [bad], "commit")
             self.assertEqual((r["ok"], r["code"]), (False, "invalid_edit"), (bad, r))
             self.assertIn("Command 2", r["error"])
-        r = self.run_batch([dict(op="imk_sequence_new")], "commit")
+        self.assertIn("not allowed", self.run_batch([dict(op="imk_sequence_new")], "commit")["error"])
+        def imk_audio_rename(project_id="", expected_revision=0):
+            return self.f.core.mutate(project_id, expected_revision, "imk_audio_rename", lambda doc: dict(doc, name="Other"))
+        imk_audio_rename.__module__ = "transact_checks.audio.duck"
+        self.actions["imk_audio_rename"] = imk_audio_rename
+        r = self.run_batch([dict(op="audio.rename")], "commit")
         self.assertIn("one video", r["error"])
         self.assertEqual(self.f.data.docs, docs)
 

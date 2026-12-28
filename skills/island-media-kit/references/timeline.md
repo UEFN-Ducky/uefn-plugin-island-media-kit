@@ -34,6 +34,20 @@ clip step N made and `"$N.track"` its lane.
 - Pictures are 5 s by default (patch `out`). Range: `range_in` / `range_out {"time"}`.
 - Aspect: `imk_timeline_aspect {"value": "16:9"|"9:16"|"1:1"|"4:5"}`.
 
+## Precise edits
+
+`imk_edit_ops(project_id, sequence_id, action, payload, expected_revision, dry_run=false)`, or the
+same names as `op` in `imk_edit_batch`. Without an action it lists what each one takes. Amounts are
+`delta` seconds or whole `frames`; `limited` in the answer means the footage ended first.
+
+- Trim: `ripple {"clip_id", "edge": "in"|"out", "delta"}` (what follows moves along), `ripple_to`
+  (that edge to a moment), `roll` (the cut moves, the length stays), `slip` (other footage in the
+  same place), `slide` (the clip moves, its neighbours give way).
+- Put in: `insert` and `overwrite {"media_id", "in", "out", "at", "track"}`, `append`, `replace
+  {"clip_id", "media_id", "in"}`, `fit` (changes the speed to fill the place).
+- Take out: `lift` (leaves the gap) and `extract` (closes it) `{"clip_ids"}` or `{"start", "stop", "tracks"}`.
+- `paste_attributes {"from_id", "clip_ids", "fields"}`, `freeze {"clip_id", "at", "length"}`.
+
 ## Transitions (`trans`, on the clip they lead INTO)
 
 `cross`, `dipBlack`, `dipWhite`, `wipe`, `wipeLeft`, `wipeDown`, `wipeUp`, `split` (opens from

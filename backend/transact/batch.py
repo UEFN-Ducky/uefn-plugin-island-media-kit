@@ -12,10 +12,12 @@ import time
 
 from ..edit import ACTIONS
 from ..edit import timeline as tl
+from ..edit.ops import OPS
 from . import changes, review
 
-NEVER = {"attest"}  # the person's own confirmations
-EDITING = {"edit", "transform", "retime", "effects", "transitions", "text", "audio", "speech", "masks"}  # packages whose tools may take part
+STEPS = tuple(a for a in ACTIONS if a != "attest") + tuple(OPS)  # attest: only the person confirms
+# Packages whose tools may take part. The edit package's own are the steps above: its tools keep their own undo.
+EDITING = {"transform", "retime", "effects", "transitions", "text", "audio", "speech", "masks"}  # packages whose tools may take part
 MAX_COMMANDS, MAX_FRAMES, KEEP, MAX_RECORD = 200, 24, 20, 900_000
 
 
@@ -173,7 +175,7 @@ def build(api, core, actions):
             return [filled(v, names) for v in value]
         return {k: filled(v, names) for k, v in value.items()} if isinstance(value, dict) else value
 
-    def perform(pid, sid, commands):
+    def perform(pid, sid, commands, fps):
         """Run the commands on the copy. Raises ValueError naming the command that failed."""
         names, done = {}, []
         for index, command in enumerate(commands):
@@ -183,18 +185,20 @@ def build(api, core, actions):
             before = staging.local.doc
             here = {c["id"] for c in changes.sequence(before, sid)["clips"]}
             action = re.sub(r"^(imk_)?timeline[._]", "", op).replace(".", "_")
+            told = {}
             try:
-                if action in ACTIONS and action not in NEVER:
+                if action in STEPS:
                     payload = values.get("payload", {k: v for k, v in values.items() if k != "context"})
                     row = changes.sequence(before, sid)
-                    result = tl.reduce(changes.state_of(row, before["video"]["media"]), action, payload, dict(dict(snap=False), **(values.get("context") or {})))["state"]
+                    reduced = tl.reduce(changes.state_of(row, before["video"]["media"]), action, payload, dict(dict(snap=False, fps=fps), **(values.get("context") or {})))
+                    result, told = reduced["state"], {k: v for k, v in reduced["uiEffects"].items() if k in ("applied", "limited", "speed")}
                     diff = changes.between(row, {k: result[k] for k in row})
                     diff["media"] = changes._pairs(changes._by_id(before["video"]["media"]), changes._by_id(result["media"]))
                     staging.local.doc = changes.put(before, sid, diff)[0]
                 else:
                     fn, takes = tool_of(op)
                     if fn is None:
-                        raise ValueError("Unknown or not allowed in a batch. Use a timeline action (" + ", ".join(a for a in ACTIONS if a not in NEVER) + ") or an editing tool that takes expected_revision or origin_id.")
+                        raise ValueError("Unknown or not allowed in a batch. Use a timeline action (" + ", ".join(STEPS) + ") or an editing tool that takes expected_revision or origin_id.")
                     given = dict(values, project_id=pid)
                     if "expected_revision" in takes:
                         given["expected_revision"] = before["revision"]
@@ -209,7 +213,7 @@ def build(api, core, actions):
             made = [c["id"] for c in changes.sequence(staging.local.doc, sid)["clips"] if c["id"] not in here]
             if command.get("as") and made:
                 names[str(command["as"])] = made[0]
-            done.append(dict(op=op, new_clips=made))
+            done.append(dict(told, op=op, new_clips=made))
         return done
 
     def record_key(pid, operation_id):
@@ -304,7 +308,7 @@ def build(api, core, actions):
         frames = request["review_frames"]
         if not isinstance(frames, list) or len(frames) > MAX_FRAMES or any(type(f) is not int or f < 0 for f in frames):
             raise ValueError("review_frames is a list of up to %d frame numbers" % MAX_FRAMES)
-        steps, after = staging.run(doc, lambda: perform(pid, sid, request["commands"]))
+        steps, after = staging.run(doc, lambda: perform(pid, sid, request["commands"], rate_))
         diff = changes.difference(doc, after, sid)
         old, new = changes.state_of(row, media), changes.state_of(changes.sequence(after, sid), after["video"].get("media") or [])
         touched = changes.time_range(old, new, diff, rate_)
