@@ -1,6 +1,6 @@
 ---
 name: island-media-kit
-description: "Make any video in Island Media Kit with the imk_* tools: Fortnite trailers and gameplay videos from recordings, promos, explainers and motion-graphics reels with code-drawn animated overlays, keyframed motion, 22 transitions, 27 effects, titles, music, sound effects and voice-over, exported to MP4 / WebM / ProRes MOV; plus Discover thumbnails, logo and lobby art."
+description: "Make any video in Island Media Kit with the imk_* tools: Fortnite trailers and gameplay videos from recordings, promos, explainers and motion-graphics reels with code-drawn animated overlays, keyframed motion, transitions, effects, masks and tracking, titles, music, sound effects, voice-over and a mixer, exported to MP4 / WebM / ProRes MOV; versions per format, screen recording and live streaming; plus Discover thumbnails, logo and lobby art."
 ---
 
 # Island Media Kit
@@ -36,7 +36,7 @@ steps the person can undo with Ctrl+Z. Several changes to a video they already h
    with `place_media`, `place_text`, `clip_patch`, `effect`, `transition`, `move`, `delete`...;
    `"$N"` is the clip step N made, `"$N.track"` its lane, `"track":"__top"` a new lane on top.
    Things on screen together go on their own lanes (clips on one lane never overlap).
-4. Make it move: transitions (`trans`, 22), effects (`effect`, 27), keyframes (`anim`: presets
+4. Make it move: transitions (`trans`), effects (`effect`, or `fx` with settings), keyframes (`anim`: presets
    like `popIn`, `slideInLeft`, `float`, or your own keys) and transparent motion overlays.
 5. Sound: `imk_music_generate`, `imk_sfx_generate`, `imk_voiceover_generate` (see `audio`).
 6. `imk_export_sequence(project_id, sequence_id, kind="mp4", expected_revision, wait_seconds=240,
@@ -70,6 +70,16 @@ steps the person can undo with Ctrl+Z. Several changes to a video they already h
 | `delivery` | what each site wants, file size, one export for several places |
 | `publishing` | drafts, approval, sending and following posts |
 | `generation` | storyboards, a quoted price for one shot, takes side by side |
+| `transform` | crop, stretch, slant, corner pin, anchor point, lining clips up |
+| `retime` | slow motion, speed ramps, reverse, freeze, repeats, the frame rate of a video |
+| `transitions` | all transitions, real frames of both clips, direction, sound across the cut |
+| `effects` | all effects with settings, strength, start and end, keyframes, ready-made looks |
+| `titles` | own fonts, gradients, shadows, animated words, brand palettes, the 21 motion templates |
+| `mixer` | levels, pan, noise removal, music under speech, crossfades, loudness |
+| `masks` | cut out or blur an area, green screen, steady a shot, follow a target |
+| `versions` | vertical, square or translated versions that follow the main video, automatic framing |
+| `recording` | recording the screen or a game, replays, lost takes, cleanup |
+| `live` | going live, scenes, stream sound, hiding everything, OBS |
 | `ducky_style` | videos about UEFN Ducky itself: brand palette, type, motion tokens, Motion Kit layers, sound |
 
 ## Rules that always hold
@@ -77,5 +87,6 @@ steps the person can undo with Ctrl+Z. Several changes to a video they already h
 - Words go in text clips (retypable, translatable), never baked into a picture or a scene.
 - Epic's Discover trailer and gameplay video forbid text, outside music and voice; MP4 shares for
   social and Discord may have them. Never say a trailer passed General Audience review.
+- Recording, going live and publishing only when the person asked for exactly that.
 - Paid generation (`imk_gateway_generate`) only with the person's spend approval.
 - Tests and experiments delete the projects they create.

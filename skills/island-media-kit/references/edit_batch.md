@@ -34,8 +34,9 @@ imk_edit_batch(project_id="p1", sequence_id="s1", base_revision=42, operation_id
    Later edits to other clips stay. Do not use `imk_timeline_undo` for a batch.
 
 - `op` is a timeline action (see `timeline`) with its payload fields, or a tool that edits the video,
-  like `imk_captions_edit` (leave `project_id`, `sequence_id` and `expected_revision` out). Tools
-  that only read, or render, pay or publish, are refused. Command times are seconds; only scope and review frames may be frames.
+  like `imk_captions_edit`, `imk_clip_transform`, `imk_clip_retime`, `imk_transition_set`, `imk_mask_set`
+  or `imk_audio_set` (leave `project_id`, `sequence_id` and `expected_revision` out). Tools
+  that only read, or render, track, pay or publish, are refused, and so are versions. Command times are seconds; only scope and review frames may be frames.
 - `"as": "b"` names the clip a command makes, `"$b"` uses it. No snapping unless you ask for it.
 - `protect`: `captions`, `captions.manual` (captions that were changed by hand or locked), `clip:<id>`,
   `track:<id>`, or a part of the footage's picture as `{name, rect: [x, y, width, height]}` from 0
@@ -44,7 +45,7 @@ imk_edit_batch(project_id="p1", sequence_id="s1", base_revision=42, operation_id
 | `code` | what to do |
 | --- | --- |
 | `outside_scope` | make the edit smaller, or ask the person for `needs_scope` |
-| `protected` | read `problems`; for a hidden timer use `highest_scale`, or move the picture |
+| `protected` | read `problems`; for a hidden timer use `highest_scale`, crop less, or move the picture |
 | `revision_conflict` | someone edited: read `changed_since`, decide if your edit still fits, try again with the new `base_revision` |
 | `operation_changed` | other commands need another `operation_id` |
 | `changed_since` (undo) | part of it was edited again: nothing was undone, tell the person |

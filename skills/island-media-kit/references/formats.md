@@ -10,8 +10,9 @@ metadata:
 # Formats and placements
 
 A new format is derived from one approved master, never re-made from scratch: five re-made versions
-are five different videos. Each ratio is its own sequence (`imk_sequence_new`, then
-`imk_timeline_aspect {"value": "9:16"|"1:1"|"4:5"|"16:9"}`).
+are five different videos. Make each one with `imk_version_create` (see `versions`): it follows later
+edits of the master and can frame itself. A layout of its own is a separate sequence
+(`imk_sequence_new`, then `imk_timeline_aspect {"value": "9:16"|"1:1"|"4:5"|"16:9"}`).
 
 ## The ladder (per target, take the first rung that fits)
 

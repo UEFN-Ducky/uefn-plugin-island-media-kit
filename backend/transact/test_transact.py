@@ -225,6 +225,71 @@ class Batch(unittest.TestCase):
         for refused in ("imk_transcribe", "imk_captions_get", "imk_captions_translate"):
             self.assertIn("not allowed", self.run_batch([dict(op=refused)], op="x")["error"])
 
+    def with_features(self):
+        """The tools of the other features, as the kit registers them."""
+        def imk_timeline_batch(project_id="", sequence_id="", steps=None, origin_id=""):
+            for step in steps:
+                done = self.actions["imk_timeline_apply"](project_id=project_id, sequence_id=sequence_id, expected_revision=self.f.core.get_project(project_id)["revision"], origin_id=origin_id, **step)
+                if not done["ok"]:
+                    break
+            return done
+        self.actions["imk_timeline_batch"] = imk_timeline_batch
+        self.actions.pop("imk_audio_duck")
+        for name in ("transform", "retime", "transitions", "audio", "masks"):
+            self.actions.update(importlib.import_module("transact_checks." + name).build(self.f.api, self.f.core, self.actions))
+
+    def test_the_tools_of_every_feature_take_part_without_a_trace(self):
+        self.with_features()
+        self.f.edit("clip_patch", dict(clip_id="map-01", patch=dict(volume=.2)))
+        before, docs = self.f.doc(), copy.deepcopy(self.f.data.docs)
+        commands = [dict(op="clip.transform", clip_ids=["car-07"], crop=dict(l=.1), width=1.2), dict(op="clip.align", clip_ids=["car-07"], to="left"),
+                    dict(op="mask.set", clip_id="car-07", mask=dict(shape="ellipse", use="blur", x=.5, y=.5, w=.2, h=.2)), dict(op="key.set", clip_id="map-01", key=dict(color="#00c040")),
+                    dict(op="transition.set", clip_id="map-01", name="cross", align="start", seconds=1), dict(op="audio.set", target="A1", gain_db=-6),
+                    dict(op="clip.retime", clip_id="map-01", reverse=True)]
+        r = self.run_batch(commands)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.f.data.docs, docs)
+        # The person's own step-by-step undo does not know what was only tried.
+        self.assertTrue(self.f.edit("undo")["ok"])
+        self.assertEqual(self.clips()["map-01"]["volume"], 1)
+        self.assertTrue(self.f.edit("clip_patch", dict(clip_id="map-01", patch=dict(volume=.2)))["ok"])
+        before = self.f.doc()
+        done = self.run_batch(commands, "commit")
+        self.assertTrue(done["ok"], done)
+        self.assertEqual(self.f.doc()["revision"], before["revision"] + 1)
+        car, plan = self.clips()["car-07"], self.clips()["map-01"]
+        self.assertEqual((car["crop"]["l"], car["sx"], len(car["masks"]), plan["rev"], plan["trans"], plan["key"]["color"]), (.1, 1.2, 1, True, "cross", "#00c040"))
+        self.assertTrue(self.undo()["ok"])
+        self.assertEqual(self.videos(self.f.doc()), self.videos(before))
+        self.assertIn("not allowed", self.run_batch([dict(op="track.start", clip_id="car-07", what="camera")], op="t")["error"])
+
+    def test_a_protected_picture_part_is_seen_through_crop_and_stretch(self):
+        self.with_features()
+        corner = dict(name="hud.timer", rect=[.9, .05, .06, .06])
+        change = lambda **kw: self.run_batch([dict(op="clip.transform", clip_ids=["car-07"], **kw)], op="x" + str(abs(hash(str(kw)))), protect=[corner])
+        self.assertTrue(change(crop=dict(l=.3))["ok"])
+        self.assertTrue(change(crop=dict(r=.04))["ok"])
+        r = change(crop=dict(r=.05))
+        self.assertEqual(r["code"], "protected")
+        self.assertIn("crop cuts", r["problems"][0]["text"])
+        self.assertTrue(change(width=1.05)["ok"])
+        self.assertEqual(change(width=1.2)["code"], "protected")
+        self.assertTrue(change(width=1.2, height=.5, anchor=[1, .5])["ok"] is False, "the anchor alone moves nothing")
+        self.assertEqual(change(corners=[[0, 0], [.3, 0], [0, 0], [0, 0]])["code"], "protected")
+        self.assertTrue(change(corners=[[0, 0], [-.1, .1], [0, 0], [0, 0]])["ok"])
+
+    def test_a_transition_touches_only_its_own_time_on_both_sides_of_the_cut(self):
+        self.with_features()
+        self.assertTrue(self.f.edit("clip_patch", dict(clip_id="map-01", patch={"in": 5, "out": 10}))["ok"])
+        for align, start, end in (("start", 10, 11), ("center", 9.5, 10.5), ("end", 9, 10), ("hold", 10, 11)):
+            r = self.run_batch([dict(op="transition.set", clip_id="map-01", align=align, seconds=1)], op=align, scope=dict(start=start, end=end))
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r["time_range"], dict(start=start, end=end))
+        self.assertTrue(self.run_batch([dict(op="transition.set", clip_id="map-01", align="center", seconds=1)], "commit", op="keep")["ok"])
+        # The clip before still plays half a second behind the cut, and the later zoom has nothing to do with it.
+        self.assertEqual(self.run_batch([dict(op="clip_patch", clip_id="car-07", patch=dict(sat=0))], op="grey")["time_range"], dict(start=0, end=10.5))
+        self.assertLess(self.run_batch(self.zoom, op="zoom", fps=60)["time_range"]["end"], 7)
+
     def test_undo_keeps_later_edits_and_refuses_a_conflict(self):
         self.run_batch(self.zoom, "commit")
         self.f.edit("clip_patch", dict(clip_id="map-01", patch=dict(volume=.2)))

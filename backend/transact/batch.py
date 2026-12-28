@@ -19,6 +19,7 @@ STEPS = tuple(a for a in ACTIONS if a != "attest") + tuple(OPS)  # attest: only 
 # Packages whose tools may take part. The edit package's own are the steps above: its tools keep their own undo.
 EDITING = {"transform", "retime", "effects", "transitions", "text", "audio", "speech", "masks"}  # packages whose tools may take part
 MAX_COMMANDS, MAX_FRAMES, KEEP, MAX_RECORD = 200, 24, 20, 900_000
+ORIGIN = "imk-edit-batch"  # whose step-by-step undo the tools of a batch write to: nobody's, it is thrown away
 
 
 class Staging:
@@ -162,9 +163,9 @@ def build(api, core, actions):
         code = getattr(fn, "__code__", None)
         takes = code.co_varnames[:code.co_argcount + code.co_kwonlyargcount] if code else ()
         # Only tools that save a project (they take expected_revision or origin_id): anything else could render, pay or
-        # start a job. A translation also remembers its lines outside the project.
+        # start a job. A translation also remembers its lines outside the project, and tracking saves when it is done.
         if fn is None or not EDITING & set(parts) or "project_id" not in takes or not {"expected_revision", "origin_id"} & set(takes) \
-                or re.search(r"undo|redo|history|trailer_build|translate", name):
+                or re.search(r"undo|redo|history|trailer_build|translate|track_start", name):
             return None, ()
         return fn, takes
 
@@ -204,6 +205,8 @@ def build(api, core, actions):
                         given["expected_revision"] = before["revision"]
                     if "sequence_id" in takes:
                         given["sequence_id"] = sid
+                    if "origin_id" in takes:
+                        given["origin_id"] = ORIGIN
                     result = fn(**given)
                     if not (isinstance(result, dict) and result.get("ok")):
                         raise ValueError(str((result or {}).get("error") or "The tool refused."))
@@ -308,7 +311,10 @@ def build(api, core, actions):
         frames = request["review_frames"]
         if not isinstance(frames, list) or len(frames) > MAX_FRAMES or any(type(f) is not int or f < 0 for f in frames):
             raise ValueError("review_frames is a list of up to %d frame numbers" % MAX_FRAMES)
-        steps, after = staging.run(doc, lambda: perform(pid, sid, request["commands"], rate_))
+        try:
+            steps, after = staging.run(doc, lambda: perform(pid, sid, request["commands"], rate_))
+        finally:
+            forget(pid, ORIGIN)
         diff = changes.difference(doc, after, sid)
         old, new = changes.state_of(row, media), changes.state_of(changes.sequence(after, sid), after["video"].get("media") or [])
         touched = changes.time_range(old, new, diff, rate_)

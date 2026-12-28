@@ -28,9 +28,8 @@ Nothing from outside: no URLs, imports, fetch, `new Image`, `eval`; pictures onl
 `<img id="…" src="data:image/png;base64,…">` drawn with `ctx.drawImage(document.getElementById(id), …)`.
 The scene must stay under 512 KB.
 
-- `imk_motion_generate(project_id, html=..., name=...)` (or `template`: `title_card`,
-  `lower_third`, `kinetic_text`, `countdown`, `beat_pulse`, `logo_reveal` with `params`
-  `title, subtitle, bg, bg2, fg, accent, duration, bpm, size`) → `scene.id`.
+- `imk_motion_generate(project_id, html=..., name=...)`, or `template` with `params` for one of the 21
+  ready-made ones (chapter card, end screen, scorebug...; fields in `titles`) → `scene.id`.
 - `imk_motion_place(project_id, scene_id, sequence_id, at, transparent=true, track="__top")`
   renders it and places it. **`transparent=true`** keeps whatever the scene leaves clear
   see-through (VP9 WebM with alpha), so it sits over footage, pictures or other overlays;

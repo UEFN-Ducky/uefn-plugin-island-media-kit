@@ -1,5 +1,5 @@
 ---
-description: "Island Media Kit timeline: place, trim, lanes, text clips, 22 transitions, 27 effects, filters, outros, keyframed motion (anim presets and custom keys), transforms and batch recipes"
+description: "Island Media Kit timeline: place, trim, lanes, text clips, simple transitions and effects, filters, outros, keyframed motion (anim presets and custom keys), transforms and batch recipes"
 metadata:
   order: 1
   label: "Timeline, transitions, effects, keyframes"
@@ -57,6 +57,7 @@ pushes the last shot out), `zoom` (grows in), `zoomOut` (settles from 1.5x), `sp
 in), `blurDissolve`, `pixelate`. On a lane's first clip a transition is its intro from nothing.
 Outros on the last clip (`transOut`): `cross`, `dipBlack`, `dipWhite`, `pixelate`.
 Pace: 0.3–0.5 s cuts for hype, 0.8–1.2 s for chill; one transition style per section.
+These hold the last frame of the clip before. About fifty more, and real frames of both clips: `transitions`.
 
 ## Effects (`effect`) and filters
 
@@ -66,6 +67,8 @@ Camera: `crash` (punch-in), `slow` (slow zoom), `punch` (zoom kick every half se
 `glitch`, `grain` (film grain), `blurIn` (focus pull over the first 0.6 s). Light: `flash`,
 `pulse`, `strobe`. Filters (`imk_timeline_filter {"clip_id","preset_id"}`): `vivid`, `warm`,
 `cool`, `punch`, `fade`, `mono`, `bright`, `cinema`, `bleach`, `noir`, `dream`, `orig`.
+
+More effects, each with its own settings, strength and keyframes: `effects`.
 
 A person's own presets: `imk_effect_saved()` lists them with their favourite effects,
 `imk_effect_preset_save(name, fx=[...])` keeps a stack, `imk_effect_preset_delete(name)` drops one
@@ -86,7 +89,7 @@ Any visual clip (picture, video, motion overlay, title) can move while on screen
 
 `t` is seconds from the clip start; `x`/`y` add to the clip's x/y (% of the frame), `scale` and
 `opacity` multiply, `rot` adds degrees; `ease` (into that key): `linear`, `in`, `out`, `inOut`,
-`back`. Up to 32 keys; `"anim": []` clears. A title scales and turns about its anchor. Combine
+`back`. Up to 500 keys; `"anim": []` clears. A title scales and turns about its anchor. Combine
 with `trans` for the cut and `effect` for the look.
 
 ## Transform in the panel

@@ -27,6 +27,12 @@ and `saved.path` (the copy in the export folder).
   `{"version":1,"colors":{"bg":[10,10,12,1],"fg-inverse":[255,255,255,1],"amber":[255,176,0,1],
   "blue":[60,140,255,1],"green":[60,200,120,1],"red":[230,70,70,1],"border-light":[60,60,70,1]},
   "fonts":[],"text_metrics":[]}` (no other colour keys).
-- One source frame rate per sequence for MP4/ProRes. Transparent layers (WebM with alpha,
+- Frame rate: the video's own. Recordings with different rates stay in sync in MP4 and WebM; ProRes for
+  Epic refuses a mix. `imk_video_rate(project_id, sequence_id)` says which rate it is and sets another
+  (see `retime`).
+- A frame rate or bitrate for one MP4 only: `fps` and `video_bitrate` in `imk_delivery_rows`, then
+  `imk_delivery_export` (see `delivery`).
+- Before an export with blurred names: `imk_mask_check` (see `masks`).
+- Transparent layers (WebM with alpha,
   ProRes 4444, PNG) keep their transparency.
 - `imk_render_config(project_id, sequence_id, kind)` → `readiness.checks`.

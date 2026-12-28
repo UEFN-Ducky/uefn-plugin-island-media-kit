@@ -10,10 +10,12 @@ from ..edit import anim
 from ..edit import timeline as tl
 from ..edit.presets import ASPECTS, EFFECTS, SK
 from ..render import hooks
+from ..transform import shape
 
 SILENT = {"markers", "inPt", "outPt", "target", "ga", "name", "vMode"}  # sequence fields nobody sees or hears
 SILENT_LANE = {"id", "main", "lock", "name", "height", "color", "sync"}
-TIMED = {"id", "start", "in", "out", "anim", "fadeIn", "fadeOut", "trans", "transDur", "transOut", "transOutDur", "group", "link"}
+INTO = ("trans", "transDur", "transAlign", "transDir", "transEase", "transSoft", "transAudio", "transColor")
+TIMED = {"id", "start", "in", "out", "anim", "fadeIn", "fadeOut", "transOut", "transOutDur", "group", "link", *INTO}
 MAX_SAMPLES = 20000
 
 
@@ -120,15 +122,39 @@ def pose(clip, at):
                 rot=round(clip.get("rot", 0) + moved["rot"], 3), opacity=round(clip.get("opacity", 1) * moved["opacity"], 4))
 
 
+def _into(clip):
+    """The transition into a clip: (seconds before its start, seconds after it, how it looks). Only one that plays
+    real frames of both clips starts before the cut."""
+    if clip.get("trans", "none") == "none":
+        return 0., 0., ()
+    length = clip.get("transDur") or .5
+    early = dict(center=length / 2, end=length).get(clip.get("transAlign"), 0.)
+    return early, length - early, tuple(clip.get(k) for k in INTO)
+
+
+def _beyond(state, clip, fixed):
+    """What a clip shows outside its own time, lent to the transitions at its two cuts: [(from, to, what)]."""
+    out, end = [], tl.end(clip)
+    early = _into(clip)[0]
+    if early:
+        out.append((clip["start"] - early, clip["start"], (fixed, _into(clip), _look(clip, clip["start"]))))
+    for other in state["clips"]:
+        if other.get("transAlign") and other["track"] == clip["track"] and other["id"] != clip["id"] and abs(other["start"] - end) < .05 and _into(other)[1]:
+            out.append((end, end + _into(other)[1], (fixed, _look(clip, end - .001))))
+    return out
+
+
 def _look(clip, at):
     local, left = at - clip["start"], tl.end(clip) - at
     edges = []
     for name, near in (("fadeIn", local), ("fadeOut", left)):
         if near < (clip.get(name) or 0):
             edges.append((name, clip[name], round(near, 3)))
-    for name, length, near in (("trans", "transDur", local), ("transOut", "transOutDur", left)):
-        if clip.get(name, "none") != "none" and near < (clip.get(length) or .5):
-            edges.append((name, clip[name], round(near, 3)))
+    _, late, how = _into(clip)
+    if local < late:
+        edges.append((how, round(local, 3)))
+    if clip.get("transOut", "none") != "none" and left < (clip.get("transOutDur") or .5):
+        edges.append(("transOut", clip["transOut"], round(left, 3)))
     return round(hooks.source_at(clip, local), 3), tuple(pose(clip, at).values()), tuple(edges)
 
 
@@ -185,12 +211,21 @@ def time_range(before, after, diff, fps):
                 hits.append(f)
         if hits:
             spans.append((hits[0] / fps, (hits[-1] + step) / fps))
+        for pair in diff["clips"].values():
+            rows = [_beyond(state, side[0], fixed[id(side[0])]) if side else [] for state, side in zip((before, after), pair)]
+            spans += [row[:2] for a, b in (rows, rows[::-1]) for row in a if row not in b]
     if not spans:
         return None
     return max(0., min(s for s, _ in spans)), min(length, max(e for _, e in spans)), step / fps
 
 
 # Protected things --------------------------------------------------------------------------------
+
+def _cropped(clip, rect):
+    left, top, right, bottom = shape.crop_of(clip)
+    x, y, w, h = rect
+    return x < left - 1e-6 or y < top - 1e-6 or x + w > 1 - right + 1e-6 or y + h > 1 - bottom + 1e-6
+
 
 def _inside(clip, m, rect, frame, at, cap=None):
     w, h = frame
@@ -199,11 +234,12 @@ def _inside(clip, m, rect, frame, at, cap=None):
     zoom = next((row[3] for row in EFFECTS if row[0] == clip.get("effect") and len(row) > 3), 1)
     scale = min(p["scale"], cap or p["scale"]) * zoom * (max if clip.get("fit") == "cover" else min)(w / sw, h / sh)
     x, y, rw, rh = rect
-    if clip.get("flip"):
-        x = 1 - x - rw
-    turn = math.radians(p["rot"])
+    if _cropped(clip, rect):
+        return False
+    flip, turn, placed = -1 if clip.get("flip") else 1, math.radians(p["rot"]), shape.matrix(clip, sw, sh)
     for cx, cy in ((x, y), (x + rw, y), (x, y + rh), (x + rw, y + rh)):
-        dx, dy = (cx - .5) * sw * scale, (cy - .5) * sh * scale
+        dx, dy = shape.at(placed, cx, cy)
+        dx, dy = dx * scale * flip, dy * scale
         px = w / 2 + p["x"] * w / 100 + dx * math.cos(turn) - dy * math.sin(turn)
         py = h / 2 + p["y"] * h / 100 + dx * math.sin(turn) + dy * math.cos(turn)
         if not (-1 <= px <= w + 1 and -1 <= py <= h + 1):
@@ -230,6 +266,10 @@ def hidden(before, after, diff, area, fps):
         shown = lambda at: old is None or not old["start"] <= at < tl.end(old) or _inside(old, m, area["rect"], old_frame, at)
         bad = [at for at in times if not _inside(clip, m, area["rect"], frame, at) and shown(at)]
         if not bad:
+            continue
+        if _cropped(clip, area["rect"]):
+            out.append(dict(protect=area["name"], clip_id=clip["id"], start=round(bad[0], 3), end=round(bad[-1] + step / fps, 3),
+                            text="The crop cuts \"%s\" off. Crop less on that side, or show it as an inset." % area["name"]))
             continue
         low, high = 0., max(pose(clip, at)["scale"] for at in bad)
         for _ in range(16):

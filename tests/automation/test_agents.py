@@ -1,5 +1,6 @@
 """AI jobs from the panel run as a Ducky agent chat: the task says exactly what to do with which tools,
 the chat gets the picked model or agent, starts, and is shown; the image gateway explains failures."""
+import ast
 import copy
 import importlib
 from pathlib import Path
@@ -380,12 +381,35 @@ class SkillPages(unittest.TestCase):
         made = lambda lane: {n for p, text in code.items() if p.relative_to(root / "backend").parts[0] == lane and not p.name.startswith("test_")
                              for n in re.findall(r"def (imk_\w+)\(", text)}
         words = head + "".join(pages.values())
-        missing = {lane: sorted(n for n in made(lane) if not re.search(r"\b%s\b" % n, words)) for lane in features.LANES}
+        missing = {lane: sorted(n for n in made(lane) if not re.search(r"\b%s\b" % n, words)) for lane in features.LANES + ("stream",)}
+        missing["record"] = [n for n in ("imk_record_start", "imk_record_stop", "imk_record_list", "imk_record_save_replay", "imk_record_library",
+                                         "imk_record_recover", "imk_record_settings") if n not in words]
         self.assertEqual({k: v for k, v in missing.items() if v}, {})
         everything = "".join(code.values())
-        ours = ("edit_batch", "planning", "speech", "library", "delivery", "publishing", "generation")
-        gone = {n for page in ours for n in re.findall(r"\bimk_\w+", pages[page]) if not re.search(r"\b%s\b" % n, everything)}
+        gone = {n for text in pages.values() for n in re.findall(r"\bimk_\w*[a-z]\b", text) if not n.startswith("imk_timeline_") and not re.search(r"\b%s\b" % n, everything)}
         self.assertEqual(gone, set())
+
+    def test_the_calls_on_the_pages_name_only_arguments_the_tools_take(self):
+        root, takes = Path(__file__).resolve().parents[2], {}
+        for path in (root / "backend").rglob("*.py"):
+            if not path.name.startswith("test_"):
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8-sig"))):
+                    if isinstance(node, ast.FunctionDef) and node.name.startswith("imk_"):
+                        takes.setdefault(node.name, set()).update(a.arg for a in node.args.args + node.args.kwonlyargs)
+        calls, wrong = 0, []
+        for page in (root / "skills/island-media-kit").rglob("*.md"):
+            text = page.read_text(encoding="utf-8")
+            for found in re.finditer(r"\b(imk_\w+)\(", text):
+                depth, at, inside = 1, found.end(), ""
+                while depth and at < len(text):
+                    depth += {"(": 1, "[": 1, "{": 1, ")": -1, "]": -1, "}": -1}.get(text[at], 0)
+                    inside += text[at] if depth == 1 else ""
+                    at += 1
+                inside, calls = re.sub(r'"[^"]*"', "", inside), calls + 1
+                named = set(re.findall(r"\b([a-z]\w*)\s*=", inside)) | {p.strip() for p in inside.split(",") if re.fullmatch(r"[a-z]\w*", p.strip())}
+                wrong += ["%s: %s(%s)" % (page.stem, found[1], n) for n in sorted(named - takes.get(found[1], set()))]
+        self.assertGreater(calls, 100)
+        self.assertEqual(wrong, [])
 
 
 class GatewayReason(unittest.TestCase):
