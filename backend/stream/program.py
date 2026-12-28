@@ -1,0 +1,648 @@
+"""The program: what viewers see and hear, mixed here one frame at a time.
+
+Each scene is drawn by its own ffmpeg into raw frames. This clock picks the frame that goes out, so a
+scene can change, fade or fail while the stream keeps running, and a privacy stop shows the slate on
+the very next frame. Sound comes from the scene and from any number of inputs, mixed with meters.
+
+A scene spec is a dict: ``inputs`` (ffmpeg input args), ``graph`` (a filter graph ending in [v], yuv420p
+at the program's size and rate), ``audio`` (a map such as "1:a", or None), and optionally ``name``,
+``watch`` (a function that is False once a bound window is gone), ``exclusive`` (devices only one ffmpeg
+can hold, such as a camera), ``audio_delay_ms`` (how far its sound runs ahead of the picture), ``levels`` ({input id: {gain_db, mute}}), ``close`` (a clean-up function) and
+``remake`` (a function that gives the same spec anew, to come back to the scene after a privacy stop).
+"""
+from __future__ import annotations
+
+import base64
+import collections
+import math
+import socket
+import struct
+import subprocess
+import threading
+import time
+import zlib
+
+try:
+    from ..capture import wayland
+except ImportError:
+    from capture import wayland
+
+RATE = 48000
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Live pictures and sound go ahead of background work: a busy PC drops frames otherwise.
+LIVE_FLAGS = NO_WINDOW | getattr(subprocess, "ABOVE_NORMAL_PRIORITY_CLASS", 0)
+SILENT_AFTER = 5.0
+FEED_RETRIES = 5
+STUCK_AFTER = 5.0  # seconds without a new frame before a scene counts as ended
+
+MAIN = None       # the Program the panel and the stream share
+RUNNING: set = set()
+
+
+def shutdown() -> int:
+    running = list(RUNNING)
+    for program in running:
+        program.stop()
+    return len(running)
+
+
+def current():
+    return MAIN if MAIN is not None and MAIN.running else None
+
+
+def set_main(program):
+    global MAIN
+    MAIN = program
+    return program
+
+
+def _numpy():
+    import numpy
+    return numpy
+
+
+def listen():
+    """A loopback socket for one ffmpeg connection, and its address."""
+    sock = socket.create_server(("127.0.0.1", 0), backlog=1)
+    return sock, "tcp://127.0.0.1:%d" % sock.getsockname()[1]
+
+
+def accept(sock, alive, timeout=20.0):
+    """The connection ffmpeg makes, or None when it ended first. The listener is closed either way."""
+    sock.settimeout(0.2)
+    end = time.monotonic() + timeout
+    try:
+        while alive() and time.monotonic() < end:
+            try:
+                conn = sock.accept()[0]
+                conn.settimeout(None)
+                return conn
+            except TimeoutError:
+                continue
+            except OSError:
+                return None
+        return None
+    finally:
+        sock.close()
+
+
+def slate(w: int, h: int) -> bytes:
+    """The neutral grey picture shown when there is nothing safe to show."""
+    return b"\x2d" * (w * h) + b"\x80" * (w * h // 2)
+
+
+def end(proc):
+    if proc is None:
+        return
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(5)
+    for pipe in (proc.stdin, proc.stdout, proc.stderr):
+        try:
+            if pipe:
+                pipe.close()
+        except OSError:
+            pass
+
+
+class Sound:
+    """PCM from one input, kept short so it stays with the picture."""
+
+    HOLD, MOST = 0.06, 0.35  # seconds to have before it starts, and to keep at most
+
+    def __init__(self, id="", label="", gain_db=0.0, mute=False, delay_ms=0, kind="", mic=False):
+        self.id, self.label, self.kind, self.mic = id, label or id, kind, mic
+        self.gain_db, self.mute, self.delay_ms = float(gain_db or 0), bool(mute), max(0, int(delay_ms or 0))
+        self.box, self.lock = bytearray(), threading.Lock()
+        self.flowing = False
+        self.peak_db, self.heard, self.clipped = -99.0, time.monotonic(), 0.0
+        self.error = ""
+
+    def feed(self, data):
+        with self.lock:
+            self.box += data
+            most = int((self.MOST + self.delay_ms / 1000) * RATE) * 4
+            if len(self.box) > most:  # behind: drop the oldest, keep whole samples
+                keep = int((self.HOLD + self.delay_ms / 1000) * RATE) * 4
+                del self.box[:(len(self.box) - keep) // 4 * 4]
+
+    def take(self, samples):
+        """The next ``samples`` as int16 stereo, or None for silence."""
+        with self.lock:
+            if not self.flowing:
+                if len(self.box) < int((self.HOLD + self.delay_ms / 1000) * RATE) * 4:
+                    return None
+                self.flowing = True
+            n = min(len(self.box) // 4, samples)
+            if not n:
+                self.flowing = False
+                return None
+            data = bytes(self.box[:n * 4])
+            del self.box[:n * 4]
+        return _numpy().frombuffer(data.ljust(samples * 4, b"\0"), dtype="<i2")
+
+    def meter(self, level):
+        now = time.monotonic()
+        db = 20 * math.log10(level) if level > 0 else -99.0
+        self.peak_db = max(db, self.peak_db - 1.5)  # falls back slowly, like a needle
+        if db > -60:
+            self.heard = now
+        if level >= 0.999:
+            self.clipped = now
+
+    def info(self):
+        now = time.monotonic()
+        return dict(id=self.id, label=self.label, kind=self.kind, mute=self.mute, gain_db=self.gain_db,
+                    delay_ms=self.delay_ms, peak_db=round(self.peak_db, 1), silent=now - self.heard > SILENT_AFTER,
+                    clipping=now - self.clipped < 2 if self.clipped else False, error=self.error)
+
+
+class Input(Sound):
+    """A sound input with its own reader: ffmpeg args (``args``) or an object with read(n) and close()."""
+
+    def __init__(self, ffmpeg, args=None, opener=None, **kw):
+        super().__init__(**kw)
+        self.ffmpeg, self.args, self.opener = ffmpeg, list(args or []), opener
+        self.stopping, self.proc, self.source = threading.Event(), None, None
+        self.missing = ""  # why this PC cannot give this sound
+        self.thread = threading.Thread(target=self._run, name="imk-stream-sound", daemon=True)
+
+    def start(self):
+        if not self.missing:
+            self.thread.start()
+        self.error = self.missing
+        return self
+
+    def _run(self):
+        wait = 1.0
+        while not self.stopping.is_set():
+            began = time.monotonic()
+            try:
+                if self.opener:
+                    self.source = self.opener()
+                    read = self.source.read
+                else:
+                    self.proc, _ = wayland.popen(
+                        [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *self.args, "-vn", "-f", "s16le",
+                         "-ar", str(RATE), "-ac", "2", "pipe:1"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL, bufsize=0, creationflags=LIVE_FLAGS)
+                    read = self.proc.stdout.read
+                odd = b""
+                while not self.stopping.is_set():
+                    data = read(3840)
+                    if not data:
+                        break
+                    data = odd + data
+                    whole = len(data) // 4 * 4
+                    odd = data[whole:]
+                    self.feed(data[:whole])
+                    self.error = ""
+            except (OSError, ValueError) as exc:
+                self.error = str(exc)[:160]
+            finally:
+                self._close()
+            if self.stopping.is_set():
+                break
+            self.error = self.error or "No sound arrives from this input."
+            wait = 1.0 if time.monotonic() - began > 10 else min(wait * 2, 10.0)
+            self.stopping.wait(wait)
+
+    def _close(self):
+        proc, self.proc = self.proc, None
+        source, self.source = self.source, None
+        end(proc)
+        try:
+            if source:
+                source.close()
+        except OSError:
+            pass
+
+    def stop(self):
+        self.stopping.set()
+        proc, source = self.proc, self.source
+        if proc and proc.poll() is None:
+            proc.terminate()
+        try:
+            if source:
+                source.close()
+        except OSError:
+            pass
+        if self.thread.ident:
+            self.thread.join(5)
+
+
+class Feed:
+    """One scene running: ffmpeg draws it, a reader keeps only the newest frame."""
+
+    def __init__(self, ffmpeg, spec, w, h, fps, log):
+        self.spec, self.size, self.log = spec, w * h * 3 // 2, log
+        self.name = str(spec.get("name") or "")
+        self.latest, self.ready, self.stopped = None, threading.Event(), False
+        self.frames, self.at = 0, time.monotonic()
+        self.began, self.lines = time.monotonic(), collections.deque(maxlen=5)
+        self.sound = Sound(id="scene", label=self.name or "Scene", kind="scene",
+                           delay_ms=spec.get("audio_delay_ms")) if spec.get("audio") else None
+        cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *spec["inputs"],
+               "-filter_complex", spec["graph"], "-map", "[v]", "-an", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]
+        door = None
+        if self.sound:
+            door, address = listen()
+            cmd += ["-map", spec["audio"], "-vn", "-f", "s16le", "-ar", str(RATE), "-ac", "2", address]
+        try:
+            self.proc, self.portal = wayland.popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                                   stderr=subprocess.PIPE, bufsize=0, creationflags=LIVE_FLAGS)
+        except OSError:
+            if door:
+                door.close()
+            raise
+        self.threads = [threading.Thread(target=self._read, name="imk-stream-scene", daemon=True),
+                        threading.Thread(target=self._errors, name="imk-stream-scene", daemon=True)]
+        if door:
+            self.threads.append(threading.Thread(target=self._listen, args=(door,), name="imk-stream-scene", daemon=True))
+        for t in self.threads:
+            t.start()
+
+    @property
+    def alive(self):
+        return self.proc.poll() is None
+
+    @property
+    def stuck(self):
+        return self.ready.is_set() and time.monotonic() - self.at > STUCK_AFTER
+
+    def _read(self):
+        try:
+            while not self.stopped:
+                frame = bytearray(self.size)
+                view, got = memoryview(frame), 0
+                while got < self.size:
+                    n = self.proc.stdout.readinto(view[got:])
+                    if not n:
+                        return
+                    got += n
+                if self.stopped:  # a privacy stop: this frame must never be seen
+                    return
+                self.latest, self.at = frame, time.monotonic()
+                self.frames += 1
+                self.ready.set()
+        except (OSError, ValueError):
+            pass
+
+    def _errors(self):
+        try:
+            for raw in self.proc.stderr:
+                line = raw.decode("utf-8", "replace").strip()
+                if line:
+                    self.lines.append(line)
+                    self.log("scene: " + line)
+        except (OSError, ValueError):
+            pass
+
+    def _listen(self, door):
+        conn = accept(door, lambda: self.alive and not self.stopped)
+        if conn is None:
+            return
+        with conn:
+            odd = b""
+            try:
+                while not self.stopped:
+                    data = conn.recv(16384)
+                    if not data:
+                        return
+                    data = odd + data
+                    whole = len(data) // 4 * 4
+                    odd = data[whole:]
+                    self.sound.feed(data[:whole])
+            except OSError:
+                pass
+
+    def stop(self):
+        self.stopped = True
+        self.latest = None
+        end(self.proc)
+        if self.portal:
+            self.portal.close()
+        for t in self.threads:
+            if t is not threading.current_thread():
+                t.join(3)
+        close = self.spec.get("close")
+        if close:
+            close()
+
+
+class Program:
+    """The clock. ``sinks`` get put(frame, pcm) once per frame, forever, whatever happens to the scenes."""
+
+    def __init__(self, ffmpeg, width, height, fps, log=None):
+        self.ffmpeg, self.w, self.h, self.fps = ffmpeg, int(width), int(height), int(fps)
+        self.log = log or (lambda _m: None)
+        self.sinks: list = []
+        self.slate = slate(self.w, self.h)
+        self.last = self.slate
+        self.feed = None
+        self.fade = None        # (old feed or None, frozen frame, began, seconds)
+        self.scene = ""
+        self.privacy = ""       # why the picture is hidden, or ""
+        self.cover = None       # the privacy scene's feed
+        self.cover_spec = None  # a function that makes it
+        self.back = None        # makes the scene that was on before a privacy stop
+        self.problem = ""
+        self.sounds: dict = {}
+        self.master = Sound(id="master", label="Mix")
+        self.sound_on = True
+        self.retries = 0
+        self.hides = 0          # privacy stops so far: one that lands during a scene change wins
+        self.busy = threading.Lock()   # one scene change at a time
+        self.lock = threading.Lock()   # guards the fields the clock reads
+        self.stopping = threading.Event()
+        self.late = 0
+        self.threads = [threading.Thread(target=f, name="imk-stream-program", daemon=True)
+                        for f in (self._clock, self._watch)]
+
+    def start(self):
+        RUNNING.add(self)
+        for t in self.threads:
+            t.start()
+        return self
+
+    @property
+    def running(self):
+        return not self.stopping.is_set() and self.threads[0].is_alive()
+
+    def stop(self):
+        self.stopping.set()
+        for t in self.threads:
+            if t.is_alive() and t is not threading.current_thread():
+                t.join(5)
+        with self.busy:
+            with self.lock:
+                old = [self.feed, self.cover, self.fade[0] if self.fade else None]
+                self.feed = self.cover = self.fade = None
+            for feed in old:
+                if feed:
+                    feed.stop()
+        self.set_sounds([])
+        RUNNING.discard(self)
+
+    # ── scenes ──
+    def switch(self, spec, transition="cut", seconds=0.5, timeout=20.0):
+        """Show a scene. The old one stays on until the new one has a picture; picking a scene ends privacy."""
+        with self.busy:
+            if self.stopping.is_set():
+                raise RuntimeError("The program has ended.")
+            hides, old = self.hides, self.feed
+            frozen = None
+            shared = set(spec.get("exclusive") or ()) & set((old.spec.get("exclusive") if old else None) or ())
+            if shared:  # one ffmpeg per camera: hold the last picture while it changes hands
+                with self.lock:
+                    frozen = bytes(old.latest) if old.latest and not self.privacy else self.slate
+                    self.fade, self.feed = (None, frozen, None, 0.0), None
+                old.stop()
+                old = None
+            try:
+                feed = Feed(self.ffmpeg, spec, self.w, self.h, self.fps, self.log)
+            except OSError as exc:
+                self._after_failed_switch(spec)
+                raise RuntimeError("The scene could not start: %s" % str(exc)[:160]) from None
+            until = time.monotonic() + timeout
+            while not feed.ready.wait(0.05):
+                if not feed.alive or time.monotonic() > until or self.stopping.is_set():
+                    feed.stop()
+                    self._after_failed_switch(None)
+                    raise RuntimeError("The scene has no picture" + (": " + feed.lines[-1][:200] if feed.lines else "."))
+            watch = spec.get("watch")
+            if watch and not watch():
+                feed.stop()
+                self._after_failed_switch(None)
+                raise RuntimeError("The chosen window is gone. Pick it again.")
+            with self.lock:
+                lost = self.hides != hides
+                if not lost:
+                    hidden, cover = bool(self.privacy), self.cover
+                    extra = self.fade[0] if self.fade else None
+                    span = max(0.0, min(float(seconds or 0), 5.0)) if transition == "fade" and not hidden else 0.0
+                    self.fade = (old, frozen, time.monotonic(), span) if span and (old or frozen) else None
+                    self.feed, self.scene, self.privacy, self.cover = feed, feed.name, "", None
+                    self.problem, self.retries = "", 0
+            if lost:
+                feed.stop()
+                raise RuntimeError("The picture was hidden while the scene changed.")
+            for gone in (cover, extra, None if span else old):
+                if gone:
+                    gone.stop()
+            return self
+
+    def _after_failed_switch(self, _spec):
+        with self.lock:
+            if self.fade and self.fade[2] is None:  # the old scene is already gone
+                self.fade = None
+
+    def hide(self, reason="Privacy"):
+        """Privacy stop: the slate goes out from the next frame on, every sound is off, nothing is kept."""
+        with self.lock:
+            self.hides += 1
+            self.privacy = str(reason or "Privacy")
+            gone = [self.feed, self.fade[0] if self.fade else None]
+            if self.feed:
+                self.back = self.feed.spec.get("remake")
+            self.feed = self.fade = None
+            self.last = self.slate
+            for feed in gone:
+                if feed:
+                    feed.stopped, feed.latest = True, None
+            make = self.cover_spec if self.cover is None else None
+        for feed in gone:
+            if feed:
+                feed.stop()
+        self.log("program: privacy stop: " + self.privacy)
+        if make:
+            try:
+                spec = make()
+                cover = Feed(self.ffmpeg, spec, self.w, self.h, self.fps, self.log) if spec else None
+            except (OSError, ValueError) as exc:
+                self.log("program: no privacy scene, the grey picture stays: " + str(exc)[:160])
+                return
+            with self.lock:
+                if self.privacy and self.cover is None and not self.stopping.is_set():
+                    self.cover, cover = cover, None
+            if cover:
+                cover.stop()
+
+    # ── sound ──
+    def set_sounds(self, inputs):
+        """Replace the sound inputs (Input objects, not started yet)."""
+        old, self.sounds = self.sounds, {i.id: i for i in inputs}
+        for sound in old.values():
+            sound.stop()
+        for sound in inputs:
+            sound.start()
+
+    def set_level(self, id, gain_db=None, mute=None, delay_ms=None):
+        sound = self.master if id == "master" else self.sounds.get(id)
+        if id == "scene" and self.feed:
+            sound = self.feed.sound
+        if sound is None:
+            raise ValueError("No sound input with that id.")
+        if gain_db is not None:
+            sound.gain_db = max(-60.0, min(24.0, float(gain_db)))
+        if mute is not None:
+            sound.mute = bool(mute)
+        if delay_ms is not None:
+            sound.delay_ms, sound.flowing = max(0, min(2000, int(delay_ms))), False
+        return sound.info()
+
+    def _mix(self, samples, feed, fade, mixed):
+        np = _numpy()
+        total = np.zeros(samples * 2, dtype=np.float32)
+        parts = [(s, 1.0) for s in self.sounds.values()]
+        if feed and feed.sound:
+            parts.append((feed.sound, mixed))
+        if fade and fade[0] and fade[0].sound:
+            parts.append((fade[0].sound, 1.0 - mixed))
+        levels = (feed.spec.get("levels") if feed else None) or {}
+        for sound, share in parts:
+            data = sound.take(samples)
+            if data is None:
+                sound.meter(0)
+                continue
+            rule = levels.get(sound.id) or {}
+            gain = 10 ** ((sound.gain_db + float(rule.get("gain_db") or 0)) / 20) * share
+            if sound.mute or rule.get("mute") or self.privacy:
+                sound.meter(0)
+                continue
+            data = data.astype(np.float32) * gain
+            sound.meter(float(np.abs(data).max()) / 32767)
+            total += data
+        if self.master.mute or self.privacy:
+            total[:] = 0
+        total *= 10 ** (self.master.gain_db / 20)
+        self.master.meter(min(1.0, float(np.abs(total).max()) / 32767))
+        return np.clip(total, -32768, 32767).astype("<i2").tobytes()
+
+    # ── the clock ──
+    def _frame(self, now):
+        """(frame, feed, fade, share of the new scene) for this moment."""
+        with self.lock:
+            if self.privacy:
+                cover = self.cover
+                return (cover and cover.latest) or self.slate, None, None, 1.0
+            feed, fade = self.feed, self.fade
+            new = feed.latest if feed else None
+            if not fade:
+                return new or self.slate, feed, None, 1.0
+            old, frozen, began, seconds = fade
+            if began is None:
+                return frozen, feed, None, 1.0
+            mixed = min(1.0, (now - began) / seconds)
+            before = (old.latest if old else None) or frozen
+            if mixed >= 1 or before is None or new is None:
+                self.fade = None
+                if old:
+                    threading.Thread(target=old.stop, name="imk-stream-scene", daemon=True).start()
+                return new or self.slate, feed, None, 1.0
+        np = _numpy()
+        part = int(mixed * 256)
+        a, b = (np.frombuffer(x, dtype=np.uint8).astype(np.uint16) for x in (before, new))
+        return ((a * (256 - part) + b * part) >> 8).astype(np.uint8).tobytes(), feed, fade, mixed
+
+    def _clock(self):
+        samples, n, began = RATE // self.fps, 0, time.monotonic()
+        while not self.stopping.is_set():
+            now = time.monotonic()
+            ahead = began + n / self.fps - now
+            if ahead > 0:
+                time.sleep(min(ahead, 0.02))
+                continue
+            if ahead < -1.0:  # the PC slept or stood still: go on from here
+                self.late += int(-ahead * self.fps)
+                began, n = now, 0
+            frame, feed, fade, mixed = self._frame(now)
+            pcm = self._mix(samples, feed, fade, mixed)
+            with self.lock:
+                if self.privacy and feed is not None:  # hidden while this frame was being made
+                    frame, pcm = self.slate, bytes(len(pcm))
+                self.last = frame
+            n += 1
+            for sink in list(self.sinks):
+                sink.put(frame, pcm)
+
+    def _watch(self):
+        """Notice a window that is gone (privacy stop) and a scene that ended (start it again)."""
+        while not self.stopping.wait(0.2):
+            feed = self.feed
+            if feed is None or self.privacy:
+                continue
+            watch = feed.spec.get("watch")
+            try:
+                gone = bool(watch) and not watch()
+            except Exception:
+                gone = True  # cannot tell: treat it as gone, never show the wrong thing
+            if gone or (watch and not feed.alive):
+                self.hide("The shared window was closed.")
+            elif not feed.alive or feed.stuck:
+                self._again(feed)
+
+    def _again(self, feed):
+        if not self.busy.acquire(blocking=False):
+            return
+        try:
+            with self.lock:
+                if self.feed is not feed:
+                    return
+                self.problem = (feed.lines[-1][:200] if feed.lines else "") or "The scene stopped."
+                feed.latest = None
+                if self.retries >= FEED_RETRIES:
+                    return
+                self.retries += 1
+            if self.stopping.wait(min(self.retries, 5)):
+                return
+            close, spec = feed.spec.get("close"), feed.spec
+            feed.spec = dict(spec, close=None)  # the next feed still needs its files
+            feed.stop()
+            try:
+                new = Feed(self.ffmpeg, dict(spec, close=close), self.w, self.h, self.fps, self.log)
+            except OSError:
+                return
+            with self.lock:
+                if self.feed is feed and not self.privacy:
+                    self.feed, new = new, None
+            if new:
+                new.stop()
+        finally:
+            self.busy.release()
+
+    # ── what the panel shows ──
+    def info(self):
+        feed = self.feed
+        if feed and feed.alive and feed.frames > self.fps * 10:
+            self.problem, self.retries = "", 0
+        sounds = [s.info() for s in list(self.sounds.values())]
+        if feed and feed.sound:
+            sounds.insert(0, feed.sound.info())
+        return dict(scene=self.scene, privacy=self.privacy, problem=self.problem, width=self.w, height=self.h,
+                    fps=self.fps, sounds=sounds, master=self.master.info())
+
+    def preview(self, width=480) -> str:
+        """The frame that is going out right now, as a small PNG data address."""
+        np = _numpy()
+        step = max(1, self.w // max(64, int(width)))
+        raw = np.frombuffer(self.last, dtype=np.uint8)
+        w, h, luma = self.w, self.h, self.w * self.h
+        y = raw[:luma].reshape(h, w)[::step, ::step].astype(np.float32)
+        rows, cols = (np.arange(y.shape[0]) * step) // 2, (np.arange(y.shape[1]) * step) // 2
+        u = raw[luma:luma + luma // 4].reshape(h // 2, w // 2)[rows][:, cols].astype(np.float32) - 128
+        v = raw[luma + luma // 4:].reshape(h // 2, w // 2)[rows][:, cols].astype(np.float32) - 128
+        y = (y - 16) * 1.164
+        rgb = np.stack([y + 1.793 * v, y - 0.213 * u - 0.533 * v, y + 2.112 * u], axis=-1)
+        rgb = np.clip(rgb, 0, 255).astype(np.uint8)
+        lines = np.concatenate([np.zeros((rgb.shape[0], 1), np.uint8), rgb.reshape(rgb.shape[0], -1)], axis=1).tobytes()
+
+        def part(name, data):
+            return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+        png = (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", rgb.shape[1], rgb.shape[0], 8, 2, 0, 0, 0))
+               + part(b"IDAT", zlib.compress(lines, 1)) + part(b"IEND", b""))
+        return "data:image/png;base64," + base64.b64encode(png).decode("ascii")

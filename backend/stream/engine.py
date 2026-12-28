@@ -1,10 +1,12 @@
-"""Live RTMP(S) out through one ffmpeg: presets, tee multistream, overlay, reconnect, stats.
+"""Live out: the program encoded by ffmpeg, then sent to each service over its own connection.
 
-Imports only the stdlib, so tests can run it against a local ffmpeg RTMP listener.
+Stdlib (and numpy in ``program``) only, so tests can run it against a local ffmpeg RTMP listener.
 """
 from __future__ import annotations
 
+import collections
 import os
+import queue
 import re
 import shutil
 import subprocess
@@ -17,15 +19,10 @@ try:
 except ImportError:  # imported as the top-level ``stream`` package (its tests)
     from capture import command as capture_command, wayland
 
-PRESETS = {
-    "720p30": dict(width=1280, height=720, fps=30, bitrate=4500),
-    "1080p30": dict(width=1920, height=1080, fps=30, bitrate=6000),
-    "1080p60": dict(width=1920, height=1080, fps=60, bitrate=9000),
-}
-AUDIO_KBPS = 160
-_SLAVE_FAILED = re.compile(r"Slave muxer #(\d+) failed")
+from . import program, rtmp
+from .profiles import PRESETS  # noqa: F401  (the panel and tests read them here)
 
-
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 ENCODERS = ("h264_videotoolbox", "h264_nvenc", "h264_amf", "h264_qsv", "libx264", "libopenh264", "h264_mf")
 _encoder_cache: dict[str, str] = {}
 
@@ -83,10 +80,10 @@ def source_args(source: dict | None, fps: int) -> list[str]:
         path = str(source.get("path") or "")
         if not path:
             raise ValueError("A file source needs a path.")
-        return ["-re", "-stream_loop", "-1", "-i", path]
+        return ["-thread_type", "slice", "-re", "-readrate_initial_burst", "0.05", "-stream_loop", "-1", "-i", path]
     if kind == "screen":
-        # ponytail: whole desktop via gdigrab with silent audio; the Record tab can hand over a window title.
-        title = str(source.get("window") or "")
+        if "window" in source:  # a window choice, even an empty one, must never widen to the desktop
+            raise ValueError("Pick the window to stream.")
         if sys.platform.startswith("linux") and wayland.is_wayland():
             return wayland.video_input(fps) + ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
         if sys.platform == "darwin":
@@ -95,7 +92,7 @@ def source_args(source: dict | None, fps: int) -> list[str]:
         if sys.platform.startswith("linux"):
             return ["-f", "x11grab", "-framerate", str(fps), "-i", os.environ.get("DISPLAY") or ":0",
                     "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
-        return ["-f", "gdigrab", "-framerate", str(fps), "-i", f"title={title}" if title else "desktop",
+        return ["-f", "gdigrab", "-framerate", str(fps), "-i", "desktop",
                 "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
     raise ValueError("Source kind must be test, file or screen.")
 
@@ -112,75 +109,343 @@ def overlay_args(overlay: dict | None) -> list[str]:
     return pre + loop + ["-i", path]
 
 
-def tee_spec(urls: list[str]) -> str:
-    """One tee output; onfail=ignore lets the other targets keep going when one drops."""
-    def esc(url):
-        return url.replace("\\", "\\\\").replace("|", "\\|").replace("[", "\\[").replace("]", "\\]")
-    return "|".join(f"[f=flv:onfail=ignore]{esc(u)}" for u in urls)
+def picture(width: int, height: int, fps: int) -> str:
+    """Filters that fit any picture into the program: same size, rate and colours for every scene."""
+    return (f"scale={width}:{height}:force_original_aspect_ratio=decrease:out_color_matrix=bt709:out_range=tv,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p")
 
 
-def build_command(ffmpeg: str, urls: list[str], preset: str = "1080p30", source: dict | None = None,
-                  overlay: dict | None = None, encoder: str = "libopenh264") -> list[str]:
-    if preset not in PRESETS:
-        raise ValueError("Preset must be one of " + ", ".join(PRESETS) + ".")
-    if not urls:
-        raise ValueError("Pick at least one target with a stream key.")
-    p = PRESETS[preset]
-    src = source_args(source, p["fps"])
-    n_src = src.count("-i")
-    ov = overlay_args(overlay)
-    scale = f"scale={p['width']}:{p['height']}:force_original_aspect_ratio=decrease,pad={p['width']}:{p['height']}:(ow-iw)/2:(oh-ih)/2,fps={p['fps']}"
+def simple_scene(source: dict | None, width: int, height: int, fps: int, overlay: dict | None = None) -> dict:
+    """The scene for one source (test, file or screen) with an optional overlay on top."""
+    src, ov = source_args(source, fps), overlay_args(overlay)
+    n_src, fit = src.count("-i"), picture(width, height, fps)
     if ov:
         x, y = int((overlay or {}).get("x", 0)), int((overlay or {}).get("y", 0))
-        graph = f"[0:v]{scale}[base];[base][{n_src}:v]overlay={x}:{y}:shortest=0,format=yuv420p[v]"
+        graph = f"[0:v]{fit}[base];[base][{n_src}:v]overlay={x}:{y}:shortest=0,format=yuv420p[v]"
     else:
-        graph = f"[0:v]{scale},format=yuv420p[v]"
-    audio = "1:a" if n_src > 1 else "0:a?"
-    rate = f"{p['bitrate']}k"
-    if encoder == "libx264":
-        enc = ["-preset", "veryfast", "-tune", "zerolatency"]
-    elif encoder == "h264_nvenc":
-        enc = ["-preset", "p4", "-tune", "ll"]
-    else:
-        enc = []
-    return ([ffmpeg, "-hide_banner", "-nostdin", "-loglevel", "warning", "-progress", "pipe:1", "-stats_period", "1"]
-            + src + ov
-            + ["-filter_complex", graph, "-map", "[v]", "-map", audio,
-               "-c:v", encoder, *enc, "-b:v", rate, "-maxrate", rate, "-bufsize", f"{p['bitrate'] * 2}k",
-               "-g", str(p["fps"] * 2), "-keyint_min", str(p["fps"] * 2),
-               "-c:a", "aac", "-b:a", f"{AUDIO_KBPS}k", "-ar", "48000", "-ac", "2",
-               "-f", "tee", tee_spec(urls)])
+        graph = f"[0:v]{fit}[v]"
+    kind = (source or {}).get("kind") or "screen"
+    audio = "1:a" if kind == "test" else "0:a:0" if kind == "file" and _has_sound(source.get("path")) else None
+    return dict(name=str((source or {}).get("label") or kind), inputs=src + ov, graph=graph, audio=audio)
+
+
+def _has_sound(path) -> bool:
+    try:
+        found = subprocess.run([find_ffmpeg(), "-hide_banner", "-i", str(path)], capture_output=True, text=True,
+                               errors="replace", timeout=30, creationflags=NO_WINDOW).stderr
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return False
+    return bool(re.search(r"Stream #\S+.*: Audio:", found))
+
+
+def encode_args(settings: dict, encoder: str) -> list[str]:
+    """Encoder args that hold a constant rate and put a keyframe where the service wants it."""
+    rate, gop = "%dk" % settings["video_kbps"], str(settings["fps"] * settings["keyframe_s"])
+    extra = {
+        "libx264": ["-preset", "veryfast", "-tune", "zerolatency", "-x264-params", "nal-hrd=cbr:scenecut=0"],
+        "h264_nvenc": ["-preset", "p4", "-tune", "ll", "-rc", "cbr", "-no-scenecut", "1", "-forced-idr", "1"],
+        "h264_amf": ["-rc", "cbr"],
+        "h264_mf": ["-rate_control", "cbr"],
+        "libopenh264": ["-rc_mode", "bitrate"],
+    }.get(encoder, [])
+    return ["-c:v", encoder, *extra, "-pix_fmt", "yuv420p", "-b:v", rate, "-maxrate", rate, "-bufsize", rate, "-g", gop,
+            "-c:a", "aac", "-b:a", "%dk" % settings["audio_kbps"], "-ar", "48000", "-ac", "2"]
+
+
+def encoder_command(ffmpeg: str, encodes: list[dict], encoder: str, sound: str, outs: list[str]) -> list[str]:
+    """Raw program frames (stdin) and sound in, one FLV per encode out. No service address, no key."""
+    s = encodes[0]["settings"]
+    n = len(encodes)
+    tags = "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709"
+    graph = f"[0:v]{tags}" + ("[v0]" if n == 1 else f",split={n}" + "".join(f"[v{i}]" for i in range(n)))
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "warning", "-progress", "pipe:1", "-stats_period", "1",
+           "-probesize", "32", "-analyzeduration", "0", "-f", "rawvideo", "-pix_fmt", "yuv420p",
+           "-s", f"{s['width']}x{s['height']}", "-r", str(s["fps"]), "-i", "pipe:0",
+           "-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", sound,
+           "-filter_complex", graph]
+    for i, (e, out) in enumerate(zip(encodes, outs)):
+        cmd += ["-map", f"[v{i}]", "-map", "1:a", *encode_args(e["settings"], encoder),
+                "-flvflags", "no_duration_filesize", "-flush_packets", "1", "-f", "flv", out]
+    return cmd
+
+
+class Encoder:
+    """One ffmpeg that encodes the program, once per different setting. Hands out FLV tags."""
+
+    def __init__(self, ffmpeg, encodes, encoder, on_tag, note):
+        self.on_tag, self.note = on_tag, note
+        self.progress: dict = {}
+        self.skipped = 0  # frames the encoder had no time for
+        self.stopping = threading.Event()
+        door, sound = program.listen()
+        doors = [program.listen() for _ in encodes]
+        cmd = encoder_command(ffmpeg, encodes, encoder, sound, [address for _, address in doors])
+        self.pictures: queue.Queue = queue.Queue(maxsize=max(8, encodes[0]["settings"]["fps"] // 2))
+        self.sound: queue.Queue = queue.Queue(maxsize=self.pictures.maxsize + 8)
+        try:
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                         bufsize=0, creationflags=program.LIVE_FLAGS)
+        except OSError:
+            for d in [door] + [d for d, _ in doors]:
+                d.close()
+            raise
+        jobs = [(self._write_pictures, ()), (self._write_sound, (door,)), (self._read_progress, ()),
+                (self._read_errors, ())] + [(self._read_out, (i, d)) for i, (d, _) in enumerate(doors)]
+        self.threads = [threading.Thread(target=f, args=a, daemon=True, name="imk-stream-encoder") for f, a in jobs]
+        for t in self.threads:
+            t.start()
+
+    @property
+    def alive(self) -> bool:
+        return self.proc.poll() is None
+
+    def put(self, frame, pcm):
+        """Called by the program's clock; never waits. A skipped moment loses picture and sound alike."""
+        if self.pictures.full() or self.sound.full():
+            self.skipped += bool(self.progress)  # while it starts up nothing is lost: the stream begins after
+            return
+        self.pictures.put_nowait(frame)
+        self.sound.put_nowait(pcm)
+
+    def _next(self, box):
+        while not self.stopping.is_set() and self.alive:
+            try:
+                return box.get(timeout=0.2)
+            except queue.Empty:
+                continue
+        return None
+
+    def _write_pictures(self):
+        try:
+            while (frame := self._next(self.pictures)) is not None:
+                view = memoryview(frame)
+                while view:
+                    view = view[self.proc.stdin.write(view):]
+        except (OSError, ValueError):
+            pass
+
+    def _write_sound(self, door):
+        conn = program.accept(door, lambda: self.alive and not self.stopping.is_set())
+        if conn is None:
+            return
+        with conn:
+            try:
+                while (pcm := self._next(self.sound)) is not None:
+                    conn.sendall(pcm)
+            except OSError:
+                pass
+
+    def _read_out(self, index, door):
+        conn = program.accept(door, lambda: self.alive and not self.stopping.is_set())
+        if conn is None:
+            return
+        with conn, conn.makefile("rb") as stream:
+            try:
+                rtmp.read_flv(stream.read, lambda kind, ts, data: self.on_tag(index, kind, ts, data))
+            except (OSError, ValueError):
+                pass
+
+    def _read_progress(self):
+        block = {}
+        try:
+            for raw in self.proc.stdout:
+                key, _, value = raw.decode("ascii", "replace").strip().partition("=")
+                if key:
+                    block[key] = value
+                if key == "progress":
+                    self.progress, block = block, {}
+        except (OSError, ValueError):
+            pass
+
+    def _read_errors(self):
+        try:
+            for raw in self.proc.stderr:
+                self.note(raw.decode("utf-8", "replace"))
+        except (OSError, ValueError):
+            pass
+
+    def stop(self):
+        self.stopping.set()
+        program.end(self.proc)
+        for t in self.threads:
+            t.join(5)
+
+
+class Destination:
+    """One service: its own connection, queue and retries. Nothing it does can hold up another one."""
+
+    MOST_MS = 4000   # a slower connection than this loses pictures up to the next keyframe
+    HANG_UPS = 3     # hang-ups while starting before the key is taken to be wrong
+    WAS_LIVE = 10    # more patience when it worked before: services keep the lost session for a while
+
+    def __init__(self, name, server, key, settings, scrub, note, held, max_backoff, max_reconnects):
+        self.name, self.server, self.key, self.settings = name, server, key, settings
+        self.scrub, self.note, self.held = scrub, note, held
+        self.max_backoff, self.max_reconnects = max_backoff, max_reconnects
+        self.state, self.error = "connecting", ""
+        self.reconnects = self.dropped = self.sent = 0
+        self.live_since, self.was_live = None, False
+        self.rates = collections.deque()
+        self.box, self.ready = collections.deque(), threading.Condition()
+        self.waiting = True  # for a keyframe
+        self.setup: dict = {}
+        self.stopping = threading.Event()
+        self.thread = threading.Thread(target=self._run, name="imk-stream-" + name, daemon=True)
+
+    def put(self, kind, ts, data):
+        setup, start = rtmp.is_setup(kind, data), rtmp.is_keyframe(kind, data)
+        with self.ready:
+            if setup:
+                self.setup[kind] = data
+            if self.state != "live":
+                return
+            if self.waiting:
+                if not start:
+                    return
+                self.waiting = False
+            if self.box and ts - self.box[0][1] > self.MOST_MS:
+                self.dropped += sum(1 for k, _, _ in self.box if k == rtmp.VIDEO) + (kind == rtmp.VIDEO)
+                self.box.clear()
+                self.waiting = True
+                return
+            self.box.append((kind, ts, data))
+            self.ready.notify()
+
+    def _run(self):
+        backoff, hang_ups = 1.0, 0
+        while not self.stopping.is_set():
+            if self.held():
+                self.state = "held"  # a privacy stop: no new connection until a scene is picked again
+                self.stopping.wait(0.2)
+                continue
+            self.state = "connecting" if not self.reconnects else "reconnecting"
+            conn, began = rtmp.Connection(self.server, self.key, self.stopping), None
+            try:
+                conn.open()
+                began = self.live_since = time.time()
+                hang_ups = 0
+                with self.ready:
+                    self.box.clear()
+                    self.waiting, self.state, self.error, self.was_live = True, "live", "", True
+                self.note(f"{self.name}: live.")
+                self._send(conn)
+            except rtmp.Stopped:
+                break
+            except rtmp.Refused as exc:
+                hang_ups += 1
+                self._failed(exc)
+                if (exc.certain and not self.was_live) or hang_ups >= (self.WAS_LIVE if self.was_live else self.HANG_UPS):
+                    self.state = "failed"
+                    self.note(f"{self.name}: refused, not trying again: {self.error}")
+                    return
+            except OSError as exc:
+                self._failed(exc)
+            finally:
+                conn.close()
+                self.live_since = None
+            if self.stopping.is_set():
+                break
+            if began and time.time() - began > 60:
+                backoff = 1.0  # a long healthy run starts the backoff over
+            if self.reconnects >= self.max_reconnects:
+                self.state = "failed"
+                self.note(f"{self.name}: gave up after {self.reconnects} reconnects.")
+                return
+            self.reconnects += 1
+            self.state = "reconnecting"
+            self.note(f"{self.name}: {self.error} Trying again in {backoff:.0f}s.")
+            self.stopping.wait(backoff)
+            backoff = min(backoff * 2, self.max_backoff)
+        self.state = "stopped"
+
+    def _failed(self, exc):
+        with self.ready:
+            self.state = "reconnecting"
+            self.box.clear()
+        self.error = self.scrub(str(exc) or type(exc).__name__)[:200]
+
+    def _send(self, conn):
+        base, last = None, conn.sent
+        while not self.stopping.is_set():
+            with self.ready:
+                if not self.box:
+                    self.ready.wait(0.2)
+                item = self.box.popleft() if self.box else None
+                setup = dict(self.setup)
+            if item is None:
+                conn.pump()
+                continue
+            kind, ts, data = item
+            if base is None:  # the first keyframe: stream info and codec setup go ahead of it
+                base = ts
+                if rtmp.DATA in setup:
+                    conn.send(rtmp.DATA, 0, rtmp.amf("@setDataFrame") + setup[rtmp.DATA])
+                for k in (rtmp.VIDEO, rtmp.AUDIO):
+                    if k in setup:
+                        conn.send(k, 0, setup[k])
+            if kind != rtmp.DATA:
+                conn.send(kind, max(0, ts - base), data)
+            now = time.monotonic()
+            self.rates.append((now, conn.sent - last))
+            self.sent += conn.sent - last
+            last = conn.sent
+            while self.rates and now - self.rates[0][0] > 5:
+                self.rates.popleft()
+
+    def stop(self):
+        self.stopping.set()
+        with self.ready:
+            self.ready.notify_all()
+
+    def info(self) -> dict:
+        rates, box = list(self.rates), list(self.box)
+        span = rates[-1][0] - rates[0][0] if len(rates) > 1 else 0
+        live = self.state == "live"
+        behind = box[-1][1] - box[0][1] if len(box) > 1 else 0
+        return dict(name=self.name, state=self.state, error="" if live else self.error,
+                    health=self.state if not live else "congested" if behind > 1000 else "good",
+                    video_kbps=self.settings["video_kbps"], sent_kbps=round(sum(b for _, b in rates) * 8 / 1000 / span)
+                    if live and span > 0.5 else 0, buffer_ms=behind, reconnects=self.reconnects,
+                    dropped_frames=self.dropped, live_s=round(time.time() - self.live_since, 1) if live and self.live_since else 0)
 
 
 LIVE: set = set()  # running Streamers, so shutdown() can end them all
 
 
 def shutdown(timeout: float = 10.0) -> int:
-    """Stop every running stream (plugin unload). Returns how many were stopped."""
+    """Stop every running stream and program (plugin unload). Returns how many streams were stopped."""
     running = list(LIVE)
     for streamer in running:
         streamer.stop(timeout)
+    program.shutdown()
     return len(running)
 
 
 class Streamer:
-    """Runs ffmpeg and restarts it with backoff when it exits (auto-reconnect) until stop()."""
+    """The program, encoded and sent to every target until stop().
 
-    def __init__(self, command: list[str], names: list[str], scrub, log=None,
-                 max_backoff: float = 30.0, max_reconnects: int = 50, rejoin_after: float = 60.0,
-                 target_kbps: int | None = None):
-        self.target_kbps = target_kbps
-        self.command, self.names, self.scrub, self.log = command, list(names), scrub, log or (lambda _m: None)
-        self.max_backoff, self.max_reconnects, self.rejoin_after = max_backoff, max_reconnects, rejoin_after
-        self._stop = threading.Event()
-        self._lock = threading.Lock()
-        self._proc = None
-        self.started_at = time.time()
-        self.reconnects = 0
-        self.state = "starting"
-        self.progress: dict = {}
-        self.dropped: dict[int, float] = {}  # tee slave index -> when it dropped
+    ``targets``: [{name, server, key}]; ``plan``: profiles.plan() for those names. The encoder is started
+    again when it ends; each target connects, retries and gives up on its own.
+    """
+
+    ENCODER_TRIES = 5
+
+    def __init__(self, show, targets: list[dict], plan: dict, ffmpeg: str, encoder: str, scrub=lambda s: s, log=None,
+                 max_backoff: float = 30.0, max_reconnects: int = 50):
+        self.show, self.plan, self.ffmpeg, self.encoder_name = show, plan, ffmpeg, encoder
+        self.scrub, self.log = scrub, log or (lambda _m: None)
         self.errors: list[str] = []
+        self.started_at, self.ended = time.time(), None
+        self.encoder = None
+        self.restarts = self.skipped = 0
+        self.frames = 0
+        self.offset, self.last_ts = 0, 0
+        self.setup_lock = threading.Lock()
+        rows = {r["service"]: r for r in plan["services"]}
+        self.targets = [Destination(t["name"], t["server"], t["key"], rows[t["name"]], scrub, self._note,
+                                    lambda: bool(show.privacy), max_backoff, max_reconnects) for t in targets]
+        self.groups = [[t for t in self.targets if rows[t.name]["encode"] == i] for i in range(len(plan["encodes"]))]
+        self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="imk-stream", daemon=True)
 
     def start(self):
@@ -189,142 +454,143 @@ class Streamer:
         return self
 
     def stop(self, timeout: float = 10.0):
-        """End the stream: ffmpeg is killed, the supervisor and reader threads have exited on return."""
+        """End the stream: no ffmpeg and no thread of it is left on return."""
         self._stop.set()
-        with self._lock:
-            proc = self._proc
-        if proc and proc.poll() is None:
-            proc.terminate()
+        for t in self.targets:
+            t.stop()
         self._thread.join(timeout)
-        if proc and proc.poll() is None:  # ponytail: terminate is TerminateProcess on Windows; belt and braces
-            proc.kill()
-            proc.wait(5)
-        self.state = "stopped"
+        self.ended = "stopped"
         LIVE.discard(self)
 
     @property
     def alive(self) -> bool:
         return self._thread.is_alive()
 
+    @property
+    def state(self) -> str:
+        if self.ended:
+            return self.ended
+        states = [t.state for t in self.targets]
+        if "live" in states:
+            return "live"
+        if any(t.was_live or t.reconnects for t in self.targets):
+            return "reconnecting"
+        return "starting"
+
+    def wait_connected(self, timeout: float) -> bool:
+        """Until every target is live or has failed for good; True when at least one is live."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end and self.alive and any(t.state in ("connecting", "held") for t in self.targets):
+            time.sleep(0.05)
+        return self.state == "live"
+
     def _note(self, line: str):
-        line = self.scrub(line.strip())
-        if not line:
-            return
-        m = _SLAVE_FAILED.search(line)
-        if m:
-            self.dropped.setdefault(int(m.group(1)), time.time())
-        self.errors = (self.errors + [line])[-20:]
-        self.log("stream: " + line)
+        line = self.scrub(str(line).strip())
+        if line:
+            self.errors = (self.errors + [line])[-20:]
+            self.log("stream: " + line)
 
-    def _read_progress(self, proc):
-        block = {}
-        for raw in proc.stdout:
-            key, _, value = raw.strip().partition("=")
-            if not key:
-                continue
-            block[key] = value
-            if key == "progress":
-                self.progress = block
-                if self.state != "live":
-                    self.state = "live"
-                block = {}
+    def _tag(self, encode, kind, ts, data):
+        ts += self.offset  # an encoder that was started again begins at 0; services want time to go on
+        self.last_ts = max(self.last_ts, ts)
+        for t in self.groups[encode]:
+            t.put(kind, ts, data)
 
-    def _read_errors(self, proc):
-        for raw in proc.stderr:
-            self._note(raw)
+    def _encode(self) -> bool:
+        self.offset = self.last_ts + 40 if self.last_ts else 0
+        try:
+            self.encoder = Encoder(self.ffmpeg, self.plan["encodes"], self.encoder_name, self._tag, self._note)
+        except OSError as exc:
+            self._note(f"ffmpeg did not start: {type(exc).__name__}")
+            return False
+        self.show.sinks.append(self.encoder)
+        return True
+
+    def _drop_encoder(self):
+        encoder, self.encoder = self.encoder, None
+        if encoder:
+            if encoder in self.show.sinks:
+                self.show.sinks.remove(encoder)
+            encoder.stop()
+            self.skipped += encoder.skipped
 
     def _run(self):
         try:
             self._supervise()
+        except Exception as exc:  # whatever went wrong, nothing of the stream may keep running
+            self._note(f"The stream ended: {type(exc).__name__}")
+            self.ended = "failed"
         finally:
-            LIVE.discard(self)  # stopped, gave up or failed to start: nothing of it keeps running
+            for t in self.targets:
+                t.stop()
+            self._drop_encoder()
+            for t in self.targets:
+                if t.thread.ident:
+                    t.thread.join(5)
+            self.show.stop()
+            LIVE.discard(self)
 
     def _supervise(self):
-        backoff = 1.0
-        while not self._stop.is_set():
-            began = time.time()
-            self.dropped = {}
-            try:
-                proc, feed = wayland.popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                           stderr=subprocess.PIPE, text=True, errors="replace",
-                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            except wayland.PortalUnavailable as exc:
-                self._note(str(exc))
-                self.state = "failed"
+        if not self._encode():
+            self.ended = "failed"
+            return
+        for t in self.targets:
+            t.thread.start()
+        quick, began = 0, time.monotonic()
+        while not self._stop.wait(0.2):
+            if all(t.state == "failed" for t in self.targets):
+                self.ended = "failed"
                 return
-            except OSError as exc:
-                self._note(f"ffmpeg did not start: {type(exc).__name__}")
-                self.state = "failed"
+            if not self.show.running:
+                self._note("The program ended.")
+                self.ended = "failed"
                 return
-            with self._lock:
-                self._proc = proc
-            readers = [threading.Thread(target=f, args=(proc,), daemon=True, name="imk-stream-reader")
-                       for f in (self._read_progress, self._read_errors)]
-            for t in readers:
-                t.start()
-            while True:
-                try:
-                    code = proc.wait(1)
-                    break
-                except subprocess.TimeoutExpired:
-                    if self._stop.is_set():  # also covers a stop() that raced this Popen
-                        proc.kill()
-                    # tee never re-adds a dropped slave: after rejoin_after, restart so it comes back.
-                    # ponytail: costs the healthy targets a ~2 s blip; per-target relays if that matters.
-                    elif (self.dropped and len(self.dropped) < len(self.names)
-                            and time.time() - min(self.dropped.values()) >= self.rejoin_after):
-                        self._note("Restarting to bring dropped targets back.")
-                        proc.terminate()
-            for t in readers:
-                t.join(5)
-            for pipe in (proc.stdin, proc.stdout, proc.stderr):
-                try:
-                    pipe.close()
-                except OSError:
-                    pass
-            if feed:  # a reconnect opens a fresh one (the restore token keeps it silent)
-                feed.close()
-            if self._stop.is_set():
-                break
-            if time.time() - began > 60:
-                backoff = 1.0  # a long healthy run starts the backoff over
-            if self.reconnects >= self.max_reconnects:
-                self.state = "failed"
-                self._note(f"Gave up after {self.reconnects} reconnects.")
+            if self.encoder.alive:
+                continue
+            quick = 0 if time.monotonic() - began > 60 else quick + 1
+            self._note("The encoder stopped (%s); starting it again." % self.encoder.proc.returncode)
+            self._drop_encoder()
+            if quick >= self.ENCODER_TRIES or self._stop.wait(min(2 ** quick, 10) / 2):
+                self.ended = None if self._stop.is_set() else "failed"
                 return
-            self.reconnects += 1
-            self.state = "reconnecting"
-            self._note(f"ffmpeg exited ({code}); reconnecting in {backoff:.0f}s.")
-            if self._stop.wait(backoff):
-                break
-            backoff = min(backoff * 2, self.max_backoff)
-        self.state = "stopped"
+            began, self.restarts = time.monotonic(), self.restarts + 1
+            if not self._encode():
+                self.ended = "failed"
+                return
+        self.ended = "stopped"
 
     def stats(self) -> dict:
-        p = self.progress
+        encoder, state = self.encoder, self.state
+        p = encoder.progress if encoder else {}
+
         def num(key, cast=float):
             try:
-                return cast(p.get(key, "").replace("kbits/s", "").replace("x", "").strip())
+                return cast(p.get(key, "").replace("x", "").strip())
             except ValueError:
                 return None
-        out_us = num("out_time_us", int) or num("out_time_ms", int)
-        speed = num("speed")
-        if self.state != "live":
-            health = self.state
-        elif self.dropped:
+        rows = [t.info() for t in self.targets]
+        live = [r for r in rows if r["state"] == "live"]
+        speed, fps = num("speed"), num("fps")
+        behind = encoder.pictures.qsize() >= encoder.pictures.maxsize - 2 if encoder else False
+        if state != "live":
+            health = state
+        elif len(live) < len(rows):
             health = "degraded"  # some targets are down, the rest are live
-        elif speed is not None and speed < 0.9:
+        elif behind or (speed is not None and speed < 0.9 and time.time() - self.started_at > 15):
             health = "slow"  # the encoder can't keep up: pick a lower preset
+        elif any(r["health"] == "congested" for r in live):
+            health = "congested"  # the upload can't keep up
         else:
             health = "good"
+        out_us = num("out_time_us", int)
         return dict(
-            state=self.state, health=health, uptime_s=round(time.time() - self.started_at, 1),
-            reconnects=self.reconnects, fps=num("fps"), frames=num("frame", int),
-            # tee reports bitrate=N/A; the encoder runs CBR at the preset's rate, so that is shown instead.
-            bitrate_kbps=num("bitrate") or self.target_kbps,
-            dropped_frames=num("drop_frames", int), duplicated_frames=num("dup_frames", int),
-            speed=speed, out_time_s=round(out_us / 1e6, 1) if out_us else None,
-            targets=[dict(name=n, state="dropped" if i in self.dropped else self.state)
-                     for i, n in enumerate(self.names)],
-            recent_errors=list(self.errors[-5:]),
+            state=state, health=health, uptime_s=round(time.time() - self.started_at, 1),
+            reconnects=sum(r["reconnects"] for r in rows), fps=fps, frames=num("frame", int),
+            bitrate_kbps=sum(r["sent_kbps"] for r in rows),
+            dropped_frames=sum(r["dropped_frames"] for r in rows),
+            skipped_frames=self.skipped + (encoder.skipped if encoder else 0) + self.show.late,
+            encoder=self.encoder_name, encoder_restarts=self.restarts, encodes=len(self.plan["encodes"]),
+            upload_needed_kbps=self.plan["upload_needed_kbps"], speed=speed,
+            out_time_s=round(out_us / 1e6, 1) if out_us else None, targets=rows,
+            recent_errors=list(self.errors[-5:]), program=self.show.info(),
         )

@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import threading
 
-from . import engine, targets
+from . import engine, inputs, profiles, program, targets
+
+OPTIONS = "stream.options"
+CONNECT_WAIT = 12.0  # how long Go live waits to say which services really took the stream
 
 
 def shutdown() -> int:
@@ -15,7 +18,7 @@ def shutdown() -> int:
     return engine.shutdown()
 
 
-def build(api, core) -> dict:
+def build(api, core, actions=None) -> dict:
     def _secrets():
         from backend.agent.secrets import get_key_fresh, set_key
         return get_key_fresh, set_key
@@ -25,7 +28,42 @@ def build(api, core) -> dict:
         return targets.Targets(core.data, get_key, set_key)
 
     lock = threading.Lock()
-    live = {"streamer": None, "keys": [], "preset": None}
+    live = {"streamer": None, "preset": None}
+
+    def _options() -> dict:
+        saved = core.data.get(OPTIONS)
+        saved = saved if isinstance(saved, dict) else {}
+        return dict(share=saved.get("share") or "auto", max_kbps=dict(saved.get("max_kbps") or {}),
+                    audio=[dict(a) for a in saved.get("audio") or []])
+
+    def _fail(code, text):
+        return dict(ok=False, code=code, error=str(text))
+
+    def _show(preset, source, overlay, ffmpeg):
+        """The running program when it already shows this preset, else a new one with the source on it."""
+        p = profiles.preset(preset)
+        show = program.current()
+        fits = show and (show.w, show.h, show.fps) == (p["width"], p["height"], p["fps"])
+        if fits and source is None and not overlay:
+            return show
+        spec = inputs.scene(core, source, p["width"], p["height"], p["fps"], overlay)
+        if not fits:
+            if show:
+                show.stop()
+            show = program.set_main(program.Program(ffmpeg, p["width"], p["height"], p["fps"], api.log).start())
+            show.cover_spec = lambda: inputs.privacy_scene(core, p["width"], p["height"], p["fps"])
+            show.set_sounds(inputs.sounds(ffmpeg, _options()["audio"]))
+        try:
+            show.switch(spec)
+        except RuntimeError:
+            if not fits:
+                show.stop()
+            raise
+        return show
+
+    def _on_air():
+        streamer = live["streamer"]
+        return streamer if streamer and streamer.state not in ("stopped", "failed") else None
 
     def imk_stream_targets() -> dict:
         """List live-stream targets (YouTube, Twitch, Kick, custom): on/off, server and whether a key is saved."""
@@ -36,49 +74,164 @@ def build(api, core) -> dict:
         try:
             return dict(ok=True, target=_targets().set(service, enabled=enabled, server=server))
         except ValueError as exc:
-            return dict(ok=False, code="invalid_arguments", error=str(exc))
+            return _fail("invalid_arguments", exc)
+
+    def imk_stream_options(share: str = "", max_kbps=None, audio=None) -> dict:
+        """Read or change how streams are sent. share: auto | separate | common (one encode at the rate
+        every service takes). max_kbps: {service: highest video kbps}, 0 clears it. audio: the sound
+        inputs, a list of {id, label, kind: desktop | app | mic | file, device?, window?, path?, gain_db,
+        mute, delay_ms}; [] sends only the scene's own sound. A running program takes new inputs at once."""
+        now = _options()
+        try:
+            if share:
+                if share not in profiles.SHARE:
+                    raise ValueError("share is auto, separate or common.")
+                now["share"] = share
+            for service, kbps in dict(max_kbps or {}).items():
+                if service not in profiles.RULES:
+                    raise ValueError("Service must be one of " + ", ".join(profiles.RULES) + ".")
+                if int(kbps or 0) > 0:
+                    now["max_kbps"][service] = max(500, min(50000, int(kbps)))
+                else:
+                    now["max_kbps"].pop(service, None)
+            if audio is not None:
+                now["audio"] = inputs.clean_sounds(audio)
+                show = program.current()
+                if show:
+                    show.set_sounds(inputs.sounds(show.ffmpeg, now["audio"]))
+        except (TypeError, ValueError) as exc:
+            return _fail("invalid_arguments", exc)
+        if share or max_kbps or audio is not None:
+            core.data.put(OPTIONS, now)
+        return dict(ok=True, options=now, sound_choices=inputs.sound_choices())
+
+    def imk_stream_profiles(preset: str = "1080p30", services=None, share: str = "") -> dict:
+        """What each service will get with a preset (codec, constant bitrate, keyframes, its limit), how many
+        encodes that takes and the upload speed needed. Without services: the ones turned on, else all."""
+        now = _options()
+        try:
+            chosen = list(services or [r["service"] for r in _targets().list() if r["enabled"]] or profiles.RULES)
+            plan = profiles.plan(chosen, preset, share or now["share"], now["max_kbps"])
+        except (TypeError, ValueError) as exc:
+            return _fail("invalid_arguments", exc)
+        return dict(ok=True, presets=profiles.PRESETS, **plan)
 
     def imk_stream_start(preset: str = "1080p30", source=None, overlay=None, services=None) -> dict:
-        """Go live: stream to every enabled target (or the services listed) with one ffmpeg, auto-reconnecting.
+        """Go live to every enabled target (or the services listed), each with settings it takes and its own
+        connection. Answers once the services took the stream or refused it.
 
-        preset: 720p30 | 1080p30 | 1080p60. source: {kind: screen|file|test, path?, window?}.
-        overlay: a rendered motion scene {path, x?, y?} (alpha .webm/.mov or .png) drawn on top.
+        preset: 720p30 | 1080p30 | 1080p60. source: {kind: screen|window|scene|file|test, path?, window?, name?};
+        empty keeps the scene of a running preview. overlay: a rendered motion scene {path, x?, y?}
+        (alpha .webm/.mov or .png) drawn on top.
         """
+        keys = []
         with lock:
-            if live["streamer"] and live["streamer"].state not in ("stopped", "failed"):
-                return dict(ok=False, code="already_live", error="A stream is already running; stop it first.")
-            names, urls, keys = _targets().resolve(services or None)
-            if not urls:
-                return dict(ok=False, code="no_targets",
-                            error="Turn on a target and save its stream key in Settings → Island Media Kit first.")
+            if _on_air():
+                return _fail("already_live", "A stream is already running; stop it first.")
+            chosen = _targets().resolve(services or None)
+            keys = [t["key"] for t in chosen]
+            if not chosen:
+                return _fail("no_targets", "Turn on a target and save its stream key in Settings → Island Media Kit first.")
+            now = _options()
             try:
+                plan = profiles.plan([t["name"] for t in chosen], preset, now["share"], now["max_kbps"])
                 ffmpeg = engine.find_ffmpeg()
-                cmd = engine.build_command(ffmpeg, urls, preset=preset, source=source, overlay=overlay,
-                                           encoder=engine.pick_encoder(ffmpeg))
+                encoder = engine.pick_encoder(ffmpeg)
+                show = _show(preset, source, overlay, ffmpeg)
             except (ValueError, RuntimeError) as exc:
-                return dict(ok=False, code="invalid_arguments", error=targets.scrub(str(exc), keys))
-            live.update(keys=keys, preset=preset, streamer=engine.Streamer(
-                cmd, names, scrub=lambda s: targets.scrub(s, keys), log=api.log,
-                target_kbps=engine.PRESETS[preset]["bitrate"] + engine.AUDIO_KBPS).start())
-            api.log(f"stream: live to {', '.join(names)} at {preset}")
-            return dict(ok=True, targets=names, preset=preset, message=f"Live to {', '.join(names)}.")
+                return _fail("invalid_arguments", targets.scrub(str(exc), keys))
+            streamer = engine.Streamer(show, chosen, plan, ffmpeg, encoder, log=api.log,
+                                       scrub=lambda s: targets.scrub(s, keys)).start()
+            live.update(preset=preset, streamer=streamer)
+        labels = {name: spec["label"] for name, spec in targets.SERVICES.items()}
+        streamer.wait_connected(CONNECT_WAIT)
+        rows = [t.info() for t in streamer.targets]
+        on = [labels[r["name"]] for r in rows if r["state"] == "live"]
+        rest = [labels[r["name"]] + (": " + r["error"] if r["error"] else " is still connecting") for r in rows
+                if r["state"] != "live"]
+        if streamer.state in ("failed", "stopped"):
+            why = "; ".join(rest) or (streamer.errors or ["the stream ended."])[-1]
+            return dict(_fail("not_live", "Not live. " + why), targets=[r["name"] for r in rows], services=rows)
+        message = ("Live to " + ", ".join(on) + "." if on else "Not live yet.") + (" " + "; ".join(rest) + "." if rest else "")
+        return dict(ok=True, targets=[t["name"] for t in chosen], live=[r["name"] for r in rows if r["state"] == "live"],
+                    services=rows, preset=preset, message=message.replace("..", "."))
 
     def imk_stream_stop() -> dict:
         """End the live stream on every target."""
         with lock:
-            streamer = live["streamer"]
-            if not streamer or streamer.state in ("stopped", "failed"):
+            streamer = _on_air()
+            if not streamer:
                 return dict(ok=True, message="Not live.")
             streamer.stop()
             return dict(ok=True, stats=streamer.stats(), message="Stream ended.")
 
     def imk_stream_status() -> dict:
-        """Live-stream health: state, fps, bitrate, dropped frames, reconnects and each target's state."""
+        """Live-stream health: state, fps, bitrate, dropped frames, reconnects, sound levels and, for each
+        target, its state, what it is sent, how far behind it is and why it is down."""
         streamer = live["streamer"]
         if not streamer:
-            return dict(ok=True, state="offline")
+            show = program.current()
+            return dict(ok=True, state="offline", **({"program": show.info()} if show else {}))
         return dict(ok=True, preset=live["preset"], **streamer.stats())
 
+    def imk_stream_preview(on=None, preset: str = "1080p30", source=None, overlay=None, width: int = 480) -> dict:
+        """See what viewers get. on=true starts the program without going live (source as in
+        imk_stream_start), on=false ends it; empty returns the current picture and sound levels.
+        The picture is taken from the frames that are sent, not drawn again."""
+        with lock:
+            try:
+                if on is False:
+                    show = program.current()
+                    if show and not _on_air():
+                        show.stop()
+                    return dict(ok=True, running=bool(_on_air()))
+                show = program.current()
+                if on:
+                    if _on_air():
+                        return _fail("already_live", "The stream is running; change scenes instead.")
+                    if show is None and source is None:
+                        source = {"kind": "screen"}
+                    show = _show(preset, source, overlay, engine.find_ffmpeg())
+                if show is None:
+                    return dict(ok=True, running=False)
+                return dict(ok=True, running=True, live=bool(_on_air()), image=show.preview(int(width)),
+                            program=show.info())
+            except (TypeError, ValueError, RuntimeError) as exc:
+                return _fail("invalid_arguments", exc)
+
+    def imk_stream_privacy(on: bool = True, reason: str = "") -> dict:
+        """Hide everything at once: viewers see the privacy scene (or a grey picture) and hear nothing, and
+        no service is connected again until a scene is picked. on=false returns to the last scene."""
+        show = program.current()
+        if show is None:
+            return _fail("not_running", "Nothing is being shown.")
+        if on:
+            show.hide(reason or "Hidden by you.")
+            return dict(ok=True, program=show.info())
+        if show.privacy:
+            if not show.back:
+                return _fail("pick_a_scene", "Pick a scene to end privacy.")
+            try:
+                show.switch(show.back())  # a window that is gone is refused here
+            except (ValueError, RuntimeError) as exc:
+                return _fail("scene_failed", exc)
+        return dict(ok=True, program=show.info())
+
+    def imk_stream_level(id: str = "master", gain_db=None, mute=None, delay_ms=None) -> dict:
+        """Change one sound while live: its id from the status ("master" for the whole mix, "scene" for the
+        scene's own sound), gain_db -60..24, mute, delay_ms 0..2000."""
+        show = program.current()
+        if show is None:
+            return _fail("not_running", "Nothing is being shown.")
+        try:
+            return dict(ok=True, sound=show.set_level(str(id), gain_db, mute, delay_ms))
+        except (TypeError, ValueError) as exc:
+            return _fail("invalid_arguments", exc)
+
+    # The scenes feature registers these: features.py writes their tools, panel calls and nodes by itself.
+    core.stream_extras = dict(imk_stream_options=imk_stream_options, imk_stream_profiles=imk_stream_profiles,
+                              imk_stream_preview=imk_stream_preview, imk_stream_privacy=imk_stream_privacy,
+                              imk_stream_level=imk_stream_level)
     return dict(imk_stream_targets=imk_stream_targets, imk_stream_target_set=imk_stream_target_set,
                 imk_stream_start=imk_stream_start, imk_stream_stop=imk_stream_stop,
                 imk_stream_status=imk_stream_status)

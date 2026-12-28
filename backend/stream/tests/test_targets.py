@@ -31,11 +31,9 @@ def test_resolve_enabled_and_custom_server():
     tg.set("youtube", enabled=True, key="yt-key-1")
     tg.set("kick", enabled=False, key="kick-key")
     tg.set("custom", enabled=True, key="ck")  # no server yet: skipped
-    names, urls, _ = tg.resolve()
-    assert names == ["youtube"] and urls == ["rtmps://a.rtmps.youtube.com:443/live2/yt-key-1"]
+    assert tg.resolve() == [dict(name="youtube", server="rtmps://a.rtmps.youtube.com:443/live2", key="yt-key-1")]
     tg.set("custom", server="rtmp://127.0.0.1:1935/live")
-    assert tg.resolve(["custom", "kick"])[1] == ["rtmps://fa723fc1b171.global-contribute.live-video.net:443/app/kick-key",
-                                                 "rtmp://127.0.0.1:1935/live/ck"]
+    assert [(r["name"], r["key"]) for r in tg.resolve(["custom", "kick"])] == [("kick", "kick-key"), ("custom", "ck")]
     with pytest.raises(ValueError):
         tg.set("custom", server="http://x")
     with pytest.raises(ValueError):

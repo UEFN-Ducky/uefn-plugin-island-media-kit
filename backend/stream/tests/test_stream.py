@@ -1,15 +1,20 @@
-"""Streaming against local ffmpeg RTMP listeners. Run: py -3 -m pytest backend/stream/tests -q"""
+"""Streaming against local RTMP receivers. Run: py -3 -m pytest backend/stream/tests -q"""
+import math
 import os
-import shutil
+import re
 import socket
+import struct
 import subprocess
 import sys
+import threading
 import time
+import types
 
+import psutil
 import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-from stream import engine  # noqa: E402
+from stream import engine, profiles, program, rtmp  # noqa: E402
 
 try:
     FFMPEG = engine.find_ffmpeg()
@@ -29,10 +34,11 @@ class Listener:
 
     def __init__(self, tmp_path, name, port=None):
         self.port = port or free_port()
-        self.url = f"rtmp://127.0.0.1:{self.port}/live/secretkey-{name}"
+        self.server, self.key = f"rtmp://127.0.0.1:{self.port}/live", f"secretkey-{name}"
         self.out = tmp_path / f"{name}-{time.time_ns()}.flv"
         self.proc = subprocess.Popen([FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-listen", "1",
-                                      "-i", self.url, "-c", "copy", "-f", "flv", str(self.out)],
+                                      "-i", f"{self.server}/{self.key}", "-c", "copy", "-flush_packets", "1",
+                                      "-f", "flv", str(self.out)],
                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(1.0)
 
@@ -43,92 +49,280 @@ class Listener:
         self.proc.kill()
         self.proc.wait(5)
 
+    def finish(self):
+        """After the stream ended: the server closes its file by itself."""
+        try:
+            self.proc.wait(8)
+        except subprocess.TimeoutExpired:
+            self.kill()
+        return self.out
+
+
+class Refuser:
+    """A service that answers publish with ``code``, or hangs up when ``code`` is empty."""
+
+    def __init__(self, code="NetStream.Publish.BadName"):
+        self.code, self.tries = code, 0
+        self.door = socket.create_server(("127.0.0.1", 0))
+        self.server, self.key = "rtmp://127.0.0.1:%d/live" % self.door.getsockname()[1], "secretkey-wrong"
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        while True:
+            try:
+                sock = self.door.accept()[0]
+            except OSError:
+                return
+            self.tries += 1
+            c = rtmp.Connection(self.server, "")
+            c.sock, c.chunk_in = sock, rtmp.CHUNK
+            sock.setblocking(False)
+            try:
+                hello = c._need(1537)[1:]
+                c._write(b"\x03" + bytes(1536) + hello)
+                c._need(1536)
+                while True:
+                    got = c._next()
+                    if got is None:
+                        c._fill() or time.sleep(0.01)
+                        continue
+                    values = rtmp.amf_read(got[1]) if got[0] == 20 else [""]
+                    if values[0] in ("connect", "createStream"):
+                        c._message(20, rtmp.amf("_result", values[1], None, 1.0))
+                    elif values[0] == "publish":
+                        if self.code:
+                            c._message(20, rtmp.amf("onStatus", 0, None, dict(
+                                level="error", code=self.code, description="Unknown stream key " + values[3])))
+                        break
+            except (OSError, struct.error):
+                pass
+            time.sleep(0.1)
+            c.close()
+
+    def kill(self):
+        self.door.close()
+
 
 def wait_for(cond, timeout=20.0):
     end = time.time() + timeout
     while time.time() < end:
         if cond():
             return True
-        time.sleep(0.25)
+        time.sleep(0.1)
     return False
 
 
-def start(urls, preset="720p30", overlay=None, **kw):
-    cmd = engine.build_command(FFMPEG, urls, preset=preset, source={"kind": "test"}, overlay=overlay,
-                               encoder=engine.pick_encoder(FFMPEG))
-    return engine.Streamer(cmd, [f"t{i}" for i in range(len(urls))], scrub=lambda s: s, **kw).start()
-
-
-def test_presets_and_command():
-    assert set(engine.PRESETS) == {"720p30", "1080p30", "1080p60"}
-    cmd = engine.build_command("ffmpeg", ["rtmp://a/b/k1", "rtmps://c/d/k2"], preset="1080p60", source={"kind": "test"})
-    assert cmd[cmd.index("-g") + 1] == "120" and "9000k" in cmd
-    assert cmd[-1] == "[f=flv:onfail=ignore]rtmp://a/b/k1|[f=flv:onfail=ignore]rtmps://c/d/k2"
-    with pytest.raises(ValueError):
-        engine.build_command("ffmpeg", ["rtmp://a/b/k"], preset="4k")
-    with pytest.raises(ValueError):
-        engine.build_command("ffmpeg", [], source={"kind": "test"})
-
-
-def test_stats_from_progress_block():
-    s = engine.Streamer(["x"], ["youtube", "twitch"], scrub=lambda t: t, target_kbps=6160)
-    s.state = "live"
-    s.progress = dict(frame="900", fps="30.01", bitrate="N/A", total_size="N/A", out_time_us="30000000",
-                      drop_frames="2", dup_frames="0", speed="1.01x", progress="continue")
-    st = s.stats()
-    assert (st["health"], st["fps"], st["frames"], st["bitrate_kbps"], st["out_time_s"], st["dropped_frames"],
-            st["speed"]) == ("good", 30.01, 900, 6160, 30.0, 2, 1.01)
-    s.progress["speed"] = "0.7x"
-    assert s.stats()["health"] == "slow"
-    s.dropped = {1: 0.0}
-    st = s.stats()
-    assert st["health"] == "degraded" and [t["state"] for t in st["targets"]] == ["live", "dropped"]
-    s.state = "reconnecting"
-    assert s.stats()["health"] == "reconnecting"
-
-
-@pytest.mark.parametrize("preset", sorted(engine.PRESETS))
-def test_rtmp_out_reaches_listener(tmp_path, preset):
-    rx = Listener(tmp_path, "one")
-    s = start([rx.url], preset=preset)
+def start(receivers, preset="720p30", source=None, overlay=None, share="auto", names=("youtube", "twitch", "kick"), **kw):
+    p = profiles.PRESETS[preset]
+    show = program.Program(FFMPEG, p["width"], p["height"], p["fps"]).start()
+    spec = engine.simple_scene(source or {"kind": "test"}, p["width"], p["height"], p["fps"], overlay)
     try:
-        assert wait_for(lambda: s.stats()["state"] == "live" and rx.size() > 50_000), (s.stats(), s.errors, rx.size())
-        st = s.stats()
-        assert st["fps"] and st["frames"] > 0 and st["out_time_s"] and st["targets"][0]["state"] == "live"
-    finally:
-        s.stop()
-        rx.kill()
-    assert s.stats()["state"] == "stopped"
+        show.switch(spec)
+    except RuntimeError:
+        show.stop()
+        raise
+    targets = [dict(name=n, server=r.server, key=r.key) for n, r in zip(names, receivers)]
+    keys = [r.key for r in receivers]
+    return engine.Streamer(show, targets, profiles.plan([t["name"] for t in targets], preset, share), FFMPEG,
+                           engine.pick_encoder(FFMPEG), scrub=lambda s: re.sub("|".join(keys), "[key]", s), **kw).start()
 
 
-def test_multistream_one_drop_keeps_the_rest_and_rejoins(tmp_path):
-    a, b = Listener(tmp_path, "a"), Listener(tmp_path, "b")
-    s = start([a.url, b.url], rejoin_after=4.0, max_backoff=1.0)
-    try:
-        assert wait_for(lambda: a.size() > 20_000 and b.size() > 20_000), s.errors
-        a.kill()
-        assert wait_for(lambda: s.stats()["targets"][0]["state"] == "dropped"), s.errors
-        grown = b.size()
-        assert wait_for(lambda: b.size() > grown + 20_000, 3)  # b keeps receiving, same ffmpeg
-        assert s.reconnects == 0 and s.stats()["targets"][1]["state"] == "live"
-        a2 = Listener(tmp_path, "a", port=a.port)
-        try:
-            assert wait_for(lambda: a2.size() > 20_000, 30), s.errors  # rejoined after rejoin_after
-            # b's one-shot `-listen 1` server ends with its session, so only a is checked here.
-            assert s.reconnects == 1 and s.stats()["targets"][0]["state"] == "live"
-        finally:
-            a2.kill()
-    finally:
-        s.stop()
-        b.kill()
+def target(s, i):
+    return s.stats()["targets"][i]
 
 
-def pixel(path, x, y):
-    out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-ss", "1", "-i", str(path),
+def ffprobe_text(path):
+    return subprocess.run([FFMPEG, "-hide_banner", "-i", str(path)], capture_output=True, text=True, errors="replace").stderr
+
+
+def loudness(path, seek=1.0):
+    out = subprocess.run([FFMPEG, "-hide_banner", "-ss", str(seek), "-i", str(path), "-vn", "-af", "volumedetect",
+                          "-f", "null", "-"], capture_output=True, text=True, errors="replace").stderr
+    return float(re.search(r"mean_volume: ([-\d.]+) dB", out)[1])
+
+
+def pixel(path, x, y, seek=1):
+    out = subprocess.run([FFMPEG, "-hide_banner", "-loglevel", "error", "-ss", str(seek), "-i", str(path),
                           "-vf", f"crop=2:2:{x}:{y}", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                          capture_output=True, timeout=30)
     assert len(out.stdout) >= 3, (path.stat().st_size, out.stderr[-500:])
     return tuple(out.stdout[:3])
+
+
+@pytest.mark.parametrize("preset", sorted(engine.PRESETS))
+def test_rtmp_out_reaches_the_receiver_with_picture_and_sound(tmp_path, preset):
+    rx = Listener(tmp_path, "one")
+    s = start([rx], preset=preset, names=("kick",))
+    try:
+        assert wait_for(lambda: s.state == "live" and (s.stats()["out_time_s"] or 0) > 6, 30), (s.stats(), s.errors)
+        st = s.stats()
+        assert st["fps"] and st["frames"] > 0 and target(s, 0)["state"] == "live"
+        assert st["skipped_frames"] < (st["frames"] or 0) / 4, st  # a busy test PC may skip a few
+        assert st["bitrate_kbps"] <= profiles.settings("kick", preset)["video_kbps"] * 1.3
+    finally:
+        s.stop()
+        rx.finish()
+    assert s.stats()["state"] == "stopped"
+    text = ffprobe_text(rx.out)
+    p = engine.PRESETS[preset]
+    assert f"{p['width']}x{p['height']}" in text and "Audio: aac" in text and f"{p['fps']} fps" in text, text
+    assert loudness(rx.out) > -40
+
+
+def test_key_is_never_on_a_command_line(tmp_path):
+    rx = Listener(tmp_path, "hidden")
+    s = start([rx])
+    try:
+        assert wait_for(lambda: s.state == "live"), s.errors
+        for child in psutil.Process().children(recursive=True):
+            if child.pid != rx.proc.pid:
+                assert rx.key not in " ".join(child.cmdline())
+    finally:
+        s.stop()
+        rx.kill()
+
+
+def test_one_drop_leaves_the_rest_alone_and_comes_back(tmp_path):
+    a, b = Listener(tmp_path, "a"), Listener(tmp_path, "b")
+    s = start([a, b], max_backoff=1.0)
+    try:
+        assert wait_for(lambda: a.size() > 20_000 and b.size() > 20_000), s.errors
+        pid = s.encoder.proc.pid
+        a.kill()
+        assert wait_for(lambda: target(s, 0)["state"] == "reconnecting"), s.errors
+        grown = b.size()
+        assert wait_for(lambda: b.size() > grown + 100_000, 5) and target(s, 1)["state"] == "live"
+        assert s.stats()["health"] == "degraded" and s.state == "live"
+        a2 = Listener(tmp_path, "a", port=a.port)
+        try:
+            assert wait_for(lambda: a2.size() > 20_000 and target(s, 0)["state"] == "live", 30), s.errors
+            assert target(s, 1)["reconnects"] == 0 and target(s, 1)["dropped_frames"] == 0
+            assert s.encoder.proc.pid == pid  # nothing was restarted for it
+        finally:
+            a2.kill()
+    finally:
+        s.stop()
+        b.finish()
+    assert "1280x720" in ffprobe_text(b.out)
+
+
+def test_separate_encodes_reach_their_own_service(tmp_path):
+    a, b = Listener(tmp_path, "a"), Listener(tmp_path, "b")
+    s = start([a, b], preset="1080p60")  # YouTube 9,000 and Twitch 6,000
+    try:
+        assert wait_for(lambda: (s.stats()["out_time_s"] or 0) > 8, 40), s.errors
+        assert s.stats()["encodes"] == 2
+        rates = [target(s, i)["sent_kbps"] for i in (0, 1)]
+        assert 6500 < rates[0] < 11000 and 4000 < rates[1] < 7600, rates
+    finally:
+        s.stop()
+        a.kill()
+        b.kill()
+
+
+@pytest.mark.parametrize("code, tries", [("NetStream.Publish.BadName", 1), ("", 3)])
+def test_wrong_key_is_not_tried_forever(tmp_path, code, tries):
+    good, bad = Listener(tmp_path, "good"), Refuser(code)
+    s = start([good, bad], max_backoff=0.2)
+    try:
+        assert wait_for(lambda: target(s, 1)["state"] == "failed"), s.stats()
+        assert bad.tries == tries
+        assert wait_for(lambda: good.size() > 20_000) and target(s, 0)["state"] == "live"
+        time.sleep(1)
+        assert bad.tries == tries and bad.key not in repr(s.stats()) + repr(s.errors)
+        assert "key" in target(s, 1)["error"].lower()
+    finally:
+        s.stop()
+        good.kill()
+        bad.kill()
+
+
+def test_nothing_is_called_live_before_the_service_said_so():
+    s = start([types.SimpleNamespace(server=f"rtmp://127.0.0.1:{free_port()}/live", key="secretkey-x")], max_backoff=1.0)
+    try:
+        assert not s.wait_connected(5) and s.state == "reconnecting"
+    finally:
+        s.stop()
+
+
+def test_a_slow_service_drops_pictures_and_never_blocks():
+    d = engine.Destination("kick", "rtmp://x/live", "k", profiles.settings("kick", "720p30"), str, print, lambda: False, 1, 1)
+    d.state = "live"
+    key, other = b"\x17\x01\x00\x00\x00", b"\x27\x01\x00\x00\x00"
+    d.put(rtmp.VIDEO, 0, other)
+    assert not d.box  # starts at a keyframe
+    for i in range(200):  # nobody sends: 6.6 s pile up
+        d.put(rtmp.VIDEO, i * 33, key if i % 60 == 0 else other)
+    assert d.dropped > 100 and d.box[-1][1] - d.box[0][1] < 4100 and d.box[0][2] == key
+
+
+def test_privacy_stop_hides_picture_and_sound_and_holds_new_connections(tmp_path):
+    rx, gone = Listener(tmp_path, "p"), types.SimpleNamespace(server=f"rtmp://127.0.0.1:{free_port()}/live", key="kkkk")
+    s = start([rx, gone], max_backoff=0.5)
+    try:
+        assert wait_for(lambda: (s.stats()["out_time_s"] or 0) > 3 and target(s, 1)["reconnects"] >= 1, 30), s.errors
+        s.show.hide("Hidden by you.")
+        hidden_at = s.stats()["out_time_s"]
+        assert wait_for(lambda: target(s, 1)["state"] == "held"), s.stats()
+        assert s.state == "live" and s.show.last == s.show.slate
+        tries = target(s, 1)["reconnects"]
+        assert wait_for(lambda: s.stats()["out_time_s"] > hidden_at + 4)
+        assert target(s, 1)["reconnects"] == tries
+    finally:
+        s.stop()
+        rx.finish()
+    late = hidden_at + 2
+    assert max(pixel(rx.out, 640, 360, late)) - min(pixel(rx.out, 640, 360, late)) < 12
+    assert loudness(rx.out, late) < -80
+
+
+def test_encoder_that_dies_is_started_again_and_time_goes_on(tmp_path):
+    rx = Listener(tmp_path, "enc")
+    s = start([rx])
+    try:
+        assert wait_for(lambda: s.state == "live" and s.last_ts > 2000), s.errors
+        s.encoder.proc.kill()
+        before = s.last_ts
+        assert wait_for(lambda: s.restarts == 1 and s.last_ts > before + 2000), s.errors
+        assert target(s, 0)["state"] == "live" and target(s, 0)["reconnects"] == 0
+    finally:
+        s.stop()
+        rx.kill()
+
+
+def test_sound_inputs_are_mixed_with_levels(tmp_path):
+    tone = tmp_path / "tone.wav"
+    subprocess.run([FFMPEG, "-loglevel", "error", "-f", "lavfi", "-i", "sine=1000:d=3", str(tone)], check=True)
+    show = program.Program(FFMPEG, 320, 180, 30).start()
+    try:
+        assert show.info()["master"]["peak_db"] < -90
+        show.set_sounds([program.Input(FFMPEG, ["-re", "-stream_loop", "-1", "-i", str(tone)], id="mic", mic=True)])
+        level = lambda: show.info()["sounds"][0]["peak_db"]  # noqa: E731
+        assert wait_for(lambda: level() > -30, 10), show.info()
+        loud = level()
+        show.set_level("mic", gain_db=-20)
+        assert wait_for(lambda: abs(level() - (loud - 20)) < 2.5, 5), show.info()
+        show.set_level("mic", mute=True)
+        assert wait_for(lambda: show.info()["master"]["peak_db"] < -60, 5)
+    finally:
+        show.stop()
+
+
+def test_clock_keeps_real_time():
+    class Count:
+        n = bytes_ = 0
+
+        def put(self, frame, pcm):
+            self.n += 1
+            self.bytes_ += len(pcm)
+    count, show = Count(), program.Program(FFMPEG, 320, 180, 60)
+    show.sinks.append(count)
+    show.start()
+    began = time.monotonic()
+    time.sleep(3)
+    span, sent = time.monotonic() - began, count.n
+    show.stop()
+    assert abs(sent - span * 60) < 20 and count.bytes_ == count.n * 3200
 
 
 def test_motion_scene_overlay_keeps_alpha(tmp_path):
@@ -139,12 +333,12 @@ def test_motion_scene_overlay_keeps_alpha(tmp_path):
                     "-t", "2", "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-auto-alt-ref", "0", str(scene)],
                    check=True, timeout=60)
     rx = Listener(tmp_path, "ov")
-    s = start([rx.url], overlay={"path": str(scene), "x": 0, "y": 0})
+    s = start([rx], overlay={"path": str(scene), "x": 0, "y": 0})
     try:
-        assert wait_for(lambda: (s.stats()["out_time_s"] or 0) > 2.5, 30), s.errors
+        assert wait_for(lambda: (s.stats()["out_time_s"] or 0) > 4, 30), s.errors
     finally:
         s.stop()
-        rx.kill()
+        rx.finish()
     r, g, b = pixel(rx.out, 50, 50)
     assert r > 200 and g < 60 and b < 60, (r, g, b)  # the overlay is drawn
     assert pixel(rx.out, 300, 50) != pixel(rx.out, 50, 50) and sum(pixel(rx.out, 300, 50)) > 60  # alpha kept
@@ -167,7 +361,6 @@ class FakeApi:
 
 
 def build_actions(monkeypatch):
-    import types
     import stream
     store = {}
     mod = types.ModuleType("backend.agent.secrets")
@@ -178,45 +371,52 @@ def build_actions(monkeypatch):
     monkeypatch.setitem(sys.modules, "backend.agent.secrets", mod)
     monkeypatch.setenv("IMK_FFMPEG", FFMPEG)
     api = FakeApi()
-    actions = stream.build(api, types.SimpleNamespace(data=FakeData()))
-    return api, actions, store
+    core = types.SimpleNamespace(data=FakeData())
+    actions = stream.build(api, core)
+    return api, dict(actions, **core.stream_extras), store
 
 
-def test_actions_go_live_and_keep_keys_out_of_logs(tmp_path, monkeypatch):
+def test_actions_preview_go_live_and_keep_keys_out_of_logs(tmp_path, monkeypatch):
     api, a, store = build_actions(monkeypatch)
     rx = Listener(tmp_path, "act")
-    server, key = rx.url.rsplit("/", 1)
     assert a["imk_stream_start"](preset="720p30", source={"kind": "test"})["code"] == "no_targets"
-    assert a["imk_stream_target_set"](service="custom", enabled=True, server=server)["ok"]
-    store["imk_stream_key_custom"] = key  # what Settings' secret field saves
+    assert a["imk_stream_target_set"](service="custom", enabled=True, server=rx.server)["ok"]
+    store["imk_stream_key_custom"] = rx.key  # what Settings' secret field saves
     assert a["imk_stream_targets"]()["targets"][3]["has_key"] and not api.rpcs
-    out = a["imk_stream_start"](preset="720p30", source={"kind": "test"})
+    assert a["imk_stream_start"](preset="720p30", source={"kind": "screen", "window": ""})["ok"] is False
+    seen = a["imk_stream_preview"](on=True, preset="720p30", source={"kind": "test"})
+    assert seen["running"] and seen["image"].startswith("data:image/png;base64,")
+    show = program.current()
+    out = a["imk_stream_start"](preset="720p30")  # keeps the previewed scene
     try:
-        assert out["ok"] and out["targets"] == ["custom"], out
+        assert out["ok"] and out["live"] == ["custom"] and program.current() is show, out
         assert a["imk_stream_start"](preset="720p30", source={"kind": "test"})["code"] == "already_live"
-        assert wait_for(lambda: a["imk_stream_status"]()["state"] == "live" and rx.size() > 20_000)
-        rx.kill()  # the drop puts the ingest URL into ffmpeg's errors
+        assert wait_for(lambda: rx.size() > 20_000)
+        assert a["imk_stream_privacy"]()["program"]["privacy"]
+        assert a["imk_stream_privacy"](on=False)["program"]["privacy"] == ""
+        rx.kill()
         assert wait_for(lambda: a["imk_stream_status"]()["reconnects"] >= 1)
         status = a["imk_stream_status"]()
     finally:
         a["imk_stream_stop"]()
-    everything = repr(status) + repr(api.logs) + repr(a["imk_stream_targets"]())
-    assert key not in everything, everything
-    assert a["imk_stream_status"]()["state"] == "stopped"
+    everything = repr(status) + repr(api.logs) + repr(a["imk_stream_targets"]()) + repr(out)
+    assert rx.key not in everything, everything
+    assert a["imk_stream_status"]()["state"] == "stopped" and program.current() is None
 
 
-def test_auto_reconnect_after_listener_drops(tmp_path):
-    rx = Listener(tmp_path, "re")
-    s = start([rx.url], max_backoff=1.0)
-    try:
-        assert wait_for(lambda: rx.size() > 20_000)
-        rx.kill()
-        assert wait_for(lambda: s.reconnects >= 1), s.errors
-        rx2 = Listener(tmp_path, "re", port=rx.port)
-        try:
-            assert wait_for(lambda: rx2.size() > 20_000, 40), s.errors
-            assert s.stats()["state"] == "live"
-        finally:
-            rx2.kill()
-    finally:
-        s.stop()
+def test_options_and_profiles(monkeypatch):
+    _, a, _ = build_actions(monkeypatch)
+    got = a["imk_stream_profiles"](preset="1080p60")
+    assert {r["service"]: r["video_kbps"] for r in got["services"]}["kick"] == 8000 and len(got["encodes"]) == 3
+    assert a["imk_stream_options"](share="common", max_kbps={"youtube": 5000})["ok"]
+    got = a["imk_stream_profiles"](preset="1080p60")
+    assert len(got["encodes"]) == 1 and got["services"][0]["video_kbps"] == 5000
+    assert not a["imk_stream_options"](share="all")["ok"]
+    assert not a["imk_stream_options"](audio=[{"kind": "desktop"}, {"kind": "app"}])["ok"]  # heard twice
+    assert not a["imk_stream_profiles"](preset="4k")["ok"]
+
+
+def test_amf_round_trip():
+    values = ["connect", 1.0, None, True, {"app": "live", "n": 2.5}]
+    assert rtmp.amf_read(rtmp.amf(*values)) == values
+    assert math.isclose(rtmp.amf_read(rtmp.amf(0.1))[0], 0.1)

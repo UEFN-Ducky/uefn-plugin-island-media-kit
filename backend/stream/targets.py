@@ -29,10 +29,6 @@ def scrub(text: str, keys=()) -> str:
     return _URL_TAIL.sub(lambda m: m.group(1) + "[key]", out)
 
 
-def ingest_url(server: str, key: str) -> str:
-    return server.rstrip("/") + "/" + key.strip()
-
-
 class Targets:
     """Target settings in ``data`` (a dict-like doc store) and keys through get_key / set_key."""
 
@@ -71,16 +67,12 @@ class Targets:
         self.data.put(DOC, doc)
         return next(r for r in self.list() if r["service"] == service)
 
-    def resolve(self, services=None) -> tuple[list[str], list[str], list[str]]:
-        """(names, urls, keys) for the chosen (or enabled) services that have a server and a key."""
-        names, urls, keys = [], [], []
+    def resolve(self, services=None) -> list[dict]:
+        """[{name, server, key}] for the chosen (or enabled) services that have a server and a key."""
+        out = []
         for row in self.list():
             wanted = row["service"] in services if services else row["enabled"]
-            if not wanted:
-                continue
-            key = (self.get_key(SECRET_IDS[row["service"]]) or "").strip()
+            key = (self.get_key(SECRET_IDS[row["service"]]) or "").strip() if wanted else ""
             if key and row["server"]:
-                names.append(row["service"])
-                urls.append(ingest_url(row["server"], key))
-                keys.append(key)
-        return names, urls, keys
+                out.append(dict(name=row["service"], server=row["server"], key=key))
+        return out
