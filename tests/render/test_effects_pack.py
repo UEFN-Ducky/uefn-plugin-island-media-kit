@@ -22,7 +22,7 @@ def render(effect, local=0, frames=1, length=2.0, grad=False, **clip):
     # The graph hands zoompan the bound-scaled layer; its output is the base size again.
     zoom = geometry.zoom_filter(effect, local, bound, n, length=length, size=(round(W * bound), round(H * bound)), fps="10")
     if zoom:
-        stages.append(zoom)
+        stages += ["scale=%d:%d:flags=bilinear" % (round(W * bound), round(H * bound))] * (bound != 1) + [zoom]
     graph.append("[gained]" + ",".join(stages) + "[src]")
     theme.theme_graph(graph, "src", "graded", "th", dict(effect=effect, **clip), local, COLORS, n, W, H, "10", 1)
     effects.effect_graph(graph, "graded", "out", "fx", effect, local, n)

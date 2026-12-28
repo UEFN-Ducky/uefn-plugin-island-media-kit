@@ -62,15 +62,13 @@ def shake_offset(local):
 def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None, prefix="", area=(1., 1.)):
     """Per-frame geometry on the bound-scaled layer.
 
-    zoompan evaluates its zoom/x/y expressions in C once per frame, where the
-    previous geq version evaluated an expression per pixel (about 2 fps at
-    720p60). The layer arrives scaled by ``bound``; the view is iw/zoom wide, so
+    A shake or pan moves a crop over the layer, to the nearest pixel; a zoom goes through zoompan. Both work
+    out their expressions once per frame. The layer arrives scaled by ``bound``; the view is iw/zoom wide, so
     zoom=bound shows the output size and zoom=bound/scale(t) animates it.
 
     area: how many times wider and higher the layer is than the clip's own picture (hooks.picture). Pans and
     shakes go by a share of the clip's own picture.
     """
-    own_w,own_h=("iw/zoom" if area[0]==1 else "iw/zoom/"+render(area[0])),("ih/zoom" if area[1]==1 else "ih/zoom/"+render(area[1]))
     if effect=="mirror":
         # The left half beside its own mirror image (one branch inside the chain).
         left,right,flipped=("["+prefix+"mirror"+name+"]" for name in ("L","R","F"))
@@ -82,34 +80,27 @@ def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None, 
         raise ValueError("Geometry effects need the layer size and frame rate.")
     width,height=int(size[0]),int(size[1])
     clock="("+render(local)+"+in/"+str(fps)+")"
+    own_w,own_h=width/area[0],height/area[1]
     if effect=="shake":
-        amp=SHAKE_AMPLITUDE
-        pad="pad=iw*"+render(1+2*amp)+":ih*"+render(1+2*amp)+":iw*"+render(amp)+":ih*"+render(amp)+":color=black@0"
-        zoom=render(1+2*amp)
+        edge_x,edge_y=(math.ceil(own*SHAKE_AMPLITUDE)+1 for own in (own_w,own_h))
         # Same LCG as shake_offset(): seed by the 30 Hz tick; x takes the first draw, y the second.
-        seed="st(0,floor("+clock+"*30)*9301+49297);st(0,mod(ld(0)*9301+49297,233280));"
-        first="(ld(0)/233280-0.5)*2*"+render(amp)
-        second="st(0,mod(ld(0)*9301+49297,233280));(ld(0)/233280-0.5)*2*"+render(amp)
-        # A clip that is not stretched keeps the export it always had: its middle is taken from the width, which
-        # puts a 16:9 picture 12 px too high at 720p. The preview has it in the middle.
-        middle="(iw-iw/zoom)/2" if tuple(area)==(1,1) else "(ih-ih/zoom)/2"
-        x="'"+seed+"(iw-iw/zoom)/2-("+first+")*"+own_w+"'"
-        y="'"+seed+second.replace(";(","; (").split("; ")[0]+";"+middle+"-("+second.split(";",1)[1]+")*"+own_h+"'"
-        return pad+",zoompan=z="+zoom+":x="+x+":y="+y+":d=1:s="+str(width)+"x"+str(height)+":fps="+str(fps)
+        draw="st(0,mod(ld(0)*9301+49297,233280));"
+        seed="st(0,floor(("+render(local)+"+n/"+str(fps)+")*30)*9301+49297);"+draw
+        moved=lambda edge,own: "floor("+str(edge)+"-(ld(0)/233280-0.5)*"+render(2*SHAKE_AMPLITUDE*own)+"+0.5)"
+        return ("pad="+str(width+2*edge_x)+":"+str(height+2*edge_y)+":"+str(edge_x)+":"+str(edge_y)+":color=black@0,crop="+
+            str(width)+":"+str(height)+":'"+seed+moved(edge_x,own_w)+"':'"+seed+draw+moved(edge_y,own_h)+"':exact=1")
     direction=pan_direction(effect)
     if direction:
-        k="min(1,max(0,"+clock+"/"+render(max(float(length or 0),.001))+"))"
-        travel="("+render(PAN_TRAVEL)+"*(1-2*"+k+"))"
-        shift_x=("(-("+str(direction[0])+")*"+travel+"*"+own_w+")") if direction[0] else "0"
-        shift_y=("(-("+str(direction[1])+")*"+travel+"*"+own_h+")") if direction[1] else "0"
+        k="min(1,max(0,("+render(local)+"+n/"+str(fps)+")/"+render(max(float(length or 0),.001))+"))"
         out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
-        return ("zoompan=z="+render(bound)+":x='(iw-iw/zoom)/2-"+shift_x+"':y='(ih-ih/zoom)/2-"+shift_y+
-            "':d=1:s="+str(out_w)+"x"+str(out_h)+":fps="+str(fps))
+        at=lambda size,out,far: "floor("+render((size-out)/2)+("+"+render(far*PAN_TRAVEL/bound)+"*(1-2*"+k+")" if far else "")+"+0.5)"
+        return "crop="+str(out_w)+":"+str(out_h)+":'"+at(width,out_w,direction[0]*own_w)+"':'"+at(height,out_h,direction[1]*own_h)+"':exact=1"
     if effect=="punch":
         scale="(1+0.08*max(0,1-mod("+clock+",0.5)/0.15))"
     else:
         scale="(1+0.3*(1-pow(1-min(1,"+clock+"/0.25),3)))" if effect=="crash" else "(1+0.035*"+clock+")"
     out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
     # zoom = magnification of the base content: the bound-scaled layer shows 1x at zoom=1.
-    return ("zoompan=z='"+scale+"':x='(iw-iw/zoom)/2':y='(ih-ih/zoom)/2':d=1:s="
+    # zoompan cuts to whole pixels: the middle is that of the part it really takes.
+    return ("zoompan=z='"+scale+"':x='floor((iw-floor(iw/zoom))/2+0.5)':y='floor((ih-floor(ih/zoom))/2+0.5)':d=1:s="
         +str(out_w)+"x"+str(out_h)+":fps="+str(fps))

@@ -109,13 +109,23 @@ def post(graph, source, output, prefix, effect, local, render, w, h):
 def turned(tw, th, degrees, x, y, w, h):
     """Rotate a tw x th layer whose centre sits x, y pixels from the frame's: (filters, offset x, offset y).
 
-    Only the part the frame can show is drawn. The box is one pixel wider where that puts its
-    centre nearer to the real one, so the layer lands within a quarter of a pixel.
+    Only the part the frame can show is drawn. The turned box lies on whole pixels; a few transparent pixels on
+    one side of the layer move it inside its box by the fraction that is left. The transparent rim also gives soft
+    edges, clean because colour is premultiplied while it is mixed.
     """
-    angle=math.radians(degrees); co,si=abs(math.cos(angle)),abs(math.sin(angle))
-    def axis(box, frame, shift):
-        size=max(2,min(math.ceil(box-1e-6)+2,frame+2*math.ceil(abs(shift))+2))
-        best=min((size,size+1),key=lambda s:abs(round(frame/2+shift-s/2)-(frame/2+shift-s/2)))
-        return best,round(frame/2+shift-best/2)-(frame-best)/2
-    ow,ox=axis(tw*co+th*si,w,x); oh,oy=axis(tw*si+th*co,h,y)
-    return "rotate=a="+format(angle,".12g")+":ow="+str(ow)+":oh="+str(oh)+":c=black@0",ox,oy
+    angle=math.radians(degrees); co,si=math.cos(angle),math.sin(angle)
+    # The box's middle can stand on every half pixel.
+    left=lambda v: abs(v*2-round(v*2))
+    def miss(pad):
+        a,b=pad
+        return round(math.hypot(left(x-(co*a-si*b)/2),left(y-(si*a+co*b)/2)),2),abs(a)+abs(b)
+    a,b=min(((a,b) for a in range(-7,8) for b in range(-7,8)),key=miss)
+    dx,dy=(co*a-si*b)/2,(si*a+co*b)/2
+    def axis(box, frame, shift, inside):
+        middle=round((shift-inside)*2)/2
+        size=max(2,min(math.ceil(box+2*abs(inside)-1e-6)+4,frame+2*math.ceil(abs(middle))+2))
+        size+=(size-frame-round(middle*2))%2  # whole pixels: left = (frame-size)/2+middle
+        return size,middle
+    ow,ox=axis(tw*abs(co)+th*abs(si),w,x,dx); oh,oy=axis(tw*abs(si)+th*abs(co),h,y,dy)
+    rim="pad=iw+"+str(2+abs(a))+":ih+"+str(2+abs(b))+":"+str(1+max(a,0))+":"+str(1+max(b,0))+":color=black@0"
+    return rim+","+_PREMUL+",rotate=a="+format(angle,".12g")+":ow="+str(ow)+":oh="+str(oh)+":c=black@0,"+_STRAIGHT,ox,oy

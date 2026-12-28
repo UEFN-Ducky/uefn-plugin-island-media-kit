@@ -78,7 +78,7 @@ class SamePicture(unittest.TestCase):
                 turn, ox, oy = fast.turned(W, H, degrees, x, y, w, h)
                 new = ["color=c=black@0:s=400x300:r=30:d=2,format=gbrap[blank]", "[src]" + turn + "[turned]",
                        "[blank][turned]overlay=x='(W-w)/2+" + n(ox) + "':y='(H-h)/2+" + n(oy) + "':format=auto[out]"]
-                self.same([old], new, w, h, limit=.012)
+                self.same([old], new, w, h)
 
     def test_a_turned_layer_draws_no_more_than_the_frame_shows(self):
         turn, _, _ = fast.turned(3000, 2000, 30, 0, 0, 1920, 1080)
