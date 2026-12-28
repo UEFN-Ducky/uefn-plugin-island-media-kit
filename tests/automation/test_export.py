@@ -33,6 +33,17 @@ class WorkflowExportTests(unittest.TestCase):
         self.assertEqual(result["files"][0]["name"], "result.webm")
         self.assertEqual(result["files"][0]["download_tool"], "imk_asset_get")
 
+    def test_a_chosen_rate_and_bitrate_reach_the_render(self):
+        seen = []
+
+        def create(project_id="", sequence_id="", kind="webm", expected_revision=None, origin_id="", render_context=None, resolution=0, fps=0, video_bitrate=0):
+            seen.append((fps, video_bitrate))
+            return dict(ok=False, code="stop")
+        action = build(None, None, dict(self.actions(), imk_render_create=create))["imk_export_sequence"]
+        for more in ({}, dict(fps=24, video_bitrate=8000000)):
+            self.assertEqual(action(project_id="p", sequence_id="s", kind="mp4", expected_revision=1, **more)["code"], "stop")
+        self.assertEqual(seen, [(0, 0), (24, 8000000)])
+
     def test_node_propagates_completed_files_and_typed_target(self):
         action = build(None, None, self.actions())["imk_export_sequence"]
         node = _node_handler(action)

@@ -30,8 +30,9 @@ and `saved.path` (the copy in the export folder).
 - Frame rate: the video's own. Recordings with different rates stay in sync in MP4 and WebM; ProRes for
   Epic refuses a mix. `imk_video_rate(project_id, sequence_id)` says which rate it is and sets another
   (see `retime`).
-- A frame rate or bitrate for one MP4 only: `fps` and `video_bitrate` in `imk_delivery_rows`, then
-  `imk_delivery_export` (see `delivery`).
+- For one export only: `fps` 1 to 240 (not for `prores`) and `video_bitrate` in bits a second (`mp4` only),
+  both 0 when left out. For several places at once: `imk_delivery_rows`, then `imk_delivery_export`
+  (see `delivery`).
 - Before an export with blurred names: `imk_mask_check` (see `masks`).
 - Transparent layers (WebM with alpha,
   ProRes 4444, PNG) keep their transparency.

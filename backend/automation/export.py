@@ -16,8 +16,8 @@ def build(api, core, actions):
 
     def imk_export_sequence(project_id="", sequence_id="", kind="webm",
                             expected_revision=None, render_context=None,
-                            job_id="", wait_seconds=0, resolution=0, save_to=""):
-        """Create/start a background export or resume a job; return verified artifact files when complete."""
+                            job_id="", wait_seconds=0, resolution=0, save_to="", fps=0, video_bitrate=0):
+        """Export a sequence (trailer or gameplay video) as an MP4, WebM or ProRes MOV file: starts or resumes a background render and returns the files when done. fps and video_bitrate as in imk_render_create (0 = the recording's own rate, best quality)."""
         if isinstance(wait_seconds, str) and wait_seconds.isascii() and wait_seconds.isdecimal():
             wait_seconds = int(wait_seconds)
         if type(wait_seconds) is not int or not 0 <= wait_seconds <= 3600:
@@ -47,7 +47,8 @@ def build(api, core, actions):
             if render_context is None:
                 render_context = {**DEFAULT_RENDER_CONTEXT, "colors": dict(DEFAULT_RENDER_CONTEXT["colors"])}
             created = lifecycle["imk_render_create"](project_id=project_id, sequence_id=sequence_id,
-                kind=kind, expected_revision=expected_revision, render_context=render_context, resolution=resolution)
+                kind=kind, expected_revision=expected_revision, render_context=render_context, resolution=resolution,
+                **{key: value for key, value in dict(fps=fps, video_bitrate=video_bitrate).items() if value})
             if created.get("ok") is not True:
                 return created
             job_id = created["item"]["id"]

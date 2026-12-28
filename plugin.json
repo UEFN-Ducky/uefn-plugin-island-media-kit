@@ -1811,7 +1811,7 @@
           "id": "island-media-kit.imk_export_sequence",
           "label": "Export sequence",
           "group": "Island Media Kit",
-          "description": "Export a sequence (trailer or gameplay video) as an MP4, WebM or ProRes MOV file: starts or resumes a background render and returns the files when done.",
+          "description": "Export a sequence (trailer or gameplay video) as an MP4, WebM or ProRes MOV file: starts or resumes a background render and returns the files when done. fps and video_bitrate as in imk_render_create (0 = the recording's own rate, best quality).",
           "inputs": [
             {
               "id": "arguments",
@@ -1879,6 +1879,20 @@
               "id": "save_to",
               "label": "Save to",
               "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "fps",
+              "label": "Fps",
+              "type": "number",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "video_bitrate",
+              "label": "Video bitrate",
+              "type": "number",
               "required": false,
               "description": "Optional action argument."
             }
