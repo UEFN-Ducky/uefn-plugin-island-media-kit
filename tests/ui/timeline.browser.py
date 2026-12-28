@@ -373,6 +373,48 @@ def keyframes(p):
         row(prop).get_by_role("button", name=prop[:3].title()).first.click()
         drawn_is_exported(p, prop)
 
+    # A curve of its own: the button starts from the ease it had, both handles bend it, one undo step each.
+    p.f.evaluate("k=>c.setClip('a',{anim:k})", two)
+    p.select("a")
+    row("scale").get_by_role("button", name="Scale").click()
+    p.js("()=>c.setState({kfSel:{clip:'a',ids:['scale@2.0000']}})")
+    curve = p.f.get_by_role("button", name="Curve", exact=True)
+    curve.click()
+    assert p.anim()[1]["ease"] == "bezier(0.32,0,0.67,0)", p.anim()
+    p.drag(p.middle(p.f.locator("[data-handle='0']")), .4 * pps, 0)
+    p.drag(p.middle(p.f.locator("[data-handle='1']")), -.4 * pps, -90)
+    bent = [float(v) for v in p.anim()[1]["ease"][7:-1].split(",")]
+    assert abs(bent[0] - .52) < .02 and bent[1] == 0 and abs(bent[2] - .47) < .02 and bent[3] > 1, bent
+    assert anim.normalize(p.anim()) == p.anim(), "stored the way the backend writes it"
+    drawn_is_exported(p, "scale")
+    p.shot("keyframes_bezier")
+    p.f.locator('[data-kf-row="scale"]').wait_for()
+    box_pick()
+    p.f.get_by_role("button", name="Reverse").click()
+    turned, was = p.anim(), None
+    p.undo()
+    was = p.anim()
+    for t in (.1, .5, 1, 1.5, 1.9):
+        assert abs(anim.value(turned, "scale", t) - anim.value(was, "scale", 2 - t)) < 1e-4, t
+    p.undo()
+    p.undo()
+    assert p.anim()[1]["ease"] == "bezier(0.32,0,0.67,0)"
+
+    # More than 32 keys are kept, drawn and exported; past the limit it says so and changes nothing.
+    p.f.evaluate("()=>c.setClip('a',{anim:Array.from({length:60},(_,i)=>({t:Math.round(i*500)/10000,scale:1+i%2/5}))})")
+    p.select("a")
+    assert p.f.locator('[data-kf-keys="scale"] [data-key]').count() == 60
+    drawn_is_exported(p, "scale")
+    p.f.evaluate("()=>c.setClip('a',{anim:Array.from({length:500},(_,i)=>({t:Math.round(i*50)/10000,scale:1+i%2/5}))})")
+    p.select("a")
+    ms = p.js("async()=>{const t=performance.now();for(let i=0;i<20;i++)await new Promise(r=>c.setState({hoverT:i/10},r));return (performance.now()-t)/20}")
+    print("     500 keys open: %.1f ms a move" % ms)
+    assert ms < 40, ms
+    seek(2.9)
+    p.js("()=>c.kfAdd('x')")
+    assert len(p.anim()) == 500 and "500 keys" in p.js("c.state.toast")
+    p.f.evaluate("()=>c.setClip('a',{anim:IMKAnim.preset('spinIn',3)})")
+
     # Locked: nothing moves. Titles have keys too, sound has none.
     saved = p.anim()
     p.switch("V1", "lock")
