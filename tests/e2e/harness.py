@@ -28,6 +28,13 @@ import backend  # noqa: E402
 for _folder in (APP / "backend", ROOT / "backend"):
     if str(_folder) not in backend.__path__:
         backend.__path__.append(str(_folder))
+# Asking the app for its AI services loads every plugin installed on this PC, with its threads and
+# the person's real data. A test run has no plugins.
+from backend.uefn_plugins.plugin_host import boot as _boot  # noqa: E402
+_boot.get_enabled_plugin_ids = list
+_boot._LOADED = True
+# Nor does it tell the Ducky that is open on this PC about the projects it makes.
+sys.modules["frontend.ui_web.verse_editor.panel_events"] = types.SimpleNamespace(push_agent_event=lambda event: None)
 
 
 def ffmpeg_pair():

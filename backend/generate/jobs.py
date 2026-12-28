@@ -329,7 +329,8 @@ def build(api, core, actions, rules=lambda pid, clip_id: {}):
             job = submit(job, row, options)
             pause, until = 1., time.monotonic() + SILENT_AFTER
             while job["status"] in UNSETTLED and providers.by_job(row) and time.monotonic() < until:
-                job = advance(job)
+                # As stored: after a reload of the plugin another worker may have finished the job.
+                job = advance(load(job["project_id"], job["id"]))
                 if job["status"] not in UNSETTLED or not (job.get("external_id") or callable(row.get("find"))):
                     break
                 time.sleep(pause * build.pace)

@@ -7,6 +7,7 @@ import importlib
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -95,7 +96,7 @@ class Fixture:
         old = media_gen._registry
         media_gen._registry = lambda kind: [r for r in self.rows if r["kind"] == kind]
         test.addCleanup(setattr, media_gen, "_registry", old)
-        jobs.build.pace = 0
+        jobs.build.pace = .01  # never 0: a worker that is left over would keep a processor busy
         self.reopen()
 
     def reopen(self):
@@ -313,6 +314,22 @@ class Shots(unittest.TestCase):
         self.f.reopen()
         self.assertEqual((self.f.settle(quoted["id"])["status"], self.maker.paid), ("done", 1))
         self.assertEqual(list((Path(self.f.folder) / "generate").iterdir()), [])
+
+    def test_a_worker_from_before_a_reload_does_not_import_the_take_again(self):
+        real = self.f.actions["imk_asset_begin"]
+        self.f.actions["imk_asset_begin"] = lambda **kw: dict(ok=False, error="disk full")
+        quoted, others = self.quote()["job"], threading.enumerate()
+        old, jobs.build.pace = jobs.build.pace, 1  # the worker looks again a second from now
+        self.f.make(job_id=quoted["id"], confirm=True, wait=.3)
+        worker = next(t for t in threading.enumerate() if t.name == "imk-generate" and t not in others)
+        self.f.actions["imk_asset_begin"] = real
+        self.f.reopen()
+        self.assertEqual(self.f.settle(quoted["id"])["status"], "done")
+        stored, media = self.f.status(job_id=quoted["id"])["job"], len(self.f.data.files)
+        jobs.build.pace = old
+        worker.join(10)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual((self.f.status(job_id=quoted["id"])["job"], len(self.f.data.files), self.maker.paid), (stored, media, 1))
 
     def test_cancel(self):
         quoted = self.quote()["job"]
