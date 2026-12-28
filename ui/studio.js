@@ -9,7 +9,14 @@ const HARNESS='<script>addEventListener("message",e=>{const q=e.data||{};if(q.im
 const said=e=>{try{return IMK.errorSummary(e).message}catch(_){return String(e&&e.message||e||'Something went wrong.')}};
 const at=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=t-m*60;return m+':'+(s<10?'0':'')+s.toFixed(1)};
 const PRESETS=['720p30','1080p30','1080p60'];
-const TARGETS=[['screen','Whole screen'],['uefn','UEFN window'],['fortnite','Fortnite'],['window','A window by title']];
+const TARGETS=[['screen','Whole screen'],['uefn','UEFN window'],['fortnite','Fortnite'],['window','One window']];
+const GAME_EXE={uefn:'unrealeditorfortnite-win64-shipping.exe',fortnite:'fortniteclient-win64-shipping.exe'};
+// Shown until imk_record_settings has answered; the same values as DEFAULTS in backend/capture/library.py.
+const REC_DEFAULTS={fps:30,max_seconds:3600,replay_seconds:30,audio:'auto',countdown:0,folder:'',height:0,encoder:'auto',quality:'standard',cursor:true,split_minutes:0,split_mb:0,keep_days:30,keep_gb:50};
+const ENCODER_NAMES={auto:'Automatic',h264_nvenc:'NVIDIA',h264_amf:'AMD',h264_qsv:'Intel',h264_videotoolbox:'Apple',h264_mf:'Windows',libx264:'x264 (processor)',libopenh264:'OpenH264 (processor)'};
+const NEEDS_WINDOW='App sound needs a window. Turn on Desktop for a whole screen.';
+const busyTake=r=>!!r.running||['countdown','starting','recording','recorded','finalizing'].includes(r.state);
+const size=b=>{b=(b||0)/1048576;return b>=1024?(b/1024).toFixed(1)+' GB':b.toFixed(b<10?1:0)+' MB'};
 const LENGTHS=[[300,'5 minutes'],[900,'15 minutes'],[1800,'30 minutes'],[3600,'1 hour'],[7200,'2 hours'],[14400,'4 hours']];
 const REPLAYS=[15,30,60,90,120,300,600];
 // What each preset sends (PRESETS and AUDIO_KBPS in backend/stream/engine.py) and the highest video rate a service takes.
@@ -55,13 +62,13 @@ window.IMKStudio={drain,draw,b64,lastError:''};
 
 window.IMKStudioMixin=Base=>class extends Base{
   stCall(busyKey,method,params,then){if(this.state[busyKey])return;this.setState({[busyKey]:true,stError:''});
-    return IMK.rpc(method,params).then(r=>{if(then)then(r);return r}).catch(e=>{this.setState({stError:said(e)})}).finally(()=>this.setState({[busyKey]:false}))}
+    return IMK.rpc(method,params).then(r=>{if(then)then(r);return r}).catch(e=>{if(!e||e.code!=='cancelled')this.setState({stError:said(e)})}).finally(()=>this.setState({[busyKey]:false}))}
   // Runs when a studio tab is opened (and Motion again when the project changes); polls stop on their own.
   stLoad(kind){const s=this.state;
     if(kind==='motion'&&s.pid&&this.stMotionFor!==s.pid){this.stMotionFor=s.pid;this.stCall('stMotionBusy','imk_motion_list',{project_id:s.pid},r=>this.setState({stScenes:r.scenes||[],stTemplates:r.templates||[]}));
       IMK.rpc('imk_gateway_capabilities',{}).then(r=>this.setState({stGateways:{video:r.video_gateways||[],music:r.music_gateways||[]}})).catch(()=>{})}
     if(this.stOpened===kind)return;this.stOpened=kind;
-    if(kind==='record')this.stRecPoll();
+    if(kind==='record'){this.stRecSig=null;this.stRecPoll();this.stSetLoad();this.stLevelPoll();if((s.stRecTarget||'screen')!=='screen')this.stWinLoad()}
     if(kind==='live'){
       IMK.rpc('imk_stream_targets',{}).then(r=>this.setState({stTargets:r.targets||[]})).catch(e=>this.setState({stError:said(e)}));
       IMK.rpc('imk_limits_get',{}).then(r=>this.setState({stLimits:r.limits||{}})).catch(()=>{});
@@ -83,28 +90,125 @@ window.IMKStudioMixin=Base=>class extends Base{
     catch(e){if(e&&e.code==='spend_confirmation_required')this.setState({stGenCost:String((e.result||{}).cost||'unknown cost')});else this.setState({stError:said(e)})}
     finally{this.setState({stGenBusy:false})}};
   // ── Record ─────────────────────────────────────────────
-  // While the panel is hidden the poll waits and looks again, so it is still running when the panel comes back.
+  // While the panel is hidden the polls wait and look again, so they are still running when the panel comes back.
   stRecPoll(){clearTimeout(this.stRecTimer);if(this.state.lTab!=='record')return;
     const later=ms=>{clearTimeout(this.stRecTimer);this.stRecTimer=setTimeout(()=>this.stRecPoll(),ms)};
     if(IMK.hidden){later(1000);return}
-    IMK.rpc('imk_record_list',{}).then(r=>{const recs=r.records||[];this.setState({stRecs:recs});if(recs.some(x=>x.running))later(1000)}).catch(()=>later(3000))}
-  stRecStart=()=>{const s=this.state,mode=s.stRecMode||'record',target=s.stRecTarget||'screen',title=target==='window'?(s.stRecTitle||'').trim():'',replay=+(s.stReplayLen||30);
-    if(target==='window'&&!title){this.setState({stError:'Type the title of the window to record.'});return}
-    return this.stCall('stRecBusy','imk_record_start',{mode,target,title,fps:+(s.stRecFps||30),audio:s.stRecAudio||'auto',max_seconds:+(s.stRecLen||3600),replay_seconds:replay,label:''},
-      r=>{if(r.record)this.setState(st=>({stRecMeta:{...(st.stRecMeta||{}),[r.record.id]:{title,replay}}}));this.stRecPoll()})};
-  // Also adds a take that ended by itself: stopping a finished one only imports its file.
-  stRecStop=rec=>{const pid=this.state.pid||'';return this.stCall('stRecBusy','imk_record_stop',{record_id:rec.id,project_id:pid},r=>{this.stRecPoll();
-    if(r.media&&r.media.ok!==false){this.setState(st=>({stRecAdded:{...(st.stRecAdded||{}),[rec.id+':'+pid]:true}}));IMK.projects.refresh();this.toast('Recording added to Media')}
-    else if(r.media)this.setState({stError:(r.media.error||'The recording could not be added.')+' It is saved in '+r.file});
-    else this.toast('Saved to '+r.file)})};
+    return IMK.rpc('imk_record_list',{}).then(r=>{const recs=r.records||[],sig=recs.map(x=>x.id+x.state+x.running).join();this.setState({stRecs:recs});
+      // A take that ended by itself was added by the backend: Media has to show it.
+      const seen=this.stSeen||(this.stSeen={});let fresh=false;
+      for(const x of recs){if(x.state==='imported'&&seen[x.id]&&seen[x.id]!=='imported'&&x.project_id===this.state.pid)fresh=true;seen[x.id]=x.state||'recording'}
+      if(fresh){IMK.projects.refresh();this.toast('Recording added to Media')}
+      if(sig!==this.stRecSig){this.stRecSig=sig;this.stLibLoad()}
+      if(recs.some(busyTake)||this.state.stRecBusy)later(1000)}).catch(()=>later(3000))}
+  stLibLoad(){return IMK.rpc('imk_record_library',{action:'list'}).then(r=>this.setState({stLib:r})).catch(e=>this.setState({stError:said(e)}))}
+  stSetLoad(){return IMK.rpc('imk_record_settings',{}).then(r=>this.setState({stRecSet:r})).catch(e=>this.setState({stError:said(e)}))}
+  stRecSave(patch,then){return IMK.rpc('imk_record_settings',patch).then(r=>{this.setState({stRecSet:r,stError:''});if(then)then()}).catch(e=>this.setState({stError:said(e)}))}
+  stWinLoad=()=>this.stCall('stWinBusy','imk_capture_windows',{},r=>this.setState(st=>{const list=r.windows||[],gone=st.stRecWin&&!list.some(w=>w.id===st.stRecWin.id);
+    return{stWindows:list,stWinNote:r.note||(gone?'The chosen window was closed. Pick a window again.':''),...(gone?{stRecWin:null}:{})}}));
+  // The window whose app is listened to: the picked one, or the game's.
+  stRecWindow(s){const target=s.stRecTarget||'screen';if(target==='window')return s.stRecWin?s.stRecWin.id:'';
+    const game=GAME_EXE[target]&&(s.stWindows||[]).find(w=>String(w.app||'').toLowerCase()===GAME_EXE[target]);return game?game.id:''}
+  // A value changed for the next take, else the saved one.
+  stRecValue(s,name){const own=(s.stRecOwn||{})[name];return own!=null?own:((s.stRecSet||{}).settings||REC_DEFAULTS)[name]}
+  // The sources that will be heard: ids, with "auto" resolved the way the recorder does it.
+  stRecSounds(s){const v=this.stRecValue(s,'audio');return v==='none'?[]:v==='auto'?[(s.stRecTarget||'screen')==='screen'?'desktop':'app']:v.split('+').filter(Boolean)}
+  stSoundToggle(id){const s=this.state;let on=this.stRecSounds(s);
+    // Desktop sound holds the app's sound, and the default microphone is one of the listed ones: never both.
+    if(on.includes(id))on=on.filter(x=>x!==id);
+    else on=[...on.filter(x=>id==='desktop'?x!=='app':id==='app'?x!=='desktop':id==='mic'?!x.startsWith('mic:'):x!=='mic'),id];
+    this.stRecPick('audio',on.join('+')||'none')}
+  stRecPick(name,value){this.setState(st=>({stRecOwn:{...(st.stRecOwn||{}),[name]:value}}))}
+  stLevelPoll(){clearTimeout(this.stLevelTimer);if(this.stOpened!=='record'||this.state.lTab!=='record')return;
+    const later=ms=>{clearTimeout(this.stLevelTimer);this.stLevelTimer=setTimeout(()=>this.stLevelPoll(),ms)};
+    if(IMK.hidden){later(1000);return}const s=this.state;
+    return IMK.rpc('imk_capture_levels',{window:this.stRecWindow(s),sound:this.stRecSounds(s).join('+')}).then(r=>{this.setState({stLevels:r.sources||[]});later(300)}).catch(()=>later(3000))}
+  // Only what was changed for this take is sent; null means the saved setting.
+  stRecStart=()=>{const s=this.state,mode=s.stRecMode||'record',target=s.stRecTarget||'screen',own=s.stRecOwn||{},win=target==='window'?s.stRecWin:null;
+    if(target==='window'&&!win){this.setState({stError:'Pick the window to record.'});return}
+    if(target==='screen'&&this.stRecSounds(s).includes('app')){this.setState({stError:NEEDS_WINDOW});return}
+    const given=name=>own[name]!=null?own[name]:null;
+    const started=this.stCall('stRecBusy','imk_record_start',{mode,target,title:win?win.id:'',fps:given('fps'),audio:given('audio'),max_seconds:given('max_seconds'),replay_seconds:given('replay_seconds'),label:'',project_id:s.pid||''},
+      r=>{if(r.record)this.setState(st=>({stRecOwn:{},stRecMeta:{...(st.stRecMeta||{}),[r.record.id]:{title:win?win.title:'',replay:r.replay_seconds||null}}}))});
+    // The start answers only after the countdown; the list shows it meanwhile.
+    clearTimeout(this.stRecTimer);this.stRecTimer=setTimeout(()=>this.stRecPoll(),300);
+    return Promise.resolve(started).then(()=>this.stRecPoll())};
+  // Ends a running take and adds it, and adds one that ended by itself, was cut off or belongs to another project.
+  stRecStop=(rec,pid=this.state.pid||'')=>this.stCall('stStopBusy','imk_record_stop',{record_id:rec.id,project_id:pid},r=>{
+    if(this.stSeen)this.stSeen[rec.id]='imported';this.stRecPoll();this.stLibLoad();
+    if(r.cancelled){this.toast('Recording cancelled');return}
+    this.stKept(r,'Recording')});
+  stKept(r,what){if(r.media&&r.media.ok!==false){if(!r.project_id||r.project_id===this.state.pid){IMK.projects.refresh();this.toast(what+' added to Media')}else this.toast(what+' added to its project')}
+    else if(r.media)this.setState({stError:(r.media.error||'It could not be added.')+' It is saved in '+r.file});
+    else this.toast('Saved to '+r.file)}
   stRecReplay=rec=>{const seconds=((this.state.stRecMeta||{})[rec.id]||{}).replay||null;
-    return this.stCall('stRecBusy','imk_record_save_replay',{record_id:rec.id,seconds,project_id:this.state.pid||''},r=>{
-      if(r.media&&r.media.ok!==false){IMK.projects.refresh();this.toast(seconds?'Last '+seconds+' s added to Media':'Replay added to Media')}
-      else if(r.media)this.setState({stError:(r.media.error||'The replay could not be added.')+' It is saved in '+r.file});
-      else this.toast('Saved to '+r.file)})};
+    return this.stCall('stStopBusy','imk_record_save_replay',{record_id:rec.id,seconds,project_id:rec.project_id||this.state.pid||''},r=>{this.stLibLoad();this.stKept(r,seconds?'Last '+seconds+' s':'Replay');if(r.short&&r.message)this.toast(r.message)})};
+  stRecRecover=()=>this.stCall('stStopBusy','imk_record_recover',{record_id:'',project_id:this.state.pid||''},r=>{this.stLibLoad();if(r.imported)IMK.projects.refresh();
+    const left=(r.takes||[]).length-(r.imported||0);this.toast(r.imported+' recovered and added'+(left>0?', '+left+' could not be added':''))});
+  stRecPin(t){return this.stCall('stStopBusy','imk_record_library',{action:t.pinned?'unpin':'pin',record_ids:[t.id]},r=>this.setState({stLib:r}))}
+  // Clean up first shows what goes; the same question with confirm removes it.
+  stClean=confirm=>this.stCall('stStopBusy','imk_record_library',{action:'cleanup',confirm},r=>{if(!confirm){this.setState({stCleanup:r});return}
+    this.setState({stCleanup:null});this.stLibLoad();const bad=(r.failed||[]).length;this.toast(size(r.bytes)+' freed'+(bad?'. '+bad+' files are open elsewhere and stay':''))});
   // A window whose title is not known is left empty: Go Live then asks for it and never falls back to the desktop.
   stStreamThis(rec){const known=((this.state.stRecMeta||{})[rec.id]||{}).title||'';
     this.setState({lTab:'live',stReview:false,stSourceKind:rec.target==='screen'?'screen':'window',stSourceWindow:rec.target==='uefn'?'Unreal Editor for Fortnite':rec.target==='fortnite'?'Fortnite':known})}
+  stRecordVals(s,chip){const target=s.stRecTarget||'screen',windowed=target!=='screen',mode=s.stRecMode||'record',set=s.stRecSet||{},saved=set.settings||REC_DEFAULTS,choices=set.choices||{},own=s.stRecOwn||{},pid=s.pid||'';
+    const opts=(rows,now,name)=>(rows.some(r=>r[0]===now)?rows:[...rows,[now,name(now)]]).map(([v,label])=>({v:String(v),label}));
+    const pick=name=>({value:String(this.stRecValue(s,name)),on:e=>this.stRecPick(name,+e.target.value)});
+    const len=pick('max_seconds'),rep=pick('replay_seconds'),fps=pick('fps');
+    // ---- sound
+    const chosen=this.stRecSounds(s),auto=this.stRecValue(s,'audio')==='auto',levels=(s.stLevels||[]).filter(x=>windowed||x.id!=='app');
+    const missing=chosen.filter(id=>id!=='app'&&s.stLevels&&!levels.some(x=>x.id===id)).map(id=>({id,label:id.replace(/^mic:/,''),available:false,reason:'Not connected.'}));
+    const closed=GAME_EXE[target]&&!this.stRecWindow(s);
+    const sounds=[...levels,...missing].map(x=>{const on=chosen.includes(x.id),app=x.id==='app',no=app&&closed?'The game is not open.':app&&target==='window'&&!s.stRecWin?'Pick a window first.':x.available?'':x.reason||'Not available.',db=x.peak_db;
+      return{label:app&&GAME_EXE[target]?'Game':x.label,on,...chip(on),toggle:()=>this.stSoundToggle(x.id),cant:!!no&&!on,
+        note:no||(db==null?(on?'Listening\u2026':'Turn it on to see its level'):db>-1?'Too loud':db<-60?'Silent now':Math.round(db)+' dB'),noteColor:no?(on?'var(--red)':'var(--muted)'):on&&db>-1?'var(--red)':on&&db!=null&&db<-60?'var(--amber)':'var(--muted)',
+        hasBar:!no&&db!=null,width:(db==null?0:Math.max(0,Math.min(100,Math.round((db+60)/60*100))))+'%',barColor:db>-1?'var(--red)':db>-6?'var(--amber)':'var(--green)',dim:on?'1':'.45'}});
+    // ---- windows
+    const wins=(s.stWindows||[]).map(w=>{const on=!!s.stRecWin&&s.stRecWin.id===w.id;return{title:w.title,meta:w.note||w.w+'\u00d7'+w.h,has:!!w.thumb,none:!w.thumb,thumb:w.thumb||'',cant:!!w.minimized,on,ring:on?'0 0 0 2px var(--accent)':'none',onPick:()=>this.setState({stRecWin:{id:w.id,title:w.title},stWinNote:'',stError:''})}});
+    // ---- settings that stay
+    const row=(label,name,rows,say)=>({label,value:String(saved[name]),opts:opts(rows,saved[name],say||String),onChange:e=>{const v=e.target.value;this.stRecSave({[name]:typeof saved[name]==='number'?+v:typeof saved[name]==='boolean'?v==='true':v})}});
+    const more=[row('Quality','quality',(choices.quality||[saved.quality]).map(q=>[q,q[0].toUpperCase()+q.slice(1)])),
+      row('Size','height',[[0,'As captured'],[720,'720p'],[1080,'1080p'],[1440,'1440p'],[2160,'2160p']],v=>v+'p'),
+      row('Encoder','encoder',(choices.encoder||[saved.encoder]).map(q=>[q,ENCODER_NAMES[q]||q])),
+      row('Mouse pointer','cursor',[[true,'Shown'],[false,'Hidden']]),
+      row('Countdown','countdown',[[0,'Off'],[3,'3 s'],[5,'5 s'],[10,'10 s']],v=>v+' s'),
+      row('New file every','split_minutes',[[0,'Never'],[5,'5 minutes'],[10,'10 minutes'],[15,'15 minutes'],[30,'30 minutes'],[60,'1 hour']],v=>v+' minutes'),
+      row('New file at','split_mb',[[0,'Any size'],[500,'500 MB'],[1000,'1 GB'],[2000,'2 GB'],[4000,'4 GB']],v=>v+' MB'),
+      row('Clean up after','keep_days',[[0,'Never'],[7,'7 days'],[30,'30 days'],[90,'90 days']],v=>v+' days'),
+      row('Clean up over','keep_gb',[[0,'Any size'],[20,'20 GB'],[50,'50 GB'],[100,'100 GB'],[200,'200 GB']],v=>v+' GB')];
+    // ---- takes
+    const lib=s.stLib||{},rows=(lib.takes||[]).slice().sort((a,b)=>(a.started||0)-(b.started||0)),active=(s.stRecs||[]).filter(busyTake),busy=new Set(active.map(r=>r.id)),numbers={};
+    let n=0;for(const t of rows)if(t.mode!=='replay'&&t.ended_by!=='replay_saved')numbers[t.id]=++n;
+    const what=t=>((s.stRecMeta||{})[t.id]||{}).title||(TARGETS.find(x=>x[0]===t.target&&x[0]!=='window')||[])[1]||(t.target==='window'?'Window':'');
+    const name=(t,first)=>[t.label||first,what(t)].filter(Boolean).join(' \u00b7 '),media=new Set((s.media||[]).map(m=>m.name)),base=f=>String(f).split(/[\\/]/).pop();
+    const running=active.map(r=>{const replay=r.mode==='replay',m=(s.stRecMeta||{})[r.id]||{},wait=r.state==='countdown',on=!!r.running;
+      return{label:name(r,replay?'Replay buffer':'Take '+(numbers[r.id]||n+1)),meta:[wait?'Starts in '+Math.ceil(r.starts_in||0)+' s':on?(replay?'Buffering ':'Recording ')+clock(r.seconds):'Finishing\u2026',...(on&&!replay?[size(r.bytes)]:[]),...(on&&!r.audio?['no sound']:[])].join(' \u00b7 '),
+        metaColor:on||wait?'var(--red)':'var(--muted)',active:on||wait,stopLabel:wait?'Cancel':'Stop',isReplay:replay&&on,replayLabel:m.replay?'Save last '+m.replay+' s':'Save replay',cant:!!s.stStopBusy,
+        onStop:()=>this.stRecStop(r,r.project_id||pid),onReplay:()=>this.stRecReplay(r),onStream:()=>this.stStreamThis(r)}}).reverse();
+    const takes=rows.filter(t=>!busy.has(t.id)).map(t=>{const files=t.files||[],lost=t.missing>0,cut=t.state==='recoverable',ready=t.state==='ready',done=t.state==='imported',here=done&&t.project_id===pid&&!!pid||files.some(f=>media.has(base(f)));
+      const state=t.state==='failed'?'Nothing was recorded':lost?'The file is gone':cut?'Cut off':here?'In Media':ready?'Not in a project yet':done?'In another project':'In use by another Ducky window';
+      return{label:name(t,numbers[t.id]?'Take '+numbers[t.id]:'Replay'),meta:[...(t.seconds?[clock(t.seconds)]:[]),size(t.bytes),...(files.length>1?[files.length+' files']:[]),state].join(' \u00b7 '),metaColor:here?'var(--green)':cut||lost?'var(--amber)':'var(--muted)',
+        hasError:!!t.error,error:t.error||'',canAdd:!here&&!lost&&(cut||ready||done),addLabel:cut?'Recover and add':'Add to project',cant:!pid||!!s.stStopBusy,onAdd:()=>this.stRecStop(t),
+        pinLabel:t.pinned?'Unpin':'Pin',pinned:!!t.pinned,cantPin:!!s.stStopBusy,onPin:()=>this.stRecPin(t)}}).reverse();
+    const plan=s.stCleanup,named=id=>{const t=rows.find(x=>x.id===id);return t?name(t,numbers[id]?'Take '+numbers[id]:'Replay'):'Recording'},low=lib.disk_free!=null&&lib.disk_free<5*1024**3;
+    return{stIsReplay:mode==='replay',stIsTake:mode!=='replay',
+      stLenOpts:opts([[0,'Record until I stop'],...LENGTHS.map(([v,l])=>[v,'Stop after '+l])],+len.value,v=>'Stop after '+clock(v)),stRecLen:len.value,stOnRecLen:len.on,
+      stReplayOpts:opts(REPLAYS.map(v=>[v,'Keep the last '+v+' s']),+rep.value,v=>'Keep the last '+v+' s'),stReplayLen:rep.value,stOnReplayLen:rep.on,
+      stFpsOpts:opts([24,25,30,50,60].map(v=>[v,v+' fps']),+fps.value,v=>v+' fps'),stRecFps:fps.value,stOnRecFps:fps.on,
+      stTargetOpts:TARGETS.map(([v,label])=>({v,label})),stRecTarget:target,stOnRecTarget:e=>{const v=e.target.value;this.setState({stRecTarget:v,stError:''});if(v!=='screen')this.stWinLoad()},
+      stPickWindow:target==='window',stWins:wins,stWinNote:s.stWinNote||(s.stWinBusy&&!wins.length?'Looking for windows\u2026':!wins.length&&s.stWindows?'No open window was found.':''),stWinLoad:this.stWinLoad,stWinBusy:!!s.stWinBusy,stWinLabel:s.stWinBusy?'Looking\u2026':'Refresh',
+      stSounds:sounds,stSoundModes:[['auto','Automatic',auto],['none','No sound',!chosen.length]].map(([v,label,on])=>({label,...chip(on),onClick:()=>this.stRecPick('audio',v)})),stSoundWarn:!windowed&&chosen.includes('app'),stSoundWarnText:NEEDS_WINDOW,
+      stModes:[['record','Record'],['replay','Replay buffer']].map(([v,l])=>({label:l,...chip(mode===v),onClick:()=>this.setState({stRecMode:v})})),
+      stHasOwn:Object.keys(own).length>0,stKeepOwn:()=>this.stRecSave(own,()=>this.setState({stRecOwn:{}})),stDropOwn:()=>this.setState({stRecOwn:{}}),
+      stMoreOpen:!!s.stRecMore,stMoreLabel:s.stRecMore?'Fewer settings':'More settings',stMoreToggle:()=>this.setState({stRecMore:!s.stRecMore}),stMore:more,
+      stFolder:s.stRecFolder!=null?s.stRecFolder:saved.folder,stOnFolder:e=>this.setState({stRecFolder:e.target.value}),stFolderDone:()=>{const v=this.state.stRecFolder;if(v!=null)this.stRecSave({folder:v.trim()},()=>this.setState({stRecFolder:null}))},
+      stRecStart:this.stRecStart,stCantRec:!!s.stRecBusy,stRecLabel:s.stRecBusy?'Starting\u2026':mode==='replay'?'Start replay buffer':'Start recording',stRecHint:pid?'Every take is added to this project\'s Media, however it ends.':'Open a project so recordings land in its Media.',
+      stRecs:running,stTakes:takes,stNoRecs:!running.length&&!takes.length,stTakesMeta:rows.length?(lib.count||rows.length)+' takes, '+size(lib.bytes):'',
+      stLowDisk:low,stLowDiskText:low?'Only '+size(lib.disk_free)+' free. A recording stops by itself when the disk is nearly full.':'',
+      stHasCut:lib.recoverable>0,stCutText:lib.recoverable===1?'1 recording was cut off. Its video can be saved.':lib.recoverable+' recordings were cut off. Their video can be saved.',stRecover:this.stRecRecover,stStopBusy:!!s.stStopBusy,
+      stHasTakes:!!takes.length,stCleanAsk:()=>this.stClean(false),stCleanOpen:!!plan,stCleanNone:!!plan&&!plan.remove.length,stCleanSome:!!plan&&!!plan.remove.length,stCleanTitle:plan&&plan.remove.length?'This removes '+size(plan.bytes)+' for good':'Nothing to clean up',
+      stCleanRows:plan?plan.remove.map(r=>({text:named(r.id)+' \u00b7 '+size(r.bytes)+' \u00b7 '+r.reason})):[],stCleanGo:()=>this.stClean(true),stCleanCancel:()=>this.setState({stCleanup:null})}}
   // ── Go Live ────────────────────────────────────────────
   stLivePoll(){clearTimeout(this.stLiveTimer);if(this.state.lTab!=='live')return;
     const later=ms=>{clearTimeout(this.stLiveTimer);this.stLiveTimer=setTimeout(()=>this.stLivePoll(),ms)};
@@ -152,23 +256,7 @@ window.IMKStudioMixin=Base=>class extends Base{
       return{...base,stTemplateOpts:tpls.length?tpls:[{v:'title_card',label:'Title card'}],stTemplate:s.stTemplate||'title_card',stOnTemplate:e=>this.setState({stTemplate:e.target.value}),
         stMotionTitle:s.stMotionTitle||'',stOnMotionTitle:e=>this.setState({stMotionTitle:e.target.value}),stMotionGenerate:this.stMotionGenerate,stCantGen:!s.pid||!!s.stMotionBusy,
         stGenLabel:s.stMotionBusy?'Working…':'Make scene',stScenes:scenes,stNoScenes:!scenes.length,stAtLabel:'Playhead '+at(s.t),...this.stProviderVals(s,chip)}}
-    if(kind==='record'){let take=0;const meta=s.stRecMeta||{},added=s.stRecAdded||{};
-      // seconds keeps counting after a capture ended (session.info), so the length shows only while it runs.
-      const recs=(s.stRecs||[]).map(r=>{const m=meta[r.id]||{},replay=r.mode==='replay',done=!!added[r.id+':'+(s.pid||'')],usable=!replay&&!r.running&&r.bytes>0;if(!replay)take++;
-        return{label:(replay?'Replay buffer':'Take '+take)+' · '+(m.title||(TARGETS.find(x=>x[0]===r.target)||[0,r.target])[1]),
-          meta:[r.running?(replay?'Buffering ':'Recording ')+clock(r.seconds):replay?'Ended':usable?'Finished':'Nothing was recorded',...(replay?[]:[((r.bytes||0)/1048576).toFixed(1)+' MB']),...(r.audio?[]:['no sound'])].join(' · '),
-          metaColor:r.running?'var(--red)':'var(--muted)',running:!!r.running,isReplay:replay&&!!r.running,replayLabel:m.replay?'Save last '+m.replay+' s':'Save replay',
-          canAdd:usable&&!done,cantAdd:!s.pid||!!s.stRecBusy,added:usable&&done,onAdd:()=>this.stRecStop(r),
-          onStop:()=>this.stRecStop(r),onReplay:()=>this.stRecReplay(r),onStream:()=>this.stStreamThis(r)}}).reverse();
-      return{...base,stIsReplay:s.stRecMode==='replay',stIsTake:s.stRecMode!=='replay',
-        stLenOpts:LENGTHS.map(([v,label])=>({v:String(v),label:'Stop after '+label})),stRecLen:String(s.stRecLen||3600),stOnRecLen:e=>this.setState({stRecLen:e.target.value}),
-        stReplayOpts:REPLAYS.map(v=>({v:String(v),label:'Keep the last '+v+' s'})),stReplayLen:String(s.stReplayLen||30),stOnReplayLen:e=>this.setState({stReplayLen:e.target.value}),
-        stAudioOpts:[{v:'auto',label:'PC sound'},{v:'none',label:'No sound'}],stRecAudio:s.stRecAudio||'auto',stOnRecAudio:e=>this.setState({stRecAudio:e.target.value}),stTargetOpts:TARGETS.map(([v,label])=>({v,label})),stRecTarget:s.stRecTarget||'screen',stOnRecTarget:e=>this.setState({stRecTarget:e.target.value}),
-        stNeedsTitle:(s.stRecTarget||'screen')==='window',stRecTitle:s.stRecTitle||'',stOnRecTitle:e=>this.setState({stRecTitle:e.target.value}),
-        stModes:[['record','Record'],['replay','Replay buffer']].map(([v,l])=>({label:l,...chip((s.stRecMode||'record')===v),onClick:()=>this.setState({stRecMode:v})})),
-        stFpsOpts:[{v:'24',label:'24 fps'},{v:'30',label:'30 fps'},{v:'60',label:'60 fps'}],stRecFps:String(s.stRecFps||30),stOnRecFps:e=>this.setState({stRecFps:e.target.value}),
-        stRecStart:this.stRecStart,stCantRec:!!s.stRecBusy,stRecLabel:(s.stRecMode||'record')==='replay'?'Start replay buffer':'Start recording',
-        stRecs:recs,stNoRecs:!recs.length,stRecHint:s.pid?'Stop adds the file to this project\'s Media.':'Open a project so recordings land in its Media.'}}
+    if(kind==='record')return{...base,...this.stRecordVals(s,chip)};
     const st=s.stLive||{},live=['starting','live','reconnecting'].includes(st.state),targets=(s.stTargets||[]).map(t=>{const id=t.service||t.id;
       return{label:t.label||id,on:!!t.enabled,onLabel:t.enabled?'On':'Off',...chip(!!t.enabled),toggle:()=>this.stTargetSet(t,{enabled:!t.enabled}),keyNote:keyed(t)?'Key saved':'No key yet: add it in Settings → Island Media Kit',
         keyColor:keyed(t)?'var(--green)':'var(--amber)',server:t.server||'',onServer:e=>{const v=e.target.value;this.setState(x=>({stTargets:(x.stTargets||[]).map(y=>(y.service||y.id)===id?{...y,server:v}:y)}))},onServerDone:e=>this.stTargetSet(t,{server:e.target.value})}});

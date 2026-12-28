@@ -46,25 +46,62 @@ window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_STUDIO@@',()=>String
       <span style="${head}">Record</span>
       <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ bk.stModes }}" as="m" hint-placeholder-count="0"><button sc-camel-on-click="{{ m.onClick }}" style="${pill};background:{{ m.bg }};color:{{ m.fg }}">{{ m.label }}</button></sc-for></div>
       <sc-raw-select value="{{ bk.stRecTarget }}" sc-camel-on-change="{{ bk.stOnRecTarget }}" title="What to record" style="${field};cursor:pointer"><sc-for list="{{ bk.stTargetOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select>
-      <sc-if value="{{ bk.stNeedsTitle }}"><input value="{{ bk.stRecTitle }}" sc-camel-on-change="{{ bk.stOnRecTitle }}" placeholder="Window title, e.g. Notepad" style="${field}" style-focus="border-color:var(--accent)"></sc-if>
+      <sc-if value="{{ bk.stPickWindow }}" leave><div data-anim="menu" style="display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;align-items:center;gap:8px"><span style="${label}">Window</span><button sc-camel-on-click="{{ bk.stWinLoad }}" disabled="{{ bk.stWinBusy }}" title="Look for open windows again" style="margin-left:auto;${pill};background:var(--card);color:var(--fg)">{{ bk.stWinLabel }}</button></div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;max-height:320px;overflow:auto;padding:2px"><sc-for list="{{ bk.stWins }}" as="w" hint-placeholder-count="0"><button sc-camel-on-click="{{ w.onPick }}" disabled="{{ w.cant }}" aria-pressed="{{ w.on }}" title="{{ w.title }}" style="min-width:0;display:flex;flex-direction:column;gap:5px;padding:6px;border:0;border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;text-align:center;cursor:pointer;box-shadow:{{ w.ring }}">
+          <sc-if value="{{ w.has }}"><img src="{{ w.thumb }}" alt="" draggable="false" style="display:block;width:100%;aspect-ratio:16 / 9;object-fit:contain;border-radius:6px"></sc-if>
+          <sc-if value="{{ w.none }}"><span style="display:block;width:100%;aspect-ratio:16 / 9;border-radius:6px;background:var(--card)"></span></sc-if>
+          <span style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ w.title }}</span><span style="font-size:10.5px;color:var(--muted)">{{ w.meta }}</span>
+        </button></sc-for></div>
+        <span role="status" style="${note}">{{ bk.stWinNote }}</span>
+      </div></sc-if>
       <sc-raw-select value="{{ bk.stRecFps }}" sc-camel-on-change="{{ bk.stOnRecFps }}" title="Frame rate" style="${field};cursor:pointer"><sc-for list="{{ bk.stFpsOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select>
       <sc-if value="{{ bk.stIsTake }}"><sc-raw-select value="{{ bk.stRecLen }}" sc-camel-on-change="{{ bk.stOnRecLen }}" title="Longest recording" style="${field};cursor:pointer"><sc-for list="{{ bk.stLenOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select></sc-if>
       <sc-if value="{{ bk.stIsReplay }}"><sc-raw-select value="{{ bk.stReplayLen }}" sc-camel-on-change="{{ bk.stOnReplayLen }}" title="Replay length" style="${field};cursor:pointer"><sc-for list="{{ bk.stReplayOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select></sc-if>
-      <sc-raw-select value="{{ bk.stRecAudio }}" sc-camel-on-change="{{ bk.stOnRecAudio }}" title="Sound" style="${field};cursor:pointer"><sc-for list="{{ bk.stAudioOpts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select>
+      <span style="${label}">Sound</span>
+      <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-for list="{{ bk.stSoundModes }}" as="m" hint-placeholder-count="0"><button sc-camel-on-click="{{ m.onClick }}" style="${pill};background:{{ m.bg }};color:{{ m.fg }}">{{ m.label }}</button></sc-for></div>
+      <sc-for list="{{ bk.stSounds }}" as="x" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:5px">
+        <div style="display:flex;align-items:center;gap:8px"><button sc-camel-on-click="{{ x.toggle }}" disabled="{{ x.cant }}" aria-pressed="{{ x.on }}" title="{{ x.label }}" style="${pill};min-width:0;overflow:hidden;text-overflow:ellipsis;background:{{ x.bg }};color:{{ x.fg }}">{{ x.label }}</button><span style="margin-left:auto;font-size:11px;text-align:right;color:{{ x.noteColor }}">{{ x.note }}</span></div>
+        <sc-if value="{{ x.hasBar }}"><div style="height:4px;border-radius:2px;overflow:hidden;background:var(--border-light);opacity:{{ x.dim }}"><div style="height:100%;width:{{ x.width }};background:{{ x.barColor }}"></div></div></sc-if>
+      </div></sc-for>
+      <sc-if value="{{ bk.stSoundWarn }}"><span role="alert" style="font-size:11px;line-height:1.45;color:var(--red)">{{ bk.stSoundWarnText }}</span></sc-if>
+      <sc-if value="{{ bk.stHasOwn }}" leave><div data-anim="bar" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span style="font-size:11px;color:var(--muted);flex:1">Changed for the next take</span>
+        <button sc-camel-on-click="{{ bk.stKeepOwn }}" title="Use these for every take" style="${pill};background:var(--card);color:var(--fg)">Always use</button>
+        <button sc-camel-on-click="{{ bk.stDropOwn }}" title="Back to the saved settings" style="${pill};background:var(--card);color:var(--fg)">Undo</button></div></sc-if>
+      <button sc-camel-on-click="{{ bk.stMoreToggle }}" aria-expanded="{{ bk.stMoreOpen }}" style="${pill};align-self:flex-start;background:var(--card);color:var(--fg)">{{ bk.stMoreLabel }}</button>
+      <sc-if value="{{ bk.stMoreOpen }}" leave><div data-anim="menu" style="display:flex;flex-direction:column;gap:8px">
+        <sc-for list="{{ bk.stMore }}" as="f" hint-placeholder-count="0"><label style="display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);align-items:center;gap:8px;font-size:12px;color:var(--fg)">{{ f.label }}<sc-raw-select value="{{ f.value }}" sc-camel-on-change="{{ f.onChange }}" title="{{ f.label }}" style="${field};cursor:pointer"><sc-for list="{{ f.opts }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select></label></sc-for>
+        <input value="{{ bk.stFolder }}" sc-camel-on-change="{{ bk.stOnFolder }}" sc-camel-on-blur="{{ bk.stFolderDone }}" title="Folder for recordings" placeholder="Folder (empty: the usual one)" style="${field}" style-focus="border-color:var(--accent)">
+        <span style="${note}">These are saved for every recording. A clean up always asks first and keeps pinned takes and takes your projects use.</span>
+      </div></sc-if>
+      <sc-if value="{{ bk.stLowDisk }}"><span role="alert" style="font-size:11px;line-height:1.45;color:var(--amber)">{{ bk.stLowDiskText }}</span></sc-if>
       <button sc-camel-on-click="{{ bk.stRecStart }}" disabled="{{ bk.stCantRec }}" style="${main};display:flex;align-items:center;justify-content:center;gap:7px"><span style="width:8px;height:8px;border-radius:999px;background:var(--red)"></span>{{ bk.stRecLabel }}</button>
-      <span style="${note}">{{ bk.stRecHint }} A take says so when this PC could not record its sound.</span>
+      <span style="${note}">{{ bk.stRecHint }}</span>
     </div>
-    <span style="${label}">Captures</span>
-    <sc-if value="{{ bk.stNoRecs }}"><div style="padding:16px 14px;border-radius:10px;border:1px dashed var(--border-light);text-align:center;font-size:12px;line-height:1.5;color:var(--muted)">Nothing recorded yet.</div></sc-if>
     <sc-for list="{{ bk.stRecs }}" as="it" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg)">
-      <div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:12.5px;color:var(--fg)">{{ it.label }}</span><span style="font-size:11px;color:{{ it.metaColor }}">{{ it.meta }}</span></div>
-      <sc-if value="{{ it.canAdd }}"><button sc-camel-on-click="{{ it.onAdd }}" disabled="{{ it.cantAdd }}" title="Add this take to the open project's Media" style="${pill};align-self:flex-start;background:var(--card);color:var(--fg)" style-hover="border-color:var(--accent)">Add to project</button></sc-if>
-      <sc-if value="{{ it.added }}"><span style="font-size:11px;color:var(--green)">In Media</span></sc-if>
-      <sc-if value="{{ it.running }}"><div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button sc-camel-on-click="{{ it.onStop }}" style="${pill};background:var(--red);color:var(--fg-inverse);border-color:transparent">Stop</button>
-        <sc-if value="{{ it.isReplay }}"><button sc-camel-on-click="{{ it.onReplay }}" title="Save the replay; buffering goes on" style="${pill};background:var(--card);color:var(--fg)">{{ it.replayLabel }}</button></sc-if>
+      <div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:12.5px;color:var(--fg)">{{ it.label }}</span><span role="status" style="font-size:11px;color:{{ it.metaColor }}">{{ it.meta }}</span></div>
+      <sc-if value="{{ it.active }}"><div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button sc-camel-on-click="{{ it.onStop }}" disabled="{{ it.cant }}" style="${pill};background:var(--red);color:var(--fg-inverse);border-color:transparent">{{ it.stopLabel }}</button>
+        <sc-if value="{{ it.isReplay }}"><button sc-camel-on-click="{{ it.onReplay }}" disabled="{{ it.cant }}" title="Save the replay; buffering goes on" style="${pill};background:var(--card);color:var(--fg)">{{ it.replayLabel }}</button></sc-if>
         <button sc-camel-on-click="{{ it.onStream }}" title="Use this source in Go Live" style="${pill};background:var(--card);color:var(--fg)">Stream this</button>
       </div></sc-if>
+    </div></sc-for>
+    <div style="display:flex;align-items:center;gap:8px;min-height:28px"><span style="${label}">Takes</span><span style="font-size:11px;color:var(--muted)">{{ bk.stTakesMeta }}</span>
+      <sc-if value="{{ bk.stHasTakes }}"><button sc-camel-on-click="{{ bk.stCleanAsk }}" disabled="{{ bk.stStopBusy }}" title="Shows what would be removed first" style="margin-left:auto;${pill};background:var(--card);color:var(--fg)">Clean up</button></sc-if></div>
+    <sc-if value="{{ bk.stHasCut }}" leave><div data-anim="bar" role="status" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb, var(--amber) 12%, var(--bg))"><span style="flex:1;font-size:11px;line-height:1.45;color:var(--fg)">{{ bk.stCutText }}</span><button sc-camel-on-click="{{ bk.stRecover }}" disabled="{{ bk.stStopBusy }}" style="${pill};background:var(--card);color:var(--fg)">Recover</button></div></sc-if>
+    <sc-if value="{{ bk.stCleanOpen }}" leave><div data-anim="menu" style="display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;background:var(--bg)">
+      <span style="${head}">{{ bk.stCleanTitle }}</span>
+      <div style="display:flex;flex-direction:column;gap:4px;max-height:180px;overflow:auto"><sc-for list="{{ bk.stCleanRows }}" as="x" hint-placeholder-count="0"><span style="font-size:11px;line-height:1.45;color:var(--fg);overflow-wrap:anywhere">{{ x.text }}</span></sc-for></div>
+      <div style="display:flex;gap:8px"><sc-if value="{{ bk.stCleanSome }}"><button sc-camel-on-click="{{ bk.stCleanGo }}" disabled="{{ bk.stStopBusy }}" style="${pill};background:var(--red);color:var(--fg-inverse);border-color:transparent">Remove</button></sc-if><button sc-camel-on-click="{{ bk.stCleanCancel }}" style="${pill};background:var(--card);color:var(--fg)">Close</button></div>
+    </div></sc-if>
+    <sc-if value="{{ bk.stNoRecs }}"><div style="padding:16px 14px;border-radius:10px;border:1px dashed var(--border-light);text-align:center;font-size:12px;line-height:1.5;color:var(--muted)">Nothing recorded yet.</div></sc-if>
+    <sc-for list="{{ bk.stTakes }}" as="it" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:8px;padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg)">
+      <div style="display:flex;flex-direction:column;gap:3px"><span style="font-size:12.5px;color:var(--fg);overflow-wrap:anywhere">{{ it.label }}</span><span style="font-size:11px;color:{{ it.metaColor }}">{{ it.meta }}</span></div>
+      <sc-if value="{{ it.hasError }}"><span style="font-size:11px;line-height:1.45;color:var(--red);overflow-wrap:anywhere">{{ it.error }}</span></sc-if>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <sc-if value="{{ it.canAdd }}"><button sc-camel-on-click="{{ it.onAdd }}" disabled="{{ it.cant }}" title="Add this take to the open project's Media" style="${pill};background:var(--card);color:var(--fg)" style-hover="border-color:var(--accent)">{{ it.addLabel }}</button></sc-if>
+        <button sc-camel-on-click="{{ it.onPin }}" disabled="{{ it.cantPin }}" aria-pressed="{{ it.pinned }}" title="A pinned take is never cleaned up" style="${pill};background:var(--card);color:var(--fg)">{{ it.pinLabel }}</button>
+      </div>
     </div></sc-for>
   </div></sc-if>
   <sc-if value="{{ bk.stIsLive }}"><div style="display:flex;flex-direction:column;gap:14px">
