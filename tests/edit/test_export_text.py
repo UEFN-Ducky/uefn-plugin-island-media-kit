@@ -207,6 +207,15 @@ class DrawOnceTests(unittest.TestCase):
                     for step in [(1,0),(-1,0)]+([] if rounded else [(0,1),(0,-1)]):
                         self.assertLess(off(0,0),off(*step))
 
+    def test_a_stuck_edge_ends_with_its_own_message(self):
+        import subprocess,sys
+        from unittest.mock import patch
+        from imk_runtime.edit import export_canvas
+        def stuck(self,timeout=None):
+            raise subprocess.TimeoutExpired("edge",timeout)
+        with patch.object(subprocess.Popen,"wait",stuck), self.assertRaisesRegex(InterruptedError,"timed out"):
+            export_canvas._run([sys.executable,"-c","import time;time.sleep(5)"],None,timeout=.2)
+
     def test_steps(self):
         from imk_runtime.edit.export_text import title_steps
         self.assertEqual(title_steps([1.,1.2,1.3,1.3],0),[(1.3,[1.3,1.2,1.])])
@@ -248,7 +257,7 @@ def small_font(name="Block Test",fstype=0):
 class StyleTests(DrawOnceTests):
     """Any font, color, gradient, shadow, spacing and moving words, drawn by the panel's own painter."""
     test_twenty_titles_start_edge_once=test_damaged_drawing_is_drawn_again=test_big_drawings_continue_in_the_next_run=None
-    test_moved_picture_matches_a_fresh_drawing=test_steps=test_cancel=None
+    test_moved_picture_matches_a_fresh_drawing=test_a_stuck_edge_ends_with_its_own_message=test_steps=test_cancel=None
 
     def setUp(self):
         import tempfile

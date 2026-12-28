@@ -243,7 +243,8 @@ def _run(argv,cancel,timeout=45):
         return bytes(buffers[0])
     finally:
         if proc.poll() is None:proc.kill()
-        proc.wait(timeout=3)
+        try:proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:pass  # already told to end; what went wrong before counts
         for t in threads:t.join(3)
 
 class Layer:
@@ -294,7 +295,8 @@ def _draw(specs, cancel):
     painted="<script>"+painter()+"</script>" if any(t.get("clip") for t in titles) else ""
     runtime=edge_runtime()
     # Disposable profile and document are OS scratch, never user project/data.
-    with tempfile.TemporaryDirectory(prefix="imk-canvas-") as folder:
+    # A helper of Edge may hold a profile file a moment longer: that never fails the export.
+    with tempfile.TemporaryDirectory(prefix="imk-canvas-",ignore_cleanup_errors=True) as folder:
         root=Path(folder)
         payload=json.dumps(dict(faces=faces,titles=titles,max=MAX_RUN_BYTES),ensure_ascii=True)
         script=_SCRIPT.replace("PAYLOAD",payload.replace("<","\\u003c"))
@@ -304,7 +306,7 @@ def _draw(specs, cancel):
             "--no-default-browser-check","--disable-background-networking",
             "--disable-component-update","--disable-extensions",
             "--user-data-dir="+str(root/"profile"),"--virtual-time-budget=5000",
-            "--dump-dom",page.as_uri()],cancel,timeout=45+2*len(specs))
+            "--dump-dom",page.as_uri()],cancel,timeout=150+2*len(specs))
     match=re.search(rb'<pre id="result">(.*?)</pre>',raw,re.S)
     if not match or not match[1]:
         tail=(_last_stderr[0] or b"").decode("utf-8","replace").strip().splitlines()[-2:]
