@@ -1,8 +1,8 @@
 """Island Media Kit shared action registration; domain owners use one registry."""
+import copy
+import sys
 import time
 import uuid
-
-import copy
 
 from . import contracts, edit, media, render, artwork, gateway, capture, stream, limits, studio
 from .motion import build as build_motion
@@ -15,7 +15,10 @@ from .render.native import execute as execute_native
 from .render import original
 
 def unload():
-    """Host unload hook: stop every recording, replay buffer and live stream; no ffmpeg is left."""
+    """Host unload hook: stop planned posts, every recording, replay buffer and live stream; no ffmpeg is left."""
+    publish = sys.modules.get(__name__ + ".publish")  # a feature: missing when it could not start
+    if publish:
+        publish.shutdown()
     return dict(captures=capture.shutdown(), streams=stream.shutdown())
 
 

@@ -60,11 +60,14 @@ class Unload(unittest.TestCase):
         time.sleep(1)
 
         rec = self.host.call("imk_record_start", target="screen", fps=30, max_seconds=60)
-        engine = self.backend.stream.engine
-        cmd = engine.build_command(harness.FFMPEG, [url], preset="720p30", source={"kind": "test"},
-                                   encoder=engine.pick_encoder(harness.FFMPEG))
-        streamer = engine.Streamer(cmd, ["local"], scrub=lambda t: t).start()
-        self.assertTrue(wait_for(lambda: streamer.state == "live" and len(ours()) == 2), (streamer.state, ours()))
+        stream = self.backend.stream
+        engine, size = stream.engine, [stream.profiles.PRESETS["720p30"][k] for k in ("width", "height", "fps")]
+        show = stream.program.Program(harness.FFMPEG, *size).start()
+        show.switch(engine.simple_scene({"kind": "test"}, *size, None))
+        streamer = engine.Streamer(show, [dict(name="custom", server=url[:-4], key="key")], stream.profiles.plan(["custom"], "720p30", "auto"),
+                                   harness.FFMPEG, engine.pick_encoder(harness.FFMPEG), scrub=lambda t: t).start()
+        # The recording, the scene and the encoder.
+        self.assertTrue(wait_for(lambda: streamer.state == "live" and len(ours()) == 3), (streamer.state, ours()))
         self.assertTrue(rec["record"]["running"])
 
         stopped = self.backend.unload()
@@ -73,6 +76,15 @@ class Unload(unittest.TestCase):
         self.assertTrue(wait_for(lambda: not ours(), 5), ours())
         self.assertEqual(streamer.state, "stopped")
         self.assertFalse(self.host.call("imk_record_list")["records"][0]["running"])
+
+
+    def test_unload_stops_planned_posts(self):
+        publish = sys.modules[self.backend.__name__ + ".publish"]
+        queue, stopped = publish._LIVE[0], []
+        real = queue.stop
+        queue.stop = lambda: (stopped.append(True), real())
+        self.backend.unload()
+        self.assertEqual((stopped, publish._LIVE), ([True], []))
 
 
 if __name__ == "__main__":
