@@ -235,7 +235,8 @@ def _run(argv,cancel,timeout=45):
                 raise InterruptedError("Canvas text preparation cancelled or timed out.")
             if fault.is_set():raise ValueError("Canvas text runtime exceeded its output budget.")
             time.sleep(.025)
-        for t in threads:t.join(3)
+        # Edge's helper processes hold the pipes a while longer, on a busy PC for several seconds.
+        for t in threads:t.join(20)
         _last_stderr[:]=[bytes(buffers[1][-600:])]
         if fault.is_set() or proc.returncode or any(t.is_alive() for t in threads):
             raise ValueError("Canvas text runtime did not complete (exit "+str(proc.returncode)+").")
