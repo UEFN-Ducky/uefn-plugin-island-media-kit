@@ -50,7 +50,7 @@ def exported(path, clip, out):
     plan = graph.compile_graph(request, dict(m=str(path)))
     picked = plan["filter_complex"].replace("format=yuv420p[vout]", "format=gbrp[vout]")
     run = subprocess.run([ffmpeg(), "-v", "error", "-y", *plan["input_arguments"], "-filter_complex", picked, "-map", "[vout]", "-frames:v", "1", str(out),
-                          "-map", "[aout]", "-f", "null", "-"], capture_output=True, timeout=60)
+                          "-map", "[aout]", "-f", "null", "-"], capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if run.returncode:
         raise AssertionError(run.stderr.decode(errors="replace")[:2000])
     return Image.open(out).convert("RGB")

@@ -85,7 +85,8 @@ class Measured(unittest.TestCase):
         plan = export_audio.compile_audio(request, {m: i for i, m in enumerate(used)}, int(length * SR), length, **more)
         self.assertEqual(request, before)
         argv = [FFMPEG, "-nostdin", "-v", "error"] + [x for m in used for x in ("-i", str(self.files[m]))]
-        done = subprocess.run(argv + ["-filter_complex", ";".join(plan["graph"]), "-map", "[aout]", "-f", "f32le", "-"], capture_output=True, timeout=120)
+        done = subprocess.run(argv + ["-filter_complex", ";".join(plan["graph"]), "-map", "[aout]", "-f", "f32le", "-"], capture_output=True, timeout=120,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.assertEqual(done.returncode, 0, done.stderr.decode(errors="replace")[-1500:])
         self.assertEqual(done.stderr, b"")
         out = array.array("f", done.stdout)
@@ -298,7 +299,7 @@ class Rules(unittest.TestCase):
         if not node:
             self.skipTest("No Node.js on this PC")
         code = "const window={};" + text + ";process.stdout.write(JSON.stringify([Object.fromEntries(Object.entries(window.IMKMixer.KINDS).map(([k,[,p]])=>[k,Object.fromEntries(Object.entries(p).map(([n,d])=>[n,d.slice(1,4)]))])),window.IMKMixer.taps(11,.25,24,17,1.2),window.IMKMixer.CURVES.map(c=>c[0])]))"
-        got = subprocess.run([node, "-"], input=code.encode(), capture_output=True, timeout=60)
+        got = subprocess.run([node, "-"], input=code.encode(), capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.assertEqual(got.returncode, 0, got.stderr.decode()[-800:])
         kinds, taps, curves = __import__("json").loads(got.stdout)
         self.assertEqual(kinds, {k: {n: list(v) for n, v in p.items()} for k, p in inserts.KINDS.items()})
