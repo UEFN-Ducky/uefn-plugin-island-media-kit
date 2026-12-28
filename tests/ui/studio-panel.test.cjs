@@ -28,6 +28,7 @@ const calls=[];const answers={
   imk_stream_audio:p=>{Object.assign(voice,p.mic!=null?{mic:p.mic===true?'default':p.mic||''}:{},p.muted!=null?{muted:p.muted}:{},p.mic_gain_db!=null?{mic_gain_db:p.mic_gain_db}:{});return{ok:true,...voice,sounds:[]}},
   imk_stream_level:p=>({ok:true,sound:p}),imk_stream_privacy:p=>({ok:true,program:{...program('Window'),privacy:p.on?'Hidden by you.':''}}),
   imk_scene_list:()=>({ok:true,scenes:scenes}),imk_scene_switch:p=>({ok:true,scene:p.name,message:'Viewers see Break.'}),imk_scene_save:p=>({ok:true,scene:p.scene,scenes}),imk_scene_delete:()=>({ok:true,scenes}),
+  imk_scene_obs:p=>({ok:true,version:'31.0',scene:p.action==='switch'?p.scene:'Game',scenes:['Game','Chat'],streaming:false,recording:true}),
   imk_scene_devices:()=>({ok:true,cameras:[{device:'Cam',label:'Cam'}],windows:[{id:'win:1',title:'Demo'}],sound:{}}),
   imk_stream_start:()=>({ok:true,message:'Live to youtube.'}),imk_stream_stop:()=>({ok:true,message:'Stream ended.'})};
 let jobs=[],timers=[];const heardKeys=[],voice={mic:'',muted:false,mic_gain_db:0,game_gain_db:0};
@@ -194,6 +195,24 @@ const did=m=>calls.filter(x=>x[0]===m);
   L().stSceneChange();await L().stSceneDelete();assert.equal(did('imk_scene_delete').length,0,'asks first');await L().stSceneDelete();assert.deepEqual(last('imk_scene_delete'),{name:'live'});
   // 4j. Own limits and how many copies are made are saved and asked for again.
   L().stTargets[0].onMax(pick('5000'));await L().stTargets[0].onMaxDone();assert.deepEqual(last('imk_stream_options'),{max_kbps:{youtube:5000}});await L().stShares[2].onClick();assert.deepEqual(last('imk_stream_options'),{share:'common'});
+  // 4l. A source's opacity, fit and mirror: the picked source is open; text has no fit or mirror.
+  L().stSceneNew();await tick();const add=re=>L().stAdds.find(a=>re.test(a.label)).onClick(),piece=i=>L().stDraftParts[i];add(/Screen/);add(/Camera/);
+  assert.deepEqual(L().stDraftParts.map(x=>x.picked),[false,true],'a new source is the picked one');assert.equal(piece(1).opacity,'100');assert.equal(piece(1).fit,'contain');
+  piece(1).onOpacity(pick('80'));piece(1).onFit(pick('cover'));piece(1).onMirror();assert.equal(piece(1).opacity,'80');assert.equal(piece(1).mirrorLabel,'Mirrored');piece(0).onPicked();assert.deepEqual(L().stDraftParts.map(x=>x.picked),[true,false]);
+  piece(1).onDown();assert.deepEqual(L().stDraftParts.map(x=>[x.label,x.picked]),[['Camera',true],['Screen',false]],'the moved source stays picked');add(/Text/);assert.equal(piece(2).hasFit,false);piece(2).onRemove();
+  L().stOnDraftName(pick('Cam'));await L().stSceneSave();const cam=last('imk_scene_save').scene.sources[0];assert.deepEqual([cam.kind,cam.opacity,cam.fit,cam.mirror],['camera',.8,'cover',true]);
+  // 4m. A delay per sound: shown at once, sent once it rests, kept in 0..2000; the whole mix has none.
+  c.setState({stLive:{ok:true,state:'live',program:program('Window')}});assert.deepEqual(L().stLiveSounds.map(x=>[x.label,x.canDelay,x.delay]),[['App',true,'0'],['Mic',true,'0'],['Everything',false,'0']]);
+  timers=[];const levels=did('imk_stream_level').length;L().stLiveSounds[1].onDelay(pick('12'));L().stLiveSounds[1].onDelay(pick('120'));assert.equal(L().stLiveSounds[1].delay,'120');assert.equal(did('imk_stream_level').length,levels);
+  await timers.pop()();assert.deepEqual(last('imk_stream_level'),{id:'mic',delay_ms:120});assert.equal(c.state.stDelayDraft.mic,null);c.stDelaySet('app','9999');await timers.pop()();assert.deepEqual(last('imk_stream_level'),{id:'app',delay_ms:2000});
+  // 4n. OBS is asked only after Connect; its scenes are buttons; when it is not there the text says so and nothing stays connected.
+  assert.equal(did('imk_scene_obs').length,0,'OBS is not contacted before Connect');assert.equal(L().stObsOff,true);await L().stObsConnect();assert.deepEqual(did('imk_scene_obs').map(x=>x[1]),[{action:'status',scene:'',port:4455}]);
+  bk=L();assert.deepEqual(bk.stObsScenes.map(x=>[x.label,x.on]),[['Game',true],['Chat',false]]);assert.match(bk.stObsNote,/OBS 31\.0.*recording/);await bk.stObsScenes[1].onClick();assert.deepEqual(last('imk_scene_obs'),{action:'switch',scene:'Chat',port:4455});assert.equal(L().stObsScenes[1].on,true);
+  L().stObsOffNow();assert.equal(L().stObsOn,false);assert.equal(did('imk_scene_obs').length,2);L().stOnObsPort(pick('4460'));const obsUp=answers.imk_scene_obs;answers.imk_scene_obs=()=>{throw Error('OBS does not answer. Open OBS.')};
+  await L().stObsConnect();assert.equal(last('imk_scene_obs').port,4460);assert.match(L().stObsError,/Open OBS/);assert.equal(L().stObsOff,true);answers.imk_scene_obs=obsUp;await L().stObsConnect();assert.equal(L().stHasObsError,false);
+  // 4o. Whether the hide key works in the game is said only when the backend knows.
+  assert.equal(L().stHasKeyNote,false);const keyed=hide_key=>{c.setState({stLive:{...c.state.stLive,hide_key}});return L().stKeyNote};
+  assert.equal(keyed({key:'Ctrl+Shift+H',active:true,reason:''}),'Ctrl+Shift+H also works from inside the game.');assert.equal(keyed({key:'Ctrl+Shift+H',active:false,reason:'Another program uses it.'}),"Ctrl+Shift+H doesn't work from inside the game. Another program uses it.");
   // 4k. Everything the Live markup reads exists.
   L().stSceneNew();await tick();L().stAdds[0].onClick();c.setState({stLive:{ok:true,state:'live',health:'good',program:program('Window'),services:[{name:'kick',state:'live',health:'good',bitrate_kbps:1}]}});
   const lp=src.slice(src.indexOf('bk.stIsLive')),lv=L();for(const [,k] of lp.matchAll(/\{\{ bk\.(\w+) \}\}/g))assert.ok(k in lv,'missing value '+k);

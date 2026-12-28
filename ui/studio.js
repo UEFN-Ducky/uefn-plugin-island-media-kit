@@ -246,6 +246,15 @@ window.IMKStudioMixin=Base=>class extends Base{
     return IMK.rpc('imk_stream_profiles',{preset:s.stPreset||'1080p30',services}).then(r=>{if(this.stProfAsked===key)this.setState({stProf:{...r,key}})}).catch(e=>{this.stProfAsked=null;this.setState({stError:said(e)})})}
   stOptLoad(patch={}){return IMK.rpc('imk_stream_options',patch).then(r=>this.setState({stLiveOpt:r.options||{},stSoundHas:r.sound_choices||{}},()=>this.stProfLoad())).catch(e=>this.setState({stError:said(e)}))}
   stAudioSet(patch){return IMK.rpc('imk_stream_audio',patch).then(r=>{this.setState(st=>({stLiveOpt:{...(st.stLiveOpt||{}),game_gain_db:r.game_gain_db,mic:{on:!!r.mic,device:r.mic==='default'?'':r.mic,muted:r.muted,gain_db:r.mic_gain_db}}}));return Promise.all([this.stPrevPoll(),this.stLivePoll()])}).catch(e=>this.setState({stError:said(e)}))}
+  // Typed or dragged: the number shows at once, the sound follows when it rests.
+  stDelaySet(id,text){this.setState(st=>({stDelayDraft:{...(st.stDelayDraft||{}),[id]:text}}));const timers=this.stDelayTimers||(this.stDelayTimers={});clearTimeout(timers[id]);
+    timers[id]=setTimeout(()=>{const ms=Math.max(0,Math.min(2000,Math.round(+text||0)));
+      return IMK.rpc('imk_stream_level',{id,delay_ms:ms}).then(()=>Promise.all([this.stPrevPoll(),this.stLivePoll()])).catch(e=>this.setState({stError:said(e)}))
+        .then(()=>this.setState(st=>(st.stDelayDraft||{})[id]===text?{stDelayDraft:{...st.stDelayDraft,[id]:null}}:{}))},300)}
+  // OBS is asked only from here, by a press. Every question is its own short talk, so disconnecting is forgetting it.
+  stObsConnect=()=>this.stObsTry('status');
+  stObsTry(action,scene=''){if(this.state.stObsBusy)return;this.setState({stObsBusy:true,stObsError:''});
+    return IMK.rpc('imk_scene_obs',{action,scene,port:Math.round(+this.state.stObsPort)||4455}).then(r=>this.setState({stObs:r})).catch(e=>this.setState({stObs:null,stObsError:said(e)})).finally(()=>this.setState({stObsBusy:false}))}
   stLevelSet(id,mute){return IMK.rpc('imk_stream_level',{id,mute}).then(()=>Promise.all([this.stPrevPoll(),this.stLivePoll()])).catch(e=>this.setState({stError:said(e)}))}
   // Exactly what Start sends, the lines that say so, what is in the way (stop) and what is not ready yet (wait).
   // The review and Start both read this. The source is always sent in full: without one the backend takes the screen.
@@ -285,12 +294,12 @@ window.IMKStudioMixin=Base=>class extends Base{
   stSceneGo(sc){const s=this.state;if(!this.stOnAir(s)){this.setState({stSourceKind:'scene',stSourceScene:sc.id},()=>this.stPrevPoll());return}
     if(sc.kind==='privacy')return this.stPrivacy(true);
     return this.stCall('stSceneBusy','imk_scene_switch',{name:sc.id,transition:s.stFade?'fade':'cut',seconds:.5},r=>{this.toast(r.message||sc.name);this.stPrevPoll();this.stLivePoll()})}
-  stSceneOpen(sc){this.setState({stSceneDraft:sc?JSON.parse(JSON.stringify(sc)):{name:'',kind:'live',sources:[]},stSceneSure:false});if(!this.state.stDevices)this.stDevLoad()}
+  stSceneOpen(sc){this.setState({stSceneDraft:sc?JSON.parse(JSON.stringify(sc)):{name:'',kind:'live',sources:[]},stScenePart:0,stSceneSure:false});if(!this.state.stDevices)this.stDevLoad()}
   stScenePatch(patch){this.setState(st=>({stSceneDraft:{...st.stSceneDraft,...patch}}))}
   stSourcePatch(i,patch){this.setState(st=>({stSceneDraft:{...st.stSceneDraft,sources:st.stSceneDraft.sources.map((x,n)=>n===i?{...x,...patch}:x)}}))}
   stSourceAdd(kind){const cam=((this.state.stDevices||{}).cameras||[])[0],place=kind==='camera'?PLACES.br:kind==='text'?{x:.5,y:.9,align:'center'}:PLACES.full;
     const row={kind,on:true,...place,...(kind==='camera'?{device:cam?cam.device:''}:kind==='window'?{window:'fortnite'}:kind==='text'?{text:'',size:.06,color:'#ffffff'}:kind==='browser'?{url:'',network:false}:{})};
-    this.setState(st=>({stSceneDraft:{...st.stSceneDraft,sources:[...st.stSceneDraft.sources,row]}}))}
+    this.setState(st=>({stSceneDraft:{...st.stSceneDraft,sources:[...st.stSceneDraft.sources,row]},stScenePart:st.stSceneDraft.sources.length}))}
   stSceneSave=()=>this.stCall('stSceneBusy','imk_scene_save',{scene:this.state.stSceneDraft},r=>{const live=this.stOnAir(this.state),now=(((this.state.stLive||{}).program)||{}).scene;this.setState({stScenesLive:r.scenes||[],stSceneDraft:null});
     this.toast(live&&r.scene&&r.scene.name===now?'Saved. Pick the scene again to show the change':'Scene saved');
     // The review must show the scene as it is now, not as it was.
@@ -308,7 +317,8 @@ window.IMKStudioMixin=Base=>class extends Base{
         onMaxDone:()=>{if(draft==null)return;this.setState(x=>({stMaxDraft:{...(x.stMaxDraft||{}),[id]:null}}));return this.stOptLoad({max_kbps:{[id]:Math.max(0,Math.round(+draft||0))}})}}});
     const sounds=program?[...(program.sounds||[]),...(program.master?[{...program.master,id:'master',label:'Everything'}]:[])].map(x=>{const db=x.peak_db,isMic=x.kind==='mic';
       return{label:x.label,note:x.error||(x.mute?'Muted':x.clipping?'Too loud':x.silent?'Silent now':Math.round(db)+' dB'),noteColor:x.error||x.clipping?'var(--red)':x.mute||x.silent?'var(--amber)':'var(--muted)',muteLabel:x.mute?'Unmute':'Mute',muted:!!x.mute,
-        width:(x.mute?0:Math.max(0,Math.min(100,Math.round((db+60)/60*100))))+'%',barColor:db>-1?'var(--red)':db>-6?'var(--amber)':'var(--green)',onMute:()=>isMic?this.stAudioSet({muted:!x.mute}):this.stLevelSet(x.id,!x.mute)}}):[];
+        width:(x.mute?0:Math.max(0,Math.min(100,Math.round((db+60)/60*100))))+'%',barColor:db>-1?'var(--red)':db>-6?'var(--amber)':'var(--green)',onMute:()=>isMic?this.stAudioSet({muted:!x.mute}):this.stLevelSet(x.id,!x.mute),
+        canDelay:x.id!=='master',delay:(s.stDelayDraft||{})[x.id]!=null?s.stDelayDraft[x.id]:String(x.delay_ms||0),onDelay:e=>this.stDelaySet(x.id,e.target.value)}}):[];
     const gains=(now,on)=>({value:String(now||0),opts:options([[-20,'-20 dB'],[-12,'-12 dB'],[-6,'-6 dB'],[-3,'-3 dB'],[0,'Normal'],[3,'+3 dB'],[6,'+6 dB'],[12,'+12 dB']],now||0,v=>(v>0?'+':'')+v+' dB'),onChange:e=>on(+e.target.value)});
     const micNow=mic.on?mic.device||'default':'',micGain=gains(mic.gain_db,v=>this.stAudioSet({mic_gain_db:v})),game=gains(opt.game_gain_db,v=>this.stAudioSet({game_gain_db:v}));
     const scenes=(s.stScenesLive||[]).filter(x=>live||x.kind!=='privacy').map(sc=>{const on=live?!!program&&(sc.kind==='privacy'?!!hidden:!hidden&&program.scene===sc.name):kind==='scene'&&s.stSourceScene===sc.id;return{label:sc.name,on,...chip(on),cant:!!s.stSceneBusy&&sc.kind!=='privacy',onClick:()=>this.stSceneGo(sc)}});
@@ -321,11 +331,19 @@ window.IMKStudioMixin=Base=>class extends Base{
         isWeb:x.kind==='browser',net:!!x.network,netLabel:x.network?'May use the internet':'No internet',onNet:()=>this.stSourcePatch(i,{network:!x.network}),
         place,places:options(x.kind==='text'?[['top','Top'],['middle','Middle'],['bottom','Bottom']]:[['full','Whole picture'],['tl','Top left'],['tr','Top right'],['bl','Bottom left'],['br','Bottom right']],place,()=>'Own place'),
         onPlace:e=>{const v=e.target.value;if(v!=='own')this.stSourcePatch(i,x.kind==='text'?{x:.5,y:TEXT_PLACES[v],align:'center'}:PLACES[v])},
-        first:i===0,onDown:()=>this.setState(q=>{const list=[...q.stSceneDraft.sources];[list[i-1],list[i]]=[list[i],list[i-1]];return{stSceneDraft:{...q.stSceneDraft,sources:list}}}),onRemove:()=>this.stScenePatch({sources:d.sources.filter((_,n)=>n!==i)})}}):[];
+        picked:(s.stScenePart||0)===i,onPicked:()=>this.setState({stScenePart:i}),opacity:String(Math.round((x.opacity==null?1:x.opacity)*100)),onOpacity:e=>this.stSourcePatch(i,{opacity:Math.max(0,Math.min(100,+e.target.value||0))/100}),
+        hasFit:x.kind!=='text',fit:x.fit||'contain',fits:[{v:'contain',label:'Show all of it'},{v:'cover',label:'Fill, cut the edges'},{v:'stretch',label:'Stretch'}],onFit:e=>this.stSourcePatch(i,{fit:e.target.value}),
+        mirror:!!x.mirror,mirrorLabel:x.mirror?'Mirrored':'Not mirrored',onMirror:()=>this.stSourcePatch(i,{mirror:!x.mirror}),
+        first:i===0,onDown:()=>this.setState(q=>{const list=[...q.stSceneDraft.sources];[list[i-1],list[i]]=[list[i],list[i-1]];return{stScenePart:i-1,stSceneDraft:{...q.stSceneDraft,sources:list}}}),onRemove:()=>{this.stScenePatch({sources:d.sources.filter((_,n)=>n!==i)});this.setState({stScenePart:Math.max(0,i-1)})}}}):[];
+    const obs=s.stObs,key=st.hide_key;
     const health=!live?(st.state==='failed'?'Ended':'Offline'):st.state==='live'?(HEALTH[st.health]||'Live')+' · '+Math.round(st.fps||0)+' fps · '+num(st.upload_kbps||0)+' kbps':st.state==='starting'?'Connecting…':'Reconnecting…';
     const pick=(value,label)=>({label,...chip((s.stLiveOpt||{}).share===value),onClick:()=>this.stOptLoad({share:value})});
     return{stReview:review,stAsk:!live&&!review,stLive:live,stPlanLines:plan.lines.map(([k,v])=>({k,v})),stPlanStops:plan.stop.map(text=>({text})),stPlanWait:s.stLiveBusy?'':plan.wait,stStartLive:this.stStartLive,stCantStart:!!plan.stop.length||!!plan.wait||!!s.stLiveBusy,stStartLabel:s.stLiveBusy?'Connecting…':'Start streaming',stCancelReview:this.stCloseReview,
       stShowPic:live||review,stHasPic:!!(shown&&shown.picture),stNoPic:!(shown&&shown.picture),stPic:shown&&shown.picture||'',stPicNote:live?'What viewers get now':'What viewers will get',stPicWait:shown&&shown.error?'No picture':plan.sourceOk||live?'Making the picture…':'Pick what to stream',
+      stHasKeyNote:!!key,stKeyNote:key?key.active?(key.key||'The key')+' also works from inside the game.':(key.key||'The key')+' doesn\'t work from inside the game. '+(key.reason||''):'',
+      stObsOn:!!obs,stObsOff:!obs,stObsBusy:!!s.stObsBusy,stObsConnect:this.stObsConnect,stObsLabel:s.stObsBusy?'Connecting…':'Connect',stObsPort:s.stObsPort!=null?s.stObsPort:'4455',stOnObsPort:e=>this.setState({stObsPort:e.target.value}),
+      stHasObsError:!!s.stObsError,stObsError:s.stObsError||'',stObsNote:obs?['OBS '+(obs.version||''),...(obs.streaming?['streaming']:[]),...(obs.recording?['recording']:[])].join(' · '):'',
+      stObsScenes:obs?(obs.scenes||[]).map(n=>({label:n,on:n===obs.scene,...chip(n===obs.scene),onClick:()=>this.stObsTry('switch',n)})):[],stObsOffNow:()=>this.setState({stObs:null,stObsError:''}),
       stCanHide:(live||review)&&!hidden,stHidden:!!hidden,stHiddenText:hidden,stHide:()=>this.stPrivacy(true),stShow:()=>this.stPrivacy(false),stProblem:program&&!hidden&&program.problem||'',stHasProblem:!!(program&&!hidden&&program.problem),
       stSceneBtns:scenes,stHasScenes:!!scenes.length,stFades:[[false,'Cut'],[true,'Fade']].map(([v,label])=>({label,...chip(!!s.stFade===v),onClick:()=>this.setState({stFade:v})})),stIsScene:kind==='scene'||live,
       stSceneNew:()=>this.stSceneOpen(null),stSceneChange:()=>{const now=(s.stScenesLive||[]).find(x=>live?program&&x.name===program.scene:x.id===s.stSourceScene);if(now)this.stSceneOpen(now);else this.setState({stError:'Pick a scene first.'})},
