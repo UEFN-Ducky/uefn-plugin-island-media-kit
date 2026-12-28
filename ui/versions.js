@@ -1,1 +1,156 @@
-/* Linked versions of a video (Versions). Plugs in through ui/ext.js. */
+/* Linked versions of a video (Versions). Plugs in through ui/ext.js.
+   A version is an ordinary sequence with version={of:<main sequence id>, states:{cuts,crop,titles,captions,sound,look}};
+   a part without a state follows the main video, 'override' keeps its own values, 'locked' is never touched. A clip
+   keeps its id in every version: the same id means the same clip.
+   The comparison draws every version with its own off-screen panel component (as the exporters do), all on one clock. */
+(()=>{
+'use strict';
+const X=window.IMKExt,FORMATS=['16:9','9:16','1:1','4:5'];
+// What follows, stays or is locked: the values each part is made of.
+const PICTURE=c=>c.kind!=='text'&&c.kind!=='audio';
+const PARTS={
+ cuts:{label:'Cuts',keys:['start','in','out','speed','track','rev','ramp','hold','trans','transDur','transOut','transOutDur'],lanes:true},
+ crop:{label:'Crop',keys:['fit','scale','x','y','rot','flip','crop','sx','sy','ax','ay','skx','sky','corners'],match:PICTURE},
+ titles:{label:'Titles',keys:['text','font','weight','size','color','outline','outlineColor','bg','align','glow','ty','x','y','scale','rot','tanim','gradient','tracking','leading','shadows'],match:c=>c.kind==='text'},
+ captions:{label:'Captions',keys:[],sequence:'captions'},
+ sound:{label:'Sound',keys:['volume','muted','fadeIn','fadeOut','gainDb','pan','inserts','fadeInCurve','fadeOutCurve'],sequence:'audio'},
+ look:{label:'Look',keys:['exp','con','sat','temp','filter','effect','fx','opacity','blend','masks','key','stab','anim']}};
+const STATES={follow:['↳','follows the main video'],override:['✎','is its own here'],locked:['🔒','is locked: nothing changes it']};
+const NEXT={follow:'override',override:'locked',locked:'follow'};
+const stateOf=(q,part)=>q.version?.states?.[part]||'follow';
+const same=(a,b)=>a===b||JSON.stringify(a??null)===JSON.stringify(b??null);
+// How many clips differ from the main video in one part (a clip only one of them has counts as a different cut).
+function differs(main,q,part){const P=PARTS[part],mine=new Map((q.clips||[]).map(c=>[c.id,c]));let n=0;
+ for(const c of main.clips||[]){const o=mine.get(c.id);if(!o){if(part==='cuts')n++;continue}mine.delete(c.id);if((!P.match||P.match(c))&&P.keys.some(k=>!same(c[k],o[k])))n++}
+ if(part==='cuts')n+=mine.size;if(P.sequence&&!same(main[P.sequence],q[P.sequence]))n++;return n}
+// The main video of the open one, then its versions in the order of the formats.
+function family(c){const list=c.seqList(),cur=list.find(q=>q.id===c.state.seqCur)||list[0];if(!cur)return[];
+ const main=list.find(q=>q.id===cur.version?.of)||cur,at=q=>{const i=FORMATS.indexOf(q.aspect||'16:9');return i<0?FORMATS.length:i};
+ return[main,...list.filter(q=>q!==main&&q.version?.of===main.id).sort((a,b)=>at(a)-at(b))]}
+const length=q=>(q.clips||[]).reduce((a,c)=>Math.max(a,cend(c)),0);
+function setState(c,id,part,state){c.setState(s=>({seqs:(s.seqs||[]).map(q=>{if(q.id!==id||!q.version)return q;const states={...q.version.states};if(state==='follow')delete states[part];else states[part]=state;
+ const version={...q.version,states};if(!Object.keys(states).length)delete version.states;return{...q,version}})}))}
+// A new format starts as the main video, filling its frame from the middle: from then on that crop is its own.
+function make(main,format){return{...main,id:uid(),name:(main.name||'Video')+' · '+format,aspect:format,ga:{},clips:(main.clips||[]).map(c=>PICTURE(c)&&c.fit!=='cover'?{...c,fit:'cover'}:{...c}),version:{of:main.id,states:{crop:'override'}}}}
+function add(c,format){const main=family(c)[0];if(!main)return;const q=make(main,format);
+ // Beside the main video's last version in the list of videos; the open video stays open.
+ c.setState(()=>{const list=c.seqList(),at=list.reduce((a,x,i)=>x.id===main.id||x.version?.of===main.id?i+1:a,list.length);return{seqs:[...list.slice(0,at),q,...list.slice(at)]}})}
+
+// Where an app covers the picture, as shares of the frame [left, top, width, height]. Apps move these with
+// updates and by phone, so they are shown as estimates.
+const TALL=(top,bottom,right)=>[['Top bar',0,0,1,top],['Caption and controls',0,1-bottom,1,bottom],['Buttons',1-right,.45,right,.55-bottom]];
+const FEEDS={
+ off:{label:'Off'},
+ shorts:{label:'Shorts',zones:{'9:16':TALL(.08,.2,.14)}},
+ reels:{label:'Reels',zones:{'9:16':TALL(.12,.21,.12)}},
+ tiktok:{label:'TikTok',zones:{'9:16':TALL(.07,.2,.13)}},
+ player:{label:'Player',zones:{'16:9':[['Player bar',0,.88,1,.12]]}},
+ grid:{label:'Profile grid',cut:3/4},
+ title:{label:'Title area',margin:.1}};
+function zones(feed,aspect,ratio){const F=FEEDS[feed];if(!F)return[];
+ if(F.cut){const w=Math.min(1,F.cut/ratio),h=Math.min(1,ratio/F.cut),x=(1-w)/2,y=(1-h)/2;return w<1?[['Cut off',0,0,x,1],['Cut off',1-x,0,x,1]]:h<1?[['Cut off',0,0,1,y],['Cut off',0,1-y,1,y]]:[]}
+ if(F.margin){const m=F.margin/2;return[['Edge',0,0,1,m],['',0,1-m,1,m],['',0,m,m,1-2*m],['',1-m,m,m,1-2*m]]}
+ return F.zones?.[aspect]||[]}
+
+// Every version drawn and heard together. Versions that show the same moment of a clip share one player, so they cannot
+// drift apart; one with another cut or its own playhead gets its own. While one waits for its footage the clock waits too.
+class Players{
+ constructor(c){this.c=c;this.rows=new Map();this.imgs={};this.refs=new Map();this.shared=new Map();this.t=0;this.playing=false;this.stall=0;this.free={}}
+ ref(id){let r=this.refs.get(id);if(!r)this.refs.set(id,r=React.createRef());return r}
+ worker(q){const c=this.c,w=new IMKComponent({});w.setState=(u,done)=>{w.state={...w.state,...(typeof u==='function'?u(w.state):u)};done?.()};w.toast=()=>{};
+  w.ensureAudio=()=>{c.ensureAudio();w.actx=c.actx;w.dest=c.dest};w.imgs=this.imgs;w.canvasRef=this.ref(q.id);
+  const create=w.el.bind(w);w.el=(clip,m)=>this.player(w,q.id,clip,m,create);w.dropPlayer=id=>{delete w.pool[id]};return w}
+ player(w,id,c,m,create){const key=JSON.stringify([c.id,c.mediaId,c.start,c.in,c.out,c.speed,c.rev,c.ramp,c.hold,this.free[id]||0]);let e=this.shared.get(key);
+  if(e&&e._url===m.url){w.pool[c.id]=e;return e}
+  delete w.pool[c.id];e=create(c,m);this.shared.set(key,e);
+  const fresh=()=>{for(const r of this.rows.values())r.w.dirty=true};for(const name of ['seeked','loadeddata','canplay'])e.addEventListener(name,()=>{fresh();e.requestVideoFrameCallback?.(fresh)});return e}
+ // Players no version uses any more are let go.
+ sweep(){const used=new Set();for(const r of this.rows.values())for(const e of Object.values(r.w.pool))used.add(e);
+  for(const[key,e]of this.shared)if(!used.has(e)){this.shared.delete(key);try{e.pause();e.removeAttribute('src');e.load()}catch(_){}}}
+ // The versions on show now; the sequences are compared by identity, so an edit is redrawn and nothing else.
+ set(list,media){const keep=new Set(list.map(q=>q.id));for(const[id,r]of this.rows)if(!keep.has(id)){this.drop(r);this.rows.delete(id)}
+  for(const q of list){let r=this.rows.get(q.id);if(!r)this.rows.set(q.id,r={w:this.worker(q)});
+   if(r.clips!==q.clips||r.lanes!==q.lanes||r.aspect!==q.aspect||r.media!==media){Object.assign(r,{clips:q.clips,lanes:q.lanes,aspect:q.aspect,media,length:length(q)});
+    r.w.state={...r.w.state,...q,clips:q.clips||[],lanes:q.lanes||LANES0(),media,tab:'video',sel:[]};r.w.dirty=true}}}
+ drop(r){for(const id of Object.keys(r.w.pool))r.w.dropPlayer(id)}
+ get length(){let n=0;for(const[id,r]of this.rows)n=Math.max(n,r.length-(this.free[id]||0));return n}
+ at(id,r){return clamp(this.t+(this.free[id]||0),0,Math.max(0,r.length-.02))}
+ play(){const end=this.length;if(end<=0)return;if(this.t>=end-.02)this.t=0;this.playing=true;this.stall=0;this.last=null;this.c.actx?.resume()}
+ pause(){this.playing=false;for(const r of this.rows.values())for(const e of Object.values(r.w.pool))e.pause()}
+ seek(t){this.t=clamp(t||0,0,Math.max(0,this.length))}
+ waiting(){const out=[];for(const r of this.rows.values())for(const e of Object.values(r.w.pool))if(e._active&&!e._step&&!e._stallIgnored&&!e.error&&(e.seeking||e.readyState<3))out.push(e);return out}
+ // After a wait a player that is nearly in place just goes on: a jump of a few frames would be the next wait.
+ resume(){for(const[id,r]of this.rows){const t=this.at(id,r);for(const c of r.w.state.clips){const e=r.w.pool[c.id];if(e?.paused&&e._active&&!e._step&&!e.seeking&&Math.abs(e.currentTime-X.at(c,t-c.start))<.2)e.play().catch(()=>{})}}}
+ // One frame for all of them. Returns true when the end was reached.
+ frame(now,hear){const dt=this.last==null?0:Math.min(1,(now-this.last)/1000); // the players run on through a slow frame, so the clock does too
+  this.last=now;let ended=false;
+  if(this.playing){const slow=this.waiting();
+   if(slow.length&&!this.stall)this.stall=now;
+   if(!slow.length||now-this.stall>=1500){slow.forEach(e=>{e._stallIgnored=true});if(this.stall){this.stall=0;this.resume()}else this.t+=dt;const end=this.length;if(this.t>=end){this.t=end;ended=true}}}
+  if(ended)this.pause();
+  // Waiting: every player stops (a stopped one still loads), and the last pictures stay.
+  if(this.stall){for(const r of this.rows.values())for(const e of Object.values(r.w.pool))if(!e.paused)e.pause();return false}
+  let dirty=false;for(const r of this.rows.values())if(r.w.dirty)dirty=true;
+  // The one that is heard comes last: a shared player keeps its loudness.
+  const put=(id,r)=>{const t=r.now=this.at(id,r);r.w.tNow=t;r.w.sync(t,this.playing&&this.t+(this.free[id]||0)<r.length)},heard=this.rows.get(hear);
+  for(const[id,r]of this.rows)if(r!==heard)put(id,r);if(heard)put(hear,heard);
+  const loud=new Set(heard?Object.values(heard.w.pool):[]);for(const r of this.rows.values())for(const e of Object.values(r.w.pool))if(!loud.has(e))e.muted=true;
+  this.sweep();
+  for(const r of this.rows.values()){const w=r.w,t=r.now,soon=Object.values(w.pool).some(e=>e._near&&!e.error&&(e.seeking||e.readyState<2)),cv=w.canvasRef.current;
+   // Paused, a version is drawn again only when its time, its edit or a picture changed.
+   // A picture that is still being fetched leaves the last one standing, for a moment.
+   const late=Object.values(w.pool).some(e=>e._active&&!e.error&&!e._stallIgnored&&e.readyState<2);r.late=late?r.late||now:0;
+   if(late&&r.drawn!=null&&r.canvas===cv&&now-r.late<1500)continue;
+   if(cv&&(this.playing||dirty||soon||r.drawn!==t||r.canvas!==cv)){w.draw(t);r.drawn=t;r.canvas=cv;w.dirty=soon}else if(cv)w.dirty=false}
+  return ended}
+ close(){this.pause();for(const r of this.rows.values())this.drop(r);this.sweep();this.rows.clear()}
+}
+
+const isOpen=(c,s=c.state)=>!!s.vrOpen&&s.vrOpen===s.pid&&s.tab==='video';
+const shown=(c,s=c.state,all=family(c))=>{const out=all.filter(q=>!(s.vrHide||{})[q.id]);return out.length?out:all.slice(0,1)};
+function tick(c){const P=c.vrPlayers;if(!P)return;
+ if(!isOpen(c)){P.close();c.vrPlayers=null;return}
+ c.vrRaf=requestAnimationFrame(()=>tick(c));
+ if(window.IMK?.hidden){if(P.playing){P.pause();c.setState({vrPlay:false,vrT:P.t})}return}
+ const list=shown(c),now=performance.now();P.set(list,c.state.media);
+ const hear=list.some(q=>q.id===c.state.vrHear)?c.state.vrHear:list[0]?.id,ended=P.frame(now,hear);
+ if(ended)c.setState({vrPlay:false,vrT:P.t});else if(P.playing&&now-(c.vrSet||0)>100){c.vrSet=now;c.setState({vrT:P.t})}}
+function open(c){const s=c.state;if(!s.pid||c.vrPlayers)return;if(s.playing)c.pause(QUIET);c.vrPlayers=new Players(c);c.vrPlayers.t=c.tNow||0;
+ c.setState({vrOpen:s.pid,vrPlay:false,vrT:c.tNow||0,vrFree:{},vrHear:null,seqMenu:false,menuOpen:false,histOpen:false},()=>tick(c))}
+const close=(c,then)=>c.setState({vrOpen:null,vrPlay:false},()=>{cancelAnimationFrame(c.vrRaf);tick(c);then?.()});
+const toggle=c=>{const P=c.vrPlayers;if(!P)return;P.playing?P.pause():P.play();c.setState({vrPlay:P.playing,vrT:P.t})};
+const seek=(c,t)=>{const P=c.vrPlayers;if(!P)return;P.seek(t);c.setState({vrT:P.t})};
+// A version on its own time keeps its distance to the others while they play.
+const unhook=(c,id)=>{const P=c.vrPlayers;if(!P)return;const free={...P.free};if(id in free)delete free[id];else free[id]=0;P.free=free;P.seek(P.t);c.setState({vrFree:free,vrT:P.t})};
+const shift=(c,id,t)=>{const P=c.vrPlayers;if(!P)return;P.free={...P.free,[id]:t-P.t};c.setState({vrFree:P.free})};
+
+X.mixin(Base=>class extends Base{
+ // While the comparison is open its keys are the only ones: a Delete must not reach the timeline behind it.
+ onKey=(before=>e=>{if(!isOpen(this))return before?.(e);const tg=e.target,mod=e.ctrlKey||e.metaKey;if(mod&&/^[zy]$/i.test(e.key))return before?.(e);if(mod||e.altKey)return;
+  if(tg&&((tg.tagName==='INPUT'&&tg.type!=='range')||tg.tagName==='TEXTAREA'||tg.tagName==='SELECT'))return;
+  const by=e.shiftKey?1:1/30,run={' ':()=>toggle(this),Escape:()=>close(this),ArrowLeft:()=>seek(this,this.vrPlayers.t-by),ArrowRight:()=>seek(this,this.vrPlayers.t+by),Home:()=>seek(this,0),End:()=>seek(this,this.vrPlayers.length)}[e.key];
+  if(run){e.preventDefault();run()}})(this.onKey);
+ componentWillUnmount(){cancelAnimationFrame(this.vrRaf);this.vrPlayers?.close();this.vrPlayers=null;super.componentWillUnmount?.()}
+});
+X.key('Shift+V',c=>open(c),(c,s)=>s.tab==='video'&&!!s.pid);
+X.vals((c,s)=>{const out={vrOpen:isOpen(c,s),vrShow:()=>open(c),vrStop:e=>e.stopPropagation()};if(s.tab!=='video'||!s.pid)return out;
+ const all=family(c),main=all[0];Object.assign(out,{vrCount:String(all.length),vrMany:all.length>1});if(!out.vrOpen||!main)return out;
+ const list=shown(c,s,all),P=c.vrPlayers,end=P?Math.max(P.length,...list.map(q=>length(q)-((s.vrFree||{})[q.id]||0))):0,t=s.vrT||0,feed=FEEDS[s.vrFeed]?s.vrFeed:'off',hear=list.some(q=>q.id===s.vrHear)?s.vrHear:list[0].id;
+ const ratio=q=>{const[w,h]=ASPECTS[q.aspect]||ASPECTS['16:9'];return w/h},sum=list.reduce((a,q)=>a+ratio(q),0),have=new Set(all.map(q=>q.aspect||'16:9'));
+ let covered=false;
+ const cards=list.map(q=>{const[w,h]=ASPECTS[q.aspect]||ASPECTS['16:9'],child=q!==main,loose=q.id in (s.vrFree||{}),own=clamp(t+((s.vrFree||{})[q.id]||0),0,length(q)),z=zones(feed,q.aspect||'16:9',w/h);if(z.length)covered=true;
+  return{key:q.id,ref:P?P.ref(q.id):null,w:String(w),h:String(h),ar:w+' / '+h,grow:String(Math.round(w/h*1000)/1000),name:q.name||'Video',format:q.aspect||'16:9',role:child?'':'Main video',isMain:!child,length:fmtT(length(q)),
+   zones:z.map(([label,x,y,zw,zh])=>({label,l:x*100+'%',t:y*100+'%',w:zw*100+'%',h:zh*100+'%'})),
+   parts:child?Object.entries(PARTS).map(([part,p])=>{const st=stateOf(q,part),n=differs(main,q,part);return{key:part,label:p.label,icon:STATES[st][0],title:p.label+' '+STATES[st][1]+(n?' · differs from the main video':' · same as the main video')+'. Click to change.',differs:n>0,
+    bg:st==='follow'?'transparent':'var(--bg-hover)',color:st==='follow'?'var(--fg-dim)':'var(--fg)',onClick:()=>setState(c,q.id,part,NEXT[st])}}):[],
+   heard:q.id===hear,hearGlyph:q.id===hear?'🔊':'🔈',hearTitle:q.id===hear?'You hear this one':'Hear this one',onHear:()=>c.setState({vrHear:q.id}),
+   canFree:list.length>1,loose,freeLabel:loose?'Own time':'Together',freeTitle:loose?'Play it at the same time as the others again':'Give this one its own playhead',onFree:()=>unhook(c,q.id),own:String(own),max:String(length(q)),ownLabel:fmtT(own),onOwn:e=>shift(c,q.id,+e.target.value),
+   onEdit:()=>{const at=P?P.at(q.id,{length:length(q)}):0;close(c,()=>{c.switchSeq(q.id);c.seek(at)})}}});
+ const kept=all.slice(1).reduce((a,q)=>a+Object.keys(q.version?.states||{}).length,0);
+ return Object.assign(out,{vrTitle:'Versions of '+(main.name||'Video'),vrInfo:all.length<2?'Add a format to see it beside the main video.':all.length+' formats'+(kept?' · '+kept+' part'+(kept===1?'':'s')+' kept apart from the main video':' · everything follows the main video'),
+  vrStrip:all.map(q=>{const on=list.includes(q),only=on&&list.length===1,n=q===main?0:Object.keys(PARTS).filter(p=>differs(main,q,p)).length;return{key:q.id,label:q.aspect||'16:9',sub:q===main?'Main':n?n+' different':'Same',title:(q.name||'Video')+(only?'':on?' · click to hide':' · click to show'),pressed:String(on),bg:on?'var(--accent)':'transparent',color:on?'var(--fg-inverse)':'var(--fg-dim)',onClick:()=>{if(!only)c.setState(st=>({vrHide:{...(st.vrHide||{}),[q.id]:on}}))}}}),
+  vrAdd:FORMATS.filter(f=>!have.has(f)).map(f=>({key:f,label:'+ '+f,title:'Make a '+f+' version that follows the main video',onClick:()=>add(c,f)})),
+  vrFeeds:seg(Object.entries(FEEDS).map(([k,f])=>[k,f.label]),feed,k=>c.setState({vrFeed:k})),vrFeedNote:feed==='off'?'':covered?(feed==='title'?'Keep titles inside this area':'Estimated: apps change this'):'Not used by the formats on show',
+  vrCards:cards,vrWidth:'min(100%, calc((100vh - 330px) * '+sum.toFixed(3)+'))',vrToggle:()=>toggle(c),vrGlyph:s.vrPlay?'❚❚':'▶',vrPlayLabel:s.vrPlay?'Pause all':'Play all',vrTime:tc(t),vrEnd:tc(end),vrT:String(t),vrMax:String(end),vrSeek:e=>seek(c,+e.target.value),vrClose:()=>close(c)})});
+window.IMKVersions={PARTS,family,differs,make,zones,stateOf,Players,open,close,toggle,seek,shift,unhook,add,setState,tick};
+})();
