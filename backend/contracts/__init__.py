@@ -8,6 +8,8 @@ import threading
 import time
 import uuid
 
+from ..edit import migrate
+
 SK = ("clips", "markers", "inPt", "outPt", "vMode", "target", "ga", "lanes", "aspect")
 _LOCKS = {}
 _LOCKS_GUARD = threading.Lock()
@@ -41,7 +43,7 @@ def _new_project(name):
     seqs = [_sequence(), _sequence("gameplay")]
     video = dict(media=[], seqs=seqs, seqCur=seqs[0]["id"], exports={})
     video.update({k: copy.deepcopy(seqs[0][k]) for k in SK})
-    return dict(schema_version=1, id=_uid(), name=name, created=_now(), updated=_now(),
+    return dict(schema_version=migrate.CURRENT, id=_uid(), name=name, created=_now(), updated=_now(),
                 revision=0, preview=None, thumbs=_thumbs(), video=video, policy={},
                 variants={}, vCur="A")
 
@@ -126,14 +128,16 @@ class Core:
         for media in video["media"]:
             if "source_stat" in media:
                 media["source_stat"] = lossless_source_stat(media["source_stat"])
-        return doc
+        return migrate.opened(doc)
 
     def _store(self, project_id, doc, before, command, origin_id):
         if self.data.scope().get("readOnly"):
             raise PermissionError("This plugin data scope is read-only.")
-        stored = copy.deepcopy(doc)
+        saved = self.data.get("project." + project_id)
+        if migrate.version(saved) > migrate.CURRENT:
+            raise migrate.MigrationError(migrate.NEWER)
+        stored = migrate.upgrade(doc)
         stored["id"] = project_id
-        stored["schema_version"] = 1
         stored["created"] = (before or {}).get("created") or stored.get("created") or _now()
         stored["updated"] = _now()
         stored["revision"] = int((before or {}).get("revision", 0)) + 1
@@ -194,7 +198,14 @@ class Core:
                 raise ValueError("A project entity exceeds the document limit. Store media bytes and previews as asset references.")
             if re.search(r'"(?:blob:|data:(?:image|video|audio)/)', encoded):
                 raise ValueError("Store media as asset references before saving; browser URLs are temporary.")
-        # Multi-entity writes have no host transaction/CAS. Restore touched records on failure.
+        if isinstance(saved, dict) and migrate.version(saved) < migrate.CURRENT:
+            writes = migrate.backup_rows(self.data, project_id) + writes
+        self._write(writes + [("project." + project_id, stored)])
+        return self._stored(project_id, stored, before, command, origin_id)
+
+    def _write(self, writes):
+        """Write records in order. Multi-entity writes have no host transaction/CAS: touched records are
+        put back when one fails."""
         applied = []
         try:
             for key, value in writes:
@@ -202,9 +213,8 @@ class Core:
                 if previous == value:
                     # Unchanged sequence/media: rewriting it is one more synced revision for nothing.
                     continue
-                self.data.put(key, value)
                 applied.append((key, previous))
-            self.data.put("project." + project_id, stored)
+                self.data.put(key, value)
         except Exception:
             for key, previous in reversed(applied):
                 try:
@@ -212,11 +222,41 @@ class Core:
                 except Exception:
                     pass
             raise
+
+    def _stored(self, project_id, stored, before, command, origin_id):
+        """Record the undo step of a stored project and tell the panels."""
         self.api.changeset.record(command=command, kind="project", ident=project_id, facet="record",
             before=before, inverse=[dict(command="imk_project_restore", params=dict(project_id=project_id, snapshot=before, expected_revision=stored["revision"]))],
             slot=self.api.plugin_id + "://project/" + project_id + "/record")
         self.emit("imk_project_changed", dict(project_id=project_id, revision=stored["revision"], origin_id=origin_id))
         return dict(ok=True, item=self.get_project(project_id), revision=stored["revision"])
+
+    def restore_version(self, project_id, version, expected_revision, origin_id=""):
+        """Put back the records kept before an upgrade, as one undoable edit."""
+        try:
+            pid = self.safe_id(project_id)
+            if type(version) is not int:
+                raise ValueError("Give the version as a whole number.")
+            with self._lock(pid):
+                before = self.get_project(pid)
+                if before is None:
+                    return dict(ok=False, code="not_found", error="Project not found.")
+                actual = int(before.get("revision", 0))
+                if expected_revision is None:
+                    return _revision_missing(actual)
+                if int(expected_revision) != actual:
+                    return dict(ok=False, code="revision_conflict", error="The project changed. Reload before restoring.", revision=actual)
+                if self.data.scope().get("readOnly"):
+                    raise PermissionError("This plugin data scope is read-only.")
+                records = migrate.read_backup(self.data, pid, version)
+                if records is None:
+                    return dict(ok=False, code="not_found", error="This project has no backup of version " + str(version) + ".")
+                root = records.pop("project." + pid)
+                root.update(revision=actual + 1, updated=_now())
+                self._write(list(records.items()) + [("project." + pid, root)])
+                return self._stored(pid, root, before, "imk_project_version_restore", origin_id)
+        except Exception as exc:
+            return self._error(exc)
 
     def save_project(self, project_id, fields, expected_revision, command, origin_id=""):
         try:
