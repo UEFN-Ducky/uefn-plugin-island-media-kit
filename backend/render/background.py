@@ -421,9 +421,10 @@ def build(api,core,actions):
                 codec_options.append(("prores_ks",["-c:v","prores_ks","-profile:v","3","-pix_fmt","yuv422p10le",
                     "-tag:v","apch","-c:a","pcm_s16le","-movflags","+faststart"]))
             elif job["kind"]=="mp4":
-                from .runtime import h264_arguments
-                for name in runtime.get("h264_encoders") or []:
-                    codec_options.append((name,h264_arguments(name)+["-c:a","aac","-b:a","256k","-movflags","+faststart"]))
+                from .runtime import h264_arguments,h264_order
+                bitrate=job["request"]["output"].get("video_bitrate",0)
+                for name in h264_order(runtime.get("h264_encoders") or [],bitrate):
+                    codec_options.append((name,h264_arguments(name,bitrate=bitrate)+["-c:a","aac","-b:a","256k","-movflags","+faststart"]))
             else:
                 # 4:4:4 keeps colored outlines and graphic edges intact. Tag the
                 # same matrix used by graph conversion so browsers decode RGB correctly.

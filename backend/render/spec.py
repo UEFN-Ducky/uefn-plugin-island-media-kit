@@ -45,7 +45,35 @@ def number(value, label, minimum=None):
         raise ValueError(label + " is outside its supported range.")
     return n
 
-def make_request(project, sequence_id, kind, render_context=None, resolution=0):
+def wished_rate(fps):
+    """A chosen frame rate as an exact fraction (29.97 means 30000/1001), or None for the recording's own."""
+    try:
+        rate = None if isinstance(fps, bool) else Fraction(str(fps or 0))
+    except (ValueError, ZeroDivisionError):
+        rate = None
+    if rate == 0:
+        return None
+    if rate is None or not 1 <= rate <= 240:
+        raise ValueError("The frame rate goes from 1 to 240 frames a second, or 0 for the recording's own.")
+    from ..retime.rates import STANDARD
+    return STANDARD.get(str(fps), rate)
+
+def wished_bitrate(bitrate, kind):
+    """A chosen average video bitrate in bits a second; 0 keeps the best quality."""
+    try:
+        value = -1 if isinstance(bitrate, bool) else Fraction(str(bitrate or 0))
+    except (ValueError, ZeroDivisionError):
+        value = -1
+    if value == 0:
+        return 0
+    if not 100000 <= value <= 400000000 or value != int(value):
+        raise ValueError("The video bitrate goes from 100000 to 400000000 bits a second, or 0 for the best quality.")
+    if kind != "mp4":
+        raise ValueError("Only an MP4 export takes a video bitrate. Choose MP4, or 0 for the best quality.")
+    return int(value)
+
+def make_request(project, sequence_id, kind, render_context=None, resolution=0, fps=0, video_bitrate=0):
+    wish, bitrate = wished_rate(fps), wished_bitrate(video_bitrate, kind)
     video = project.get("video") or {}
     # With the live values of the open video; nested videos, adjustment clips and detached sound as plain clips.
     from ..edit.ops import resolved
@@ -103,9 +131,13 @@ def make_request(project, sequence_id, kind, render_context=None, resolution=0):
     b = number(seq["outPt"], "Range out", 0) if seq.get("outPt") is not None else max(ends)
     if b <= a or b > max(ends) + .000001:
         raise ValueError("Export range must lie within the timeline.")
-    from ..retime.rates import output_rate
+    from ..retime.rates import STRICT, name, output_rate
     # The WebM review copy stays at 30 fps unless this video has a rate of its own.
-    rate = output_rate(native if kind in DELIVERY_KINDS else (), seq.get("fps") or "", kind)
+    rate = str(wish) if wish and kind not in STRICT else output_rate(native if kind in DELIVERY_KINDS else (), seq.get("fps") or "", kind)
+    if wish and Fraction(rate) != wish:
+        if native:
+            raise ValueError("Epic wants the trailer at the rate it was recorded at: " + name(rate) + " fps. Leave the frame rate at 0, or export an MP4.")
+        rate = str(wish)
     width, height = output_size(aspect, kind, resolution)
     output = dict(container="webm", fps=rate, width=width, height=height,
         video_bitrate=8000000, chunk_ms=250,
@@ -122,6 +154,8 @@ def make_request(project, sequence_id, kind, render_context=None, resolution=0):
             fps=rate, fps_mode="passthrough", width=width, height=height,
             audio_codec="aac", channels=2, master=False,
             loudness=dict(integrated=-14, true_peak=-1.5, lra=11))
+        if bitrate:
+            output["video_bitrate"] = bitrate
     request = dict(schema_version=1, sequence=seq, media=list(selected.values()),
         range=dict(start=a, end=b, duration=b-a), output=output,
         composition=dict(renderer="source-canvas", reverse_visible_lanes=True,

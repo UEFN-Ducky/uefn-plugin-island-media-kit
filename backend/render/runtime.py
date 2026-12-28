@@ -11,8 +11,24 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win3
 # Delivery-quality H.264 encoders in preference order; the renderer tries each until one works.
 H264_ENCODERS = ("h264_nvenc", "h264_qsv", "h264_amf", "libx264", "h264_mf", "libopenh264")
 
-def h264_arguments(name, delivery=True):
-    """Encoder-specific quality arguments for an MP4 export (or a quick preview proxy)."""
+# The same encoders held to an average bitrate instead of a quality.
+_RATED = dict(h264_nvenc=["-preset", "p5", "-rc", "vbr", "-profile:v", "high", "-pix_fmt", "yuv420p"],
+    h264_qsv=["-preset", "medium", "-pix_fmt", "nv12"],
+    h264_amf=["-quality", "quality", "-rc", "vbr_peak", "-pix_fmt", "yuv420p"],
+    libx264=["-preset", "medium", "-profile:v", "high", "-pix_fmt", "yuv420p"],
+    h264_mf=["-hw_encoding", "0", "-rate_control", "cbr", "-pix_fmt", "nv12"],
+    libopenh264=["-profile:v", "high", "-pix_fmt", "yuv420p"])
+
+def h264_order(encoders, bitrate=0):
+    """The order to try encoders in. Windows' own overshoots a chosen bitrate several times over, so it goes last there."""
+    return sorted(encoders, key=lambda name: name == "h264_mf") if bitrate else list(encoders)
+
+def h264_arguments(name, delivery=True, bitrate=0):
+    """Encoder-specific quality arguments for an MP4 export (or a quick preview proxy).
+    ``bitrate`` in bits a second aims at that average instead, with a ceiling a quarter above it."""
+    if bitrate and name in _RATED:
+        return ["-c:v", name, *_RATED[name], "-b:v", str(bitrate),
+                "-maxrate", str(bitrate * 5 // 4), "-bufsize", str(bitrate)]
     if name == "h264_nvenc":
         return ["-c:v", "h264_nvenc", "-preset", "p5" if delivery else "p1", "-rc", "vbr",
                 "-cq", "19" if delivery else "30", "-b:v", "0", "-profile:v", "high", "-pix_fmt", "yuv420p"]
