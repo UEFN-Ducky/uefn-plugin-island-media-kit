@@ -1,18 +1,19 @@
 """Pure timeline clock and stable paint order copied from the mounted panel."""
 from __future__ import annotations
 import math
+from ..render import hooks
 
 def length(clip):
     speed = float(clip["speed"])
     if not math.isfinite(speed) or speed <= 0:
         raise ValueError("Clip speed must be positive and finite.")
-    return (float(clip["out"])-float(clip["in"]))/speed
+    return hooks.clip_length(clip)
 
 def end(clip):
     return float(clip["start"])+length(clip)
 
 def source_time(clip, timeline_time):
-    return float(clip["in"])+(float(timeline_time)-float(clip["start"]))*float(clip["speed"])
+    return hooks.source_at(clip, float(timeline_time)-float(clip["start"]))
 
 def ordered_clips(sequence):
     """Bottom lane first; ties preserve frozen clip order (JS stable sort)."""
@@ -50,10 +51,11 @@ def browser_hold_source(clip, timeline_time):
     span=length(clip)
     if 0 <= p < span:
         return source_time(clip,timeline_time)
+    own=hooks.clock_of(clip)
     if span <= p < span+2:
-        return float(clip["out"])-.04
+        return source_time(clip,end(clip)-.04) if own else float(clip["out"])-.04
     if -2 < p < 0:
-        return float(clip["in"])
+        return source_time(clip,clip["start"]) if own else float(clip["in"])
     return None
 
 def clip_window(clip, range_start, extent):

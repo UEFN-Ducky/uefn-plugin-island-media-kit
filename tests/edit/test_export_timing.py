@@ -20,6 +20,16 @@ class TimingTests(unittest.TestCase):
         self.assertAlmostEqual(window["source_end"], 3.155)
         self.assertAlmostEqual(window["local"], 0.25)
 
+    def test_a_clip_with_a_clock_of_its_own(self):
+        import imk_runtime.retime  # noqa: F401 - registers the clock
+        clip = dict(start=1, speed=1, rev=True, hold=[dict(t=3, d=1)], **{"in": 2, "out": 4})
+        self.assertAlmostEqual(timing.end(clip), 4)
+        window = timing.clip_window(clip, 0, 10)
+        self.assertEqual((window["length"], window["source_start"], window["source_end"]), (3, 4, 2))
+        self.assertAlmostEqual(timing.source_time(clip, 2.5), 3)
+        self.assertAlmostEqual(timing.browser_hold_source(clip, 4.5), 2.04)
+        self.assertAlmostEqual(timing.browser_hold_source(clip, .5), 4)
+
     def test_sort_does_not_mutate_saved_sequence(self):
         clips = [dict(id="b", track="v", start=2), dict(id="a", track="v", start=1)]
         sequence = dict(clips=clips, lanes=[dict(id="v")])
