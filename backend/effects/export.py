@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 import math
+import re
 
 from ..render import hooks
 from . import stack
@@ -208,15 +209,132 @@ class Draw:
             return self.run(src, dst)
         return self.run(src, dst, "premultiply=inplace=1", self.live("gblur", "steps=3", sigma=lambda i: num(radius(i) if radius(i) >= .05 else 0)), "unpremultiply=inplace=1")
 
-    def camera(self, src, dst, pose, edge="open", jumpy=False):
+    # ---- numbers inside expressions; N counts this effect's frames from 0 ----
+    def constant(self, key):
+        return all(q[key] == self.q[0][key] for q in self.q)
+
+    def vary(self, value, tolerance=1e-4):
+        """value(i) as text: a number, or something that follows it by frame."""
+        row = [float(value(i)) for i in range(self.n)]
+        return num(row[0]) if all(v == row[0] for v in row) else "(" + track(row, "N", tolerance) + ")"
+
+    def clock(self):
+        return "(%r+N/(%s))" % (float(self.t[0]), self.ctx.fps) if self.n > 1 else repr(float(self.t[0]))
+
+    def moved(self, key, scale=1.):
+        """The clock times a setting that is a speed."""
+        return "(%s*%s)" % (self.clock(), num(self.q[0][key] * scale)) if self.constant(key) else self.vary(lambda i: self.t[i] * self.q[i][key] * scale)
+
+    def ticks(self, key):
+        """How often something that changes that many times a second has changed."""
+        return "floor(%s*%s+0.000001)" % (self.clock(), num(self.q[0][key])) if self.constant(key) else "floor(%s+0.5)" % self.vary(lambda i: self.tick(i, key), .01)
+
+    def tick(self, i, key):
+        return math.floor(self.t[i] * self.q[i][key] + 1e-6)
+
+    # ---- pictures worked out per pixel ----
+    def moment(self):
+        return "setpts=(N+%d)/(%s*TB)" % (self.first, self.ctx.fps)
+
+    def hold(self, picture):
+        """One still picture as a stream of its own, a frame for each frame of the effect."""
+        return self.then(picture, "loop=loop=-1:size=1:start=0", self.moment(), "trim=end_frame=%d" % self.n)
+
+    def paint(self, w, h, form, before="", source=None, **planes):
+        """A w x h picture from expressions; it is a stream only when one of them speaks of N."""
+        moving = self.n > 1 and any(re.search(r"\bN\b", text) for text in planes.values())
+        out, fps = self.label(), self.ctx.fps
+        self.graph.append("%sr=%s:d=%s,trim=end_frame=%d,format=%s,geq=%s%s%s[%s]" % (
+            source or "color=c=black:s=%dx%d:" % (w, h), fps, num((self.n + 1) / float(fps)) if moving else "1", self.n if moving else 1, form,
+            ":".join("%s='%s'" % item for item in planes.items()), before and "," + before, "," + self.moment() if moving else "", out))
+        return out
+
+    def grade(self, src, dst, body):
+        """A new color for each color. body: statements that turn ld(0), ld(1), ld(2) (red, green, blue, 0..1) into the new ones."""
+        head = "st(0,r(X,Y)/255);st(1,g(X,Y)/255);st(2,b(X,Y)/255);" + body
+        # haldclut swaps the channels of planar pictures, so both go in packed (bgra: the graph turns rgba into planar).
+        table = self.paint(0, 0, "gbrap", "format=bgra", source="haldclutsrc=level=8:", **{c: head + "clip(ld(%d)*255+0.5,0,255)" % k for k, c in enumerate("rgb")}, a="255")
+        return self.run([self.then(src, "format=bgra"), table], dst, "haldclut", "format=gbrap")
+
+    def field(self, red, green=None, blue=None, alpha="0", body=""):
+        """Light or a mask over the frame, each 0..1. body: statements over ld(0), ld(1), the place in pixels. One that
+        moves is worked out at a quarter of the size: these are soft shapes."""
+        planes = dict(r=red, g=green or red, b=blue or red, a=alpha)
+        moving = self.n > 1 and any(re.search(r"\bN\b", t) for t in (body, *planes.values()))
+        w, h = (math.ceil(self.w / 4) + 2, math.ceil(self.h / 4) + 2) if moving else (self.w, self.h)
+        head = ("st(0,(X-0.5)*4);st(1,(Y-0.5)*4);" if moving else "st(0,X+0.5);st(1,Y+0.5);") + body
+        return self.paint(w, h, "gbrap", "scale=%d:%d:flags=bilinear,crop=%d:%d:4:4:exact=1" % (w * 4, h * 4, self.w, self.h) if moving else "",
+                          **{k: head + "clip((%s)*255+0.5,0,255)" % v for k, v in planes.items()})
+
+    def light(self, src, dst, red, green, blue, body=""):
+        """Light on top, the way a projector adds it."""
+        return self.run([src, self.field(red, green, blue, body=body)], dst, "blend=all_mode=screen")
+
+    def warp(self, src, dst, body):
+        """Each pixel from another place. body: statements over ld(0), ld(1), the place in pixels, that leave the place to
+        take in ld(2), ld(3). Past the edges the picture goes on mirrored."""
+        moving = self.n > 1 and bool(re.search(r"\bN\b", body))
+        w, h = (math.ceil(self.w / 4) + 2, math.ceil(self.h / 4) + 2) if moving else (self.w, self.h)
+        fine = min(8, 65535 // (2 * max(self.w, self.h)))
+        head = ("st(0,(X-0.5)*4);st(1,(Y-0.5)*4);" if moving else "st(0,X+0.5);st(1,Y+0.5);") + body
+        maps = []
+        for k, size in ((2, self.w), (3, self.h)):
+            # The source is doubled, so a place counts to half a pixel.
+            place = "st(%d,mod(abs(ld(%d)),%d));clip(min(ld(%d),%d-ld(%d))*%d,0,%d)" % (k, k, 2 * size, k, 2 * size, k, 2 * fine, 2 * size * fine - 1)
+            after = "scale=%d:%d:flags=bilinear,format=gray16le,crop=%d:%d:4:4:exact=1," % (w * 4, h * 4, self.w, self.h) if moving else ""
+            maps.append(self.paint(w, h, "gray16le", after + "lut=y='val/%d'" % fine, lum=head + place))
+        double = self.then(src, "premultiply=inplace=1", "scale=%d:%d:flags=bilinear" % (2 * self.w, 2 * self.h))
+        return self.run([double, *maps], dst, "remap", "unpremultiply=inplace=1")
+
+    def across(self, src, dst, offset, grid=None, cell=(1, 1), wrap=False):
+        """Rows or blocks moved sideways by whole pixels. offset: an expression over a grid of cells (X, Y), or a
+        picture (gray16) that already holds the frame's width plus the offset."""
+        w, h = self.w, self.h
+        if grid:
+            offset = self.paint(*grid, "gray16le", "scale=%d:%d:flags=neighbor,format=gray16le,crop=%d:%d:0:0:exact=1" % (grid[0] * cell[0], grid[1] * cell[1], w, h), lum=offset)
+        across, down = (self.paint(w, h, "gray16le", lum=axis) for axis in "XY")
+        places = self.then_mode([offset, across], "addition")
+        wide = self.run(self.fork(src, 3), self.label(), "hstack=inputs=3") if wrap else self.then(src, "pad=%d:%d:%d:0:color=black@0" % (3 * w, h, w), "fillborders=left=%d:right=%d:mode=smear" % (w, w))
+        return self.run([wide, places, down], dst, "remap")
+
+    def choose(self, a, b, mask, dst):
+        """a where the mask is dark, b where it is bright."""
+        a, b = self.then(a, "premultiply=inplace=1"), self.then(b, "premultiply=inplace=1")
+        return self.run([a, b, mask], dst, "maskedmerge", "unpremultiply=inplace=1")
+
+    # ---- moved copies ----
+    def around(self, reach):
+        """Room for ``reach`` pixels past the edges, filled with the mirrored picture."""
+        pad = min(2 * math.ceil((reach + 2) / 2), (min(self.w, self.h) - 2) // 2 * 2)
+        return pad, "pad=%d:%d:%d:%d:color=black@0,fillborders=%d:%d:%d:%d:mode=reflect" % (self.w + 2 * pad, self.h + 2 * pad, pad, pad, pad, pad, pad, pad)
+
+    def slide(self, src, dst, dx, dy):
+        """Moved by whole pixels, mirrored past the edges."""
+        steps = [(math.floor(dx(i) + .5), math.floor(dy(i) + .5)) for i in range(self.n)]
+        reach = max(max(abs(x), abs(y)) for x, y in steps)
+        if not reach:
+            return self.run(src, dst)
+        pad, room = self.around(reach)
+        return self.run(src, dst, room, self.live("crop", "w=%d:h=%d:exact=1" % (self.w, self.h), x=lambda i: str(pad - steps[i][0]), y=lambda i: str(pad - steps[i][1])))
+
+    def smear(self, src, dst, passes, place):
+        """The mean of 4 copies, and again of what came out. place(src, dst, part, step): part from -.5 to .5."""
+        src = self.then(src, "premultiply=inplace=1")
+        for step in range(1, passes + 1):
+            copies = [place(one, self.label(), (k - 1.5) / 4 ** step, step) for k, one in enumerate(self.fork(src, 4))]
+            src = self.then(copies, "mix=inputs=4")
+        return self.run(src, dst, "unpremultiply=inplace=1")
+
+    def camera(self, src, dst, pose, edge="open", jumpy=False, plain=False):
         """pose(i) -> zoom, dx, dy, turn (radians), focus x, focus y (parts of the frame). Sampled between pixels.
+        plain: the colors are multiplied by alpha already.
         Every value that changes makes v360 work out its table again, so the zoom is one value, and ``jumpy`` moves
         (a shake) go by whole pixels with a crop."""
-        W, H, pad = self.w, self.h, 0
+        W, H, pad, around = self.w, self.h, 0, ""
         poses = [pose(i) for i in range(self.n)]
         if edge == "mirror":
             reach = max(max(abs(p[1]), abs(p[2])) + abs(math.sin(p[3])) * max(W, H) for p in poses)
-            pad = min(2 * math.ceil((reach + 2) / 2), (min(W, H) - 2) // 2 * 2)
+            pad, around = self.around(reach)
         w, h = W + 2 * pad, H + 2 * pad
         unit = max(w, h) / 2
         steps = [(math.floor(p[1] + .5), math.floor(p[2] + .5)) if jumpy else (0, 0) for p in poses]
@@ -235,9 +353,8 @@ class Draw:
         view = self.live("v360", "input=flat:output=flat:interp=line:reset_rot=1:w=%d:h=%d:ih_fov=%s:iv_fov=%s" % (out_w, out_h, angle(w), angle(h)),
                          d_fov=lambda i: angle(math.hypot(out_w, out_h), poses[i][0]),
                          h_offset=lambda i: num9(shift[i][0]), v_offset=lambda i: num9(shift[i][1]), roll=lambda i: num9(-math.degrees(poses[i][3])))
-        around = "pad=%d:%d:%d:%d:color=black@0,fillborders=%d:%d:%d:%d:mode=reflect" % (w, h, pad, pad, pad, pad, pad, pad) if pad else ""
         moved = self.live("crop", "w=%d:h=%d:exact=1" % (W, H), x=lambda i: str(over - steps[i][0]), y=lambda i: str(over - steps[i][1])) if over else ""
-        return self.run(src, dst, "premultiply=inplace=1", around, view, moved, "unpremultiply=inplace=1")
+        return self.run(src, dst, "" if plain else "premultiply=inplace=1", around, view, moved, "" if plain else "unpremultiply=inplace=1")
 
     def pieces(self, src, dst, parts):
         """parts: (from frame, to frame, draw(d, src, dst) or None to leave it). Each piece starts its clock at 0."""

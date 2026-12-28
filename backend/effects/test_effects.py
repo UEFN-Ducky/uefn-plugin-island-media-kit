@@ -23,11 +23,11 @@ from test_effects_pack import COLORS  # noqa: E402
 
 CATALOG = ROOT / "backend/effects/catalog.py"
 DUMP = """const fs=require('fs'),window={};new Function('window','document',fs.readFileSync(process.argv[1],'utf8'))(window,{});
-const F=window.IMKFx;process.stdout.write(JSON.stringify({groups:F.GROUPS,effects:F.LIST.map(({id,label,group,find,seeded,params})=>({id,label,group,find,...(seeded?{seeded}:{}),params:params.map(({off,...p})=>p)}))}))"""
+const F=window.IMKFx;process.stdout.write(JSON.stringify({groups:F.GROUPS,font:F.FONT,stacks:F.RECIPES,effects:F.LIST.map(({id,label,group,find,seeded,params})=>({id,label,group,find,...(seeded?{seeded}:{}),params:params.map(({off,...p})=>p)}))}))"""
 
 
 def panel_list():
-    done = subprocess.run(["node", "-e", DUMP, str(ROOT / "ui/effects-draw.js")], capture_output=True)
+    done = subprocess.run(["node", "-e", DUMP, str(ROOT / "ui/effects-draw.js")], capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if done.returncode:
         raise AssertionError(done.stderr.decode(errors="replace")[-1500:])
     return json.loads(done.stdout.decode("utf-8"))
@@ -35,9 +35,9 @@ def panel_list():
 
 def catalog_text():
     found = panel_list()
-    rows = ",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in found["effects"])
-    return ('"""Written from ui/effects-draw.js by test_effects.py --write; do not edit."""\nimport json\n\nGROUPS = json.loads(%r)\nEFFECTS = json.loads(r\'\'\'[\n%s\n]\'\'\')\n'
-            % (json.dumps(found["groups"]), rows))
+    rows, stacks = (",\n".join(json.dumps(row, ensure_ascii=False, separators=(",", ":")) for row in found[key]) for key in ("effects", "stacks"))
+    return ('"""Written from ui/effects-draw.js by test_effects.py --write; do not edit."""\nimport json\n\nGROUPS = json.loads(%r)\nFONT = json.loads(%r)\nEFFECTS = json.loads(r\'\'\'[\n%s\n]\'\'\')\nSTACKS = json.loads(r\'\'\'[\n%s\n]\'\'\')\n'
+            % (json.dumps(found["groups"]), json.dumps(found["font"], separators=(",", ":")), rows, stacks))
 
 
 if "--write" in sys.argv:
@@ -90,6 +90,12 @@ class Listing(unittest.TestCase):
         self.assertEqual((row["id"], row["seeded"]), ("shake", True))
         self.assertEqual(row["settings"][0], dict(key="amount", label="Amount", default=.6, unit="%", min=0, max=50, usual=[0, 5], keyframes=True, percent_of="frame width"))
         self.assertEqual({r["group"] for r in call["imk_effect_list"](group="light")["effects"]}, {"light"})
+
+    def test_ready_made_stacks_are_valid_and_found(self):
+        for row in registry.STACKS:
+            self.assertEqual(stack.check(row["fx"]), row["fx"], row["id"])
+        call = effects.build(SimpleNamespace(data=Data()), None, {})
+        self.assertEqual([s["name"] for s in call["imk_effect_list"]("cinema")["stacks"]], ["Teal and orange"])
 
     def test_every_older_effect_has_an_entry(self):
         for name in (row[0] for row in presets.EFFECTS if row[0] != "none"):
@@ -179,7 +185,7 @@ def exported(png, fx, frames, length=1.5, start=0., origin=0.):
         pick = "+".join("eq(n,%d)" % f for f in frames)
         graph = Path(folder) / "graph.txt"
         graph.write_text(plan["filter_complex"].rsplit(";", 1)[0] + ";[aout]anullsink;[mix0]select='" + pick + "',format=rgb24[vout]", encoding="utf-8")
-        done = subprocess.run([EXE, "-v", "error", *plan["input_arguments"], "-/filter_complex", str(graph), "-map", "[vout]", "-fps_mode", "passthrough", "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, timeout=240)
+        done = subprocess.run([EXE, "-v", "error", *plan["input_arguments"], "-/filter_complex", str(graph), "-map", "[vout]", "-fps_mode", "passthrough", "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, timeout=240, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if done.returncode or done.stderr:
             raise AssertionError(done.stderr.decode(errors="replace")[-2500:])
         size = W * H * 3
@@ -198,7 +204,7 @@ class Preview:
         self.page = self.browser.new_page()
         self.page.set_content("<canvas></canvas>")
         self.page.evaluate("""colors=>{const d=Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype,'fillStyle');Object.defineProperty(CanvasRenderingContext2D.prototype,'fillStyle',{...d,
-          set(v){const m=typeof v==='string'&&v.match(/^var\\(--(.+)\\)$/);d.set.call(this,m?'rgb('+colors[m[1]].slice(0,3).join(' ')+')':v)}});window.BG='rgb('+colors.bg.slice(0,3).join(' ')+')'}""", COLORS)
+          set(v){const m=typeof v==='string'&&v.match(/^var\\(--(.+)\\)$/);d.set.call(this,m?'rgb('+colors[m[1]].slice(0,3).join(' ')+')':v)}});window.BG='rgb('+colors.bg.slice(0,3).join(' ')+')';window.IMKExt={draw(){},guard(_,fn){fn()}}}""", COLORS)
         for name in ("anim.js", "effects-draw.js"):
             self.page.add_script_tag(content=(ROOT / "ui" / name).read_text(encoding="utf-8"))
 
@@ -220,7 +226,8 @@ def apart(a, b, step=7):
 
 
 # Settings that show an effect clearly where its defaults are gentle.
-CLEAR = dict(shake=dict(amount=3, rotation=4), glow=dict(threshold=.4, intensity=1.2), glitch=dict(chance=80, shift=6, split=.8), grain=dict(strength=30), chroma=dict(shift=2, angle=30), flash=dict(repeat=.5), slow=dict(speed=12), punch=dict(amount=20))
+CLEAR = dict(shake=dict(amount=3, rotation=4), glow=dict(threshold=.4, intensity=1.2), glitch=dict(chance=80, shift=6, split=.8), grain=dict(strength=30), chroma=dict(shift=2, angle=30), flash=dict(repeat=.5), slow=dict(speed=12), punch=dict(amount=20),
+             shadow=dict(distance=5, color="var(--red)"), dust=dict(amount=100, size=.8, scratches=4), tape=dict(jitter=1, tear=12, drops=6, comb=.5), blocks=dict(chance=60, shift=15), signal=dict(chance=100, size=.6), timecode=dict({"from": 3661}, size=10), badge=dict(size=12, place="bc"), whip=dict(time=.5))
 FRAMES = [0, 2, 5, 9, 20]
 
 
@@ -255,7 +262,39 @@ class Pictures(unittest.TestCase):
                 continue
             for name, png in (("solid", self.solid), ("title", self.title)):
                 with self.subTest(effect=row["id"], picture=name):
-                    self.compare(png, [dict(id=row["id"], seed=5, params=CLEAR.get(row["id"], {}))], 3)
+                    want, _ = self.compare(png, [dict(id=row["id"], seed=5, params=CLEAR.get(row["id"], {}))], 3)
+                    bare = self.preview.frames(png, [], [0])[0]
+                    if (name == "title") == (row["id"] == "shadow"):
+                        self.assertGreater(max(apart(w, bare) for w in want), .05, "it shows")
+
+    def test_every_choice_matches(self):
+        """The other choices of an effect are other drawings."""
+        only = os.environ.get("EFFECTS_ONLY", "").split()
+        for row in registry.EFFECTS[24:]:
+            if only and row["id"] not in only:
+                continue
+            for p in row["params"]:
+                for value, _ in p.get("options", [])[: 8 if p["key"] != "place" else 1]:
+                    if value != p["def"]:
+                        with self.subTest(effect=row["id"], setting=p["key"], value=value):
+                            self.compare(self.solid, [dict(id=row["id"], seed=5, params={**CLEAR.get(row["id"], {}), p["key"]: value})], 3, [1, 12])
+
+    def test_keyframes_on_every_setting(self):
+        """Each number of the library moves at once, from one end of its slider towards the middle."""
+        only = os.environ.get("EFFECTS_ONLY", "").split()
+        for row in registry.EFFECTS[24:]:
+            keys = [p for p in row["params"] if p["kind"] == "num" and not p.get("still") and p["key"] not in ("rate", "time", "every")]
+            if not keys or only and row["id"] not in only:
+                continue
+            anim = [dict(t=0, **{p["key"]: p["def"] for p in keys}), dict(t=1, **{p["key"]: round((p["def"] + p["hi"]) / 2, 4) for p in keys})]
+            with self.subTest(effect=row["id"]):
+                self.compare(self.solid, [dict(id=row["id"], seed=5, params=CLEAR.get(row["id"], {}), anim=anim)], 4, [0, 7, 19])
+
+    def test_ready_made_stacks_match(self):
+        for row in registry.STACKS:
+            if not os.environ.get("EFFECTS_ONLY"):
+                with self.subTest(stack=row["id"]):
+                    self.compare(self.solid, row["fx"], 4, [1, 8])
 
     def test_order_counts(self):
         glow, grain = dict(id="glow", mix=.4, params=dict(threshold=.3, intensity=1.5)), dict(id="pixelate", params=dict(size=8))
@@ -290,7 +329,7 @@ class Pictures(unittest.TestCase):
                            media=[dict(id="p", kind="image", w=W, h=H, has_audio=False)], sequence=dict(lanes=[dict(id="v")], clips=clips))
             plan = graphmod.compile_graph(request, dict(p=str(source)))
             graph = plan["filter_complex"].rsplit(";", 1)[0] + ";[aout]anullsink;[mix1]select='eq(n,16)',format=rgb24[vout]"
-            done = subprocess.run([EXE, "-v", "error", *plan["input_arguments"], "-filter_complex", graph, "-map", "[vout]", "-fps_mode", "passthrough", "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, timeout=120)
+            done = subprocess.run([EXE, "-v", "error", *plan["input_arguments"], "-filter_complex", graph, "-map", "[vout]", "-fps_mode", "passthrough", "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.assertEqual((done.returncode, done.stderr, len(done.stdout)), (0, b"", W * H * 3))
         at = (300 * W + 600) * 3
         r, g, b = done.stdout[at:at + 3]

@@ -51,7 +51,9 @@ X.mixin(Base=>class extends Base{
     this.commitHistory();const own=new Set(to.map(c=>c.id)),first=to[0];
     this.setState(st=>({clips:st.clips.map(c=>own.has(c.id)?{...c,fx:[...(c.fx||[]),...entries.map(e=>tidy(JSON.parse(JSON.stringify(e))))]}:c),fxOpen:{clip:first.id,i:(first.fx||[]).length},rTab:'effects',...(this.isNarrow()?{}:{rOpen:true})}));
     this.toast((entries.length===1?FX.BY[entries[0].id]?.label||'Effect':entries.length+' effects')+' added'+(to.length>1?' to '+to.length+' clips':''))}
-  applyEffect(id){if(FX.BY[id])this.fxAdd([{id,...(FX.BY[id].seeded?{seed:1+Math.floor(Math.random()*9999)}:{})}])}
+  applyEffect(id){if(FX.BY[id])this.fxAddNew([{id}])}
+  // Each new random effect starts with a pattern of its own.
+  fxAddNew(entries){this.fxAdd(entries.map(e=>FX.BY[e.id].seeded?{...e,seed:1+Math.floor(Math.random()*9999)}:e))}
   fxMove(id,from,to){if(to===from||to<0||to>=(this.fxClip(id)?.fx||[]).length)return;this.fxEdit(id,fx=>{const[e]=fx.splice(from,1);fx.splice(to,0,e);return fx});
     this.setState(s=>{const o=s.fxOpen;if(!o||o.clip!==id)return null;let i=o.i;if(i===from)i=to;else{if(i>from)i--;if(i>=to)i++}return{fxOpen:{clip:id,i}}})}
   fxGrip(id,i){return e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();let gap=i;
@@ -89,8 +91,10 @@ function library(c,s,k){c.fxLoad();const can=k.sc&&k.scKind!=='audio',favs=s.fxF
     return{key,label,img:moving?'url("'+moving+'")':still,onMove:e=>{const r=e.currentTarget.getBoundingClientRect(),t=round(clamp((e.clientX-r.left)/Math.max(1,r.width),0,1)*1.5,20);if(hover.key!==key||hover.t!==t)c.setState({fxHover:{key,t,img:c.fxShot(pic,fx,t)}})},onLeave:()=>c.setState({fxHover:null}),star:false,del:false,title:label,...more}};
   const own=['all','saved'].includes(group)?saved.filter(p=>words.every(w=>p.name.toLowerCase().includes(w))):[];
   const list=group==='saved'?[]:FX.LIST.filter(d=>(group==='all'||(group==='fav'?favs.includes(d.id):d.group===group))&&matches(d,words));
-  const tiles=[...own.map(p=>tile('preset:'+p.name+SIG(p.fx),p.name,p.fx,.3,{del:true,title:'Add “'+p.name+'”: '+p.fx.map(e=>FX.BY[e.id]?.label||e.id).join(', '),onClick:()=>c.fxAdd(p.fx),onDel:e=>{e.stopPropagation();c.fxForget(p.name)}})),
-    ...list.map(d=>{const on=favs.includes(d.id);return tile(d.id,d.label,sample(d),d.at,{star:true,glyph:on?'★':'☆',starColor:on?'var(--amber)':'var(--fg)',starTitle:on?'Take out of favorites':'Add to favorites',onStar:e=>{e.stopPropagation();c.fxFavorite(d.id,!on)},onClick:()=>c.applyEffect(d.id)})})];
+  const ready=group==='saved'||group==='fav'?[]:FX.RECIPES.filter(d=>(group==='all'||d.group===group)&&matches(d,words)),names=fx=>fx.map(e=>FX.BY[e.id]?.label||e.id).join(', ');
+  const tiles=[...own.map(p=>tile('preset:'+p.name+SIG(p.fx),p.name,p.fx,.3,{del:true,title:'Add “'+p.name+'”: '+names(p.fx),onClick:()=>c.fxAdd(p.fx),onDel:e=>{e.stopPropagation();c.fxForget(p.name)}})),
+    ...list.map(d=>{const on=favs.includes(d.id);return tile(d.id,d.label,sample(d),d.at,{star:true,glyph:on?'★':'☆',starColor:on?'var(--amber)':'var(--fg)',starTitle:on?'Take out of favorites':'Add to favorites',onStar:e=>{e.stopPropagation();c.fxFavorite(d.id,!on)},onClick:()=>c.applyEffect(d.id)})}),
+    ...ready.map(d=>tile('ready:'+d.id,d.label,d.fx,.3,{title:d.label+' is made of: '+names(d.fx),onClick:()=>c.fxAddNew(d.fx)}))];
   const chips=[['all','All'],['fav','★ '+favs.length],['saved','Saved '+saved.length],...FX.GROUPS].map(([key,label])=>({label,title:{fav:'Favorites',saved:'Your presets'}[key]||label,bg:group===key?ACC:'var(--btn-bg)',color:group===key?INK:'var(--fg-dim)',onClick:()=>c.setState({fxGroup:key})}));
   const none=group==='saved'&&!saved.length?'No presets yet. Build a stack on the right and save it with a name.':group==='fav'&&!favs.length?'No favorites yet. Click the ☆ on an effect.':'Nothing found.';
   return[k.Bk('fxfind',{find:s.fxFind||'',onFind:e=>c.setState({fxFind:e.target.value}),chips}),k.Bk('note',{text:can?'Click to add to the selected clip'+((s.sel||[]).length>1?'s':'')+'. Move over a picture to see it run.':'Select a video, image or text clip to add effects.'}),
@@ -134,7 +138,7 @@ function stack(c,s,clip,k){c.fxLoad();const fx=clip.fx||[],old=clip.effect&&clip
   if(rows.length)blocks.push(k.Bk('fxsave',{name,onName:e=>c.setState({fxName:e.target.value}),onKey:e=>{if(e.key==='Enter')c.fxSave()},onSave:c.fxSave,text:known?'Update':'Save'}));
   return blocks}
 
-X.leftTab({key:'effects',glyph:'✦',label:'Effects',title:'Effects',count:()=>String(FX.LIST.length),blocks:library});
+X.leftTab({key:'effects',glyph:'✦',label:'Effects',title:'Effects',count:()=>String(FX.LIST.length+FX.RECIPES.length),blocks:library});
 X.rightTab({key:'effects',glyph:'✦',label:'Effects',title:'Effects',kinds:['video','image','text'],blocks:stack});
 
 // ---------- markup ----------

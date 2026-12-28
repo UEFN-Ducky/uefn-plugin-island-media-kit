@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from .catalog import EFFECTS, GROUPS
+from .catalog import EFFECTS, GROUPS, STACKS
 
 VERSION = 1
 BY = {row["id"]: row for row in EFFECTS}
@@ -28,13 +28,18 @@ def from_old(effect):
     return dict(id=ident, params=dict(params)) if params else dict(id=ident)
 
 
-def describe(search="", group=""):
+def found(rows, search, group):
     words = str(search or "").lower().split()
+    return [row for row in rows if (not group or row["group"] == group) and all(w in " ".join((row["id"], row["label"], row["find"], row["group"])).lower() for w in words)]
+
+
+def stacks(search="", group=""):
+    return [dict(name=row["label"], group=row["group"], fx=deepcopy(row["fx"])) for row in found(STACKS, search, group)]
+
+
+def describe(search="", group=""):
     rows = []
-    for row in EFFECTS:
-        text = " ".join((row["id"], row["label"], row["find"], row["group"])).lower()
-        if (group and row["group"] != group) or not all(w in text for w in words):
-            continue
+    for row in found(EFFECTS, search, group):
         settings = []
         for p in row["params"]:
             item = dict(key=p["key"], label=p["label"], default=p["def"])

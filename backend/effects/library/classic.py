@@ -108,20 +108,24 @@ def pixelate(d, src, dst):
     d.run(src, dst, "premultiply=inplace=1", d.live("scale", "flags=area", w=count(d.w), h=count(d.h)), "scale=%d:%d:flags=neighbor" % (d.w, d.h), "unpremultiply=inplace=1")
 
 
-@draws("grain")
-def grain(d, src, dst):
-    z = max(1., d.q[0]["size"] / 100 * d.s)
+def specks(d, src, dst, strength, size, steps):
+    """Grey noise over the picture, another part of the sheet at each step. size: % of the short edge."""
+    z = max(1., size / 100 * d.s)
     w, h = math.ceil(d.w / z) + 257, math.ceil(d.h / z) + 257
     # One sheet of specks that repeats every 256, drawn once and moved about.
     speck = "st(0,mod((mod(X,256)+mod(Y,256)*256)*7919+%d,%d));st(0,mod(ld(0)*ld(0)+ld(0)*31+7,%d));floor(mod(ld(0)*ld(0)+ld(0)*17+3,%d)/%d*256)" % (77 * 104729 + 17, PRIME, PRIME, PRIME, PRIME)
     picture, sheet, fps = d.still(w, h, [speck, speck, speck]), d.label(), str(d.ctx.fps)
-    steps = [math.floor(t * q["rate"]) for t, q in zip(d.t, d.q)]
 
     def at(k):
         return lambda i: str(math.floor(math.floor(hashed(steps[i] * 2 + k, d.seed) * 256) * z + .5))
     d.run(picture, sheet, "scale=%d:%d:flags=bilinear" % (max(d.w, round(w * z)), max(d.h, round(h * z))), "loop=loop=-1:size=1:start=0", "setpts=(N+%d)/(%s*TB)" % (d.first, fps), "trim=end_frame=%d" % d.n,
-          d.live("crop", "w=%d:h=%d:exact=1" % (d.w, d.h), x=at(0), y=at(1)), d.levels(lambda i: d.q[i]["strength"] / 100, alpha=lambda i: 0))
-    d.run([d.then(src, d.levels(lambda i: 1 - d.q[i]["strength"] / 100)), sheet], dst, "blend=all_mode=addition")
+          d.live("crop", "w=%d:h=%d:exact=1" % (d.w, d.h), x=at(0), y=at(1)), d.levels(strength, alpha=lambda i: 0))
+    d.run([d.then(src, d.levels(lambda i: 1 - strength(i))), sheet], dst, "blend=all_mode=addition")
+
+
+@draws("grain")
+def grain(d, src, dst):
+    specks(d, src, dst, lambda i: d.q[i]["strength"] / 100, d.q[0]["size"], [math.floor(t * q["rate"]) for t, q in zip(d.t, d.q)])
 
 
 @draws("vhs")

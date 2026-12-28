@@ -75,13 +75,14 @@ SETTINGS = """()=>{const W=320,H=180,len=4,pic=c.imgOf(c.md('m0')),cv=document.c
  const shot=(fx,p)=>{x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';x.clearRect(0,0,W,H);x.drawImage(pic,0,0,W,H);IMKFx.run(x,fx,W,H,p,len);return x.getImageData(0,0,W,H).data};
  const apart=(a,b)=>{let n=0;for(let i=0;i<a.length;i++)if(Math.abs(a[i]-b[i])>1)n++;return n};
  const times=[0,.02,.1,.2,.26,.35,.5,.62,1.1,1.8,2.52,3,3.9],bare={},dead=[],unsteady=[],still=[];
- const need={shake:{amount:3,rotation:3},glow:{threshold:.5,intensity:1},vapor:{},flash:{},glitch:{chance:80,shift:5,split:1},crash:{}};
- const more={'glow.protect':{intensity:2,threshold:.2},'flash.cap':{},'flash.calm':{strength:90}};let count=0;
- for(const d of IMKFx.LIST){const base=params=>[{id:d.id,seed:5,params}],own=need[d.id]||{};
+ const need={shake:{amount:3,rotation:3},glow:{threshold:.5,intensity:1},vapor:{},flash:{},glitch:{chance:80,shift:5,split:1},crash:{},dust:{amount:100,size:1.5,scratches:3},tape:{jitter:1,tear:10,drops:6,comb:.5},signal:{chance:80,size:1},blocks:{chance:60,shift:15}};
+ const more={'glow.protect':{intensity:2,threshold:.2},'flash.cap':{},'flash.calm':{strength:90},'tiltShift.px':{shape:'circle'},'timecode.back':{plate:90},'badge.back':{plate:90},'redact.strength':{how:'blur'}};let count=0;
+ // A shadow only shows around a picture that does not fill the frame.
+ for(const d of IMKFx.LIST.filter(d=>d.id!=='shadow')){const base=params=>[{id:d.id,seed:5,params}],own=need[d.id]||{};
   if(!times.some(p=>apart(shot(base(own),p),shot([],p))))still.push(d.id);
   for(const p of times){const a=shot(base(own),p);shot(base(own),times[(times.indexOf(p)+5)%times.length]);if(apart(a,shot(base(own),p)))unsteady.push(d.id+'@'+p)}
   for(const s of d.params){count++;const from={...own,...(more[d.id+'.'+s.key]||{})},was=from[s.key]!==undefined?from[s.key]:s.def;
-   const others=s.kind==='num'?[s.lo,s.hi,(s.lo+s.hi)/2]:s.kind==='choice'?s.options.map(o=>o[0]):['var(--red)','var(--green)'];
+   const others=s.kind==='num'?[s.lo,s.hi,(s.lo+s.hi)/2,s.lo+(s.hi-s.lo)*.37]:s.kind==='choice'?s.options.map(o=>o[0]):['var(--red)','var(--green)'];
    if(!others.some(v=>v!==was&&times.some(p=>apart(shot(base({...from,[s.key]:v}),p),shot(base(from),p)))))dead.push(d.id+'.'+s.key)}
   if(d.seeded&&!times.some(p=>apart(shot([{id:d.id,seed:5,params:own}],p),shot([{id:d.id,seed:6,params:own}],p))))dead.push(d.id+'.seed')}
  const mid=(m,p)=>shot([{id:'bw',mix:m}],p),half=mid(.5,1),none=mid(0,1),full=mid(1,1);let mixOff=0;for(let i=0;i<half.length;i+=4)mixOff=Math.max(mixOff,Math.abs(half[i]-(none[i]+full[i])/2));
@@ -117,20 +118,27 @@ with sync_playwright() as p:
 
     # Search, categories, pictures and favorites.
     tiles = f.locator("[data-fx-tile]")
-    assert tiles.count() == f.evaluate("IMKFx.LIST.length")
+    assert tiles.count() == f.evaluate("IMKFx.LIST.length+IMKFx.RECIPES.length")
     f.wait_for_function("[...document.querySelectorAll('[data-fx-tile]>div')].every(e=>e.style.backgroundImage.includes('data:image/jpeg'))")
-    assert f.evaluate("new Set([...document.querySelectorAll('[data-fx-tile]>div')].map(e=>e.style.backgroundImage)).size") >= 20, "each effect shows its own picture"
+    assert f.evaluate("new Set([...document.querySelectorAll('[data-fx-tile]>div')].map(e=>e.style.backgroundImage)).size") >= 70, "each effect shows its own picture"
     label("Search effects").fill("bloom")
-    assert tiles.count() == 1 and tiles.first.get_attribute("data-fx-tile") == "Glow"
-    label("Add to favorites").click()
+    assert [t.get_attribute("data-fx-tile") for t in tiles.all()] == ["Glow", "Dream"]
+    label("Add to favorites").first.click()
     label("Search effects").fill("")
     f.get_by_title("Favorites", exact=True).click()
     assert tiles.count() == 1 and page.evaluate("kept.favorites") == ["glow"]
     f.get_by_title("Camera", exact=True).click()
-    assert tiles.count() == 5
+    assert tiles.count() == f.evaluate("IMKFx.LIST.concat(IMKFx.RECIPES).filter(d=>d.group==='camera').length") == 10
     f.locator("[data-fx-tile='Camera shake']").hover(position=dict(x=90, y=20))
     assert f.evaluate("c.state.fxHover.key") == "shake"
     f.get_by_title("All", exact=True).click()
+
+    # A ready-made stack arrives as its effects, and one undo takes it away.
+    f.locator("[data-fx-tile='Old film']").click()
+    assert [e["id"] for e in f.evaluate(FX % "c0")] == ["filmic", "shake", "dust", "grain"]
+    f.evaluate("()=>c.undo()")
+    f.wait_for_function("!(%s||[]).length" % (FX % "c0"))
+    f.evaluate("()=>new Promise(r=>c.setState({sel:['c0']},r))")
 
     # A stack: added in order, dragged, switched off, duplicated, undone.
     for name in ("Camera shake", "Flash", "Black & white"):
@@ -170,7 +178,8 @@ with sync_playwright() as p:
     assert "mix" not in f.evaluate(FX % "c0")[1], "held at 100 %"
     field.fill("40")
     field.press("Enter")
-    assert f.evaluate(FX % "c0")[1]["mix"] == .4 and look() != after
+    f.wait_for_function("%s[1].mix===.4" % (FX % "c0"))
+    assert look() != after
 
     # Dragging on a number is one step in the history; Escape gives the stack back; Before shows the clip without effects.
     page.wait_for_timeout(700)
