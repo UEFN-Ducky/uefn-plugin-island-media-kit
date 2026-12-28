@@ -112,7 +112,7 @@ window.IMKPreviewMixin=Base=>class extends Base{
     x.restore();if(!c.temp&&PLAIN_FX.has(fx))return true;
     if(fx==='mirror'){x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.clearRect(W/2,0,W/2,H);x.translate(W,0);x.scale(-1,1);x.drawImage(x.canvas,0,0,W/2,H,0,0,W/2,H);x.restore()}
     x.save();x.globalCompositeOperation='source-atop';
-    if(c.temp){x.globalAlpha=Math.abs(c.temp)/100*.4;x.fillStyle=c.temp>0?'var(--amber)':'var(--amber)';x.fillRect(0,0,W,H)}
+    if(c.temp){x.globalAlpha=Math.abs(c.temp)/100*.4;x.fillStyle=c.temp>0?'var(--amber)':'var(--blue)';x.fillRect(0,0,W,H)}
     if(fx==='vapor'){x.globalAlpha=.18;x.fillStyle='var(--amber)';x.fillRect(0,0,W,H)}
     if(fx==='grain'){if(!this.grainCv)this.grainCv=[0,1,2].map(i=>{const g=mk(256,256),gx=g.getContext('2d'),d=gx.createImageData(256,256);let r=i*7919+1;for(let j=0;j<d.data.length;j+=4){r=(r*16807)%2147483647;const v=r%256;d.data[j]=d.data[j+1]=d.data[j+2]=v;d.data[j+3]=255}gx.putImageData(d,0,0);return g});x.globalAlpha=.09;x.fillStyle=x.createPattern(this.grainCv[Math.floor(p*24)%3],'repeat');x.fillRect(0,0,W,H)}
     if(fx==='vhs'){x.globalAlpha=.2;x.fillStyle='var(--bg)';for(let y=0;y<H;y+=4)x.fillRect(0,y,W,2);x.globalAlpha=.12;x.fillStyle='var(--fg-inverse)';x.fillRect(0,((p*.35)%1)*H,W,H*.04)}

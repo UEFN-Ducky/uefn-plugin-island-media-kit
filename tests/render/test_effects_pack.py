@@ -12,7 +12,7 @@ transitions = importlib.import_module("render_checks.edit.export_transitions")
 COLORS = dict(bg=[10, 10, 12, 1], **{"fg-inverse": [255, 255, 255, 1]}, amber=[255, 176, 0, 1], blue=[60, 140, 255, 1], green=[60, 200, 120, 1], red=[230, 70, 70, 1], **{"border-light": [60, 60, 70, 1]})
 
 
-def render(effect, local=0, frames=1, length=2.0, grad=False):
+def render(effect, local=0, frames=1, length=2.0, grad=False, **clip):
     src = ("nullsrc=s=64x48:r=10:d=1,format=rgba,geq=r='X*4':g='Y*5':b='128':a='255'" if grad else source())
     graph = ["[0:v]" + effects.brightness_filter(1, effect, local, n) + "[pre]"]
     effects.gain_graph(graph, "pre", "gained", "g", effect, local, n, W, H, "10", 1)
@@ -24,7 +24,7 @@ def render(effect, local=0, frames=1, length=2.0, grad=False):
     if zoom:
         stages.append(zoom)
     graph.append("[gained]" + ",".join(stages) + "[src]")
-    theme.theme_graph(graph, "src", "graded", "th", dict(effect=effect), local, COLORS, n, W, H, "10", 1)
+    theme.theme_graph(graph, "src", "graded", "th", dict(effect=effect, **clip), local, COLORS, n, W, H, "10", 1)
     effects.effect_graph(graph, "graded", "out", "fx", effect, local, n)
     return execute(graph, ["-f", "lavfi", "-i", src], frames)
 
@@ -42,6 +42,12 @@ class EffectsPack(unittest.TestCase):
         self.assertEqual(pixel(raw, 32, 1)[:3], (10, 10, 12))
         self.assertEqual(pixel(raw, 32, H - 2)[:3], (10, 10, 12))
         self.assertEqual(pixel(raw, 32, 24)[:3], (105, 130, 155))
+
+    def test_warm_tints_amber_and_cold_tints_blue(self):
+        for temp, tint in ((50, COLORS["amber"]), (-50, COLORS["blue"])):
+            got = pixel(render("none", temp=temp), 32, 24)
+            for value, base, colour in zip(got, (105, 130, 155), tint):
+                self.assertAlmostEqual(value, base * .8 + colour * .2, delta=2)
 
     def test_mirror_reflects_the_left_half(self):
         raw = render("mirror", grad=True)

@@ -51,7 +51,7 @@ def theme_graph(graph, source, output, prefix, clip, local, colors, render, w, h
     effect=clip.get("effect")
     clock="(T+"+render(local)+")"
     if clip.get("temp"):
-        rgba=colors["amber"]
+        rgba=colors["amber" if float(clip["temp"])>0 else "blue"]
         stages.append(("chain",constant_tint(rgba,min(1,abs(float(clip["temp"]))/100*.4)*rgba[3],render)))
     if effect=="vapor":
         rgba=colors["amber"]
@@ -99,7 +99,7 @@ def theme_filters(clip, local, colors, render):
     """Legacy per-pixel form (one geq per tint); the graph uses theme_graph."""
     result=[]
     if clip.get("temp"):
-        rgba=colors["amber"]
+        rgba=colors["amber" if float(clip["temp"])>0 else "blue"]
         alpha=render(min(1,abs(float(clip["temp"]))/100*.4)*rgba[3])
         result.append(tint_filter(rgba,alpha,render))
     effect=clip.get("effect")
