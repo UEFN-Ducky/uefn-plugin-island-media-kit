@@ -1,9 +1,8 @@
 """What a project's delivery list may hold."""
 from __future__ import annotations
 
-from ..render.spec import RESOLUTIONS
+from ..render.spec import RESOLUTIONS, wished_bitrate, wished_rate
 from . import platforms
-from .fit import check_choice
 
 KINDS = ("mp4", "prores", "webm")
 MOST = 60
@@ -24,9 +23,11 @@ def clean(rows):
         sequence = row.get("sequence_id")
         if not isinstance(sequence, str) or not 0 < len(sequence) <= 80:
             raise ValueError("A delivery needs the sequence_id of its video.")
-        fps, bitrate = check_choice(row.get("fps", 0), row.get("video_bitrate", 0))
-        if (fps or bitrate) and row["kind"] != "mp4":
-            raise ValueError("Only an MP4 can have its own frame rate or bitrate.")
+        # The export's own limits: 1 to 240 frames a second, a bitrate only for MP4.
+        fps, bitrate = row.get("fps") or 0, wished_bitrate(row.get("video_bitrate", 0), row["kind"])
+        if wished_rate(fps) and row["kind"] == "prores":
+            raise ValueError("A ProRes master keeps the frame rate it was recorded at.")
+        fps = int(fps) if isinstance(fps, float) and fps.is_integer() else fps
         out.append(dict(place=row["place"], sequence_id=sequence, kind=row["kind"], resolution=row["resolution"],
                         **({"fps": fps} if fps else {}), **({"video_bitrate": bitrate} if bitrate else {})))
     if len({r["place"] for r in out}) != len(out):

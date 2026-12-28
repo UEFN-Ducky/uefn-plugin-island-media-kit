@@ -19,7 +19,7 @@ class Delivery(unittest.TestCase):
     def tearDown(self):
         self.host.close()
 
-    def test_two_places_from_one_export(self):
+    def test_three_places_from_two_exports(self):
         h = self.host
         source = h.tmp / "take.mp4"
         subprocess.run([harness.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=6", "-f", "lavfi",
@@ -35,11 +35,15 @@ class Delivery(unittest.TestCase):
                text="1\n00:00:01,000 --> 00:00:03,000\nTake the shortcut\n")
         row = dict(sequence_id=seq, kind="mp4", resolution=480)
         h.call("imk_delivery_rows", project_id=pid, texts=dict(title="Near miss"),
-               rows=[dict(row, place="youtube"), dict(row, place="x", fps=24, video_bitrate=1000000)])
+               rows=[dict(row, place="youtube"), dict(row, place="vimeo"), dict(row, place="x", fps=24, video_bitrate=1000000)])
         h.call("imk_delivery_export", project_id=pid)
         got = h.wait("imk_delivery_status", lambda out: not out["running"], project_id=pid)
-        self.assertEqual({p: (i["status"], i["error"]) for p, i in got["items"].items()}, dict(youtube=("succeeded", ""), x=("succeeded", "")), h.logs)
-        self.assertEqual(got["items"]["youtube"]["job_id"], got["items"]["x"]["job_id"])
+        self.assertEqual({p: (i["status"], i["error"]) for p, i in got["items"].items()}, {p: ("succeeded", "") for p in ("youtube", "vimeo", "x")}, h.logs)
+        jobs = {p: i["job_id"] for p, i in got["items"].items()}
+        self.assertEqual(jobs["youtube"], jobs["vimeo"])
+        self.assertNotEqual(jobs["youtube"], jobs["x"])
+        output = h.api.data.get("job." + jobs["x"])["request"]["output"]
+        self.assertEqual((output["fps"], output["video_bitrate"]), ("24", 1000000))
         self.assertFalse(got["items"]["x"]["stale"] or got["items"]["x"]["missing"])
         root = h.tmp / "out" / got["folder"]
         for label, place in (("YouTube", "youtube"), ("X", "x")):
@@ -50,8 +54,8 @@ class Delivery(unittest.TestCase):
             self.assertAlmostEqual(info["duration"], 6, delta=.2)
         self.assertEqual(round(got["items"]["x"]["media"]["fps"]), 24)
         self.assertIn("Take the shortcut", next((root / "X").glob("*.srt")).read_text("utf-8"))
-        self.assertEqual(len(json.loads((root / "manifest.json").read_text("utf-8"))["deliveries"]), 2)
-        # An edit afterwards makes both old.
+        self.assertEqual(len(json.loads((root / "manifest.json").read_text("utf-8"))["deliveries"]), 3)
+        # An edit afterwards makes all of them old.
         clip = h.call("imk_timeline_get", project_id=pid, sequence_id=seq)["item"]["clips"][0]["id"]
         h.call("imk_timeline_batch", project_id=pid, sequence_id=seq, steps=[dict(action="clip_patch", payload=dict(clip_id=clip, patch=dict(sat=.5)))])
         self.assertTrue(all(i["stale"] for i in h.call("imk_delivery_status", project_id=pid)["items"].values()))

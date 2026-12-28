@@ -41,7 +41,7 @@ def build(api, core, actions) -> dict:
         return guard(lambda: presets.size_budget(max_bytes, seconds, audio_bitrate, width, height, fps))
 
     def imk_delivery_rows(project_id: str = "", rows: list | None = None, texts: dict | None = None) -> dict:
-        """The deliveries chosen for a project: rows = [{place, sequence_id, kind: mp4|prores|webm, resolution, fps?, video_bitrate?}]; fps and video_bitrate are for mp4. texts = {title, description, tags} goes with every post. What is left out stays; what is given replaces the old."""
+        """The deliveries chosen for a project: rows = [{place, sequence_id, kind: mp4|prores|webm, resolution, fps?, video_bitrate?}]; fps 1 to 240 (not for prores) and video_bitrate in bits a second (mp4) go straight into the export; 0 or left out keeps the video's own rate and the best quality. texts = {title, description, tags} goes with every post. What is left out stays; what is given replaces the old."""
         def run():
             if not project_id:
                 raise ValueError("project_id is needed.")

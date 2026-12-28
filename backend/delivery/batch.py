@@ -1,7 +1,8 @@
 """The run behind the Export button: every place on its own, so one that fails can run again alone.
 
-Each place goes through the same steps: the normal background export (shared by places that need the same
-picture), a second pass for its own frame rate or bitrate, the checks of the finished file, and its folder.
+Each place goes through the same steps: the normal background export at its size, frame rate and bitrate (shared by
+places that need the same file), a second pass only when an MP4 is over the place's size limit, the checks of the
+finished file, and its folder.
 The state is kept per project under ``export.`` (this PC only, it holds paths).
 """
 from __future__ import annotations
@@ -10,10 +11,12 @@ import copy
 import subprocess
 import threading
 import time
+from fractions import Fraction
 from pathlib import Path
 
-from ..render.spec import SK, digest
-from . import fit, pack, platforms, qc
+from ..edit.ops import resolved
+from ..render.spec import digest
+from . import fit, pack, platforms, presets, qc
 
 ACTIVE = ("queued", "rendering", "finishing", "checking")
 KEY = "export.delivery."
@@ -25,18 +28,15 @@ class Stopped(Exception):
 
 
 def sequence_of(project, sequence_id):
-    video = project.get("video") or {}
-    seq = next((q for q in video.get("seqs") or [] if q.get("id") == sequence_id), None)
+    """The video as the export sees it, with the videos inside it: an edit in one of those counts too."""
+    seq = resolved(project.get("video") or {}, sequence_id)
     if not seq:
         raise ValueError("This video is gone. Choose another one.")
-    seq = copy.deepcopy(seq)
-    if video.get("seqCur") == sequence_id:
-        seq.update({k: copy.deepcopy(video[k]) for k in SK if k in video})
     return seq
 
 
 def signature(seq):
-    return digest([seq.get(k) for k in ("clips", "lanes", "inPt", "outPt", "aspect", "audio", "captions")])
+    return digest([seq.get(k) for k in ("clips", "lanes", "inPt", "outPt", "aspect", "audio", "captions", "fps")])
 
 
 class Batches:
@@ -187,7 +187,8 @@ class Batches:
             check()
             project = self.measured(pid, row["sequence_id"])
             sig = signature(sequence_of(project, row["sequence_id"]))
-            key = (pid, row["sequence_id"], row["kind"], row["resolution"], sig)
+            fps, bitrate = row.get("fps", 0), row.get("video_bitrate", 0)
+            key = (pid, row["sequence_id"], row["kind"], row["resolution"], fps, bitrate, sig)
             job = None
             if key in self.renders:
                 got = self.actions["imk_render_get"](self.renders[key])
@@ -198,7 +199,8 @@ class Batches:
                     from ..automation.export import DEFAULT_RENDER_CONTEXT
                     context = copy.deepcopy(DEFAULT_RENDER_CONTEXT)
                 job = self.call("imk_render_create", project_id=pid, sequence_id=row["sequence_id"], kind=row["kind"],
-                                expected_revision=project["revision"], origin_id="delivery", render_context=context, resolution=row["resolution"])["item"]
+                                expected_revision=project["revision"], origin_id="delivery", render_context=context, resolution=row["resolution"],
+                                fps=fps, video_bitrate=bitrate)["item"]
                 try:
                     self.call("imk_render_background_start", job["id"])
                 except ValueError:
@@ -242,6 +244,24 @@ class Batches:
                     return pack.put(folder / (stem + "_cover" + (".png" if raw[:4] == b"\x89PNG" else ".jpg")), raw), True
         return pack.frame(ffmpeg, video, folder / (stem + "_cover.jpg"), duration / 3), False
 
+    def smaller(self, rule, row, out, seconds, pair, encoders, source, video, progress, stop):
+        """An MP4 over the place's size limit, written again to fit. False: it fits already, or it would look too bad."""
+        limit = next((r["value"] for r in rule["rules"] if r["field"] == "bytes" and r["op"] == "max"), 0)
+        if row["kind"] != "mp4" or not limit or source.stat().st_size <= limit:
+            return False
+        budget = presets.size_budget(limit, seconds, 256000, out["width"], out["height"], float(Fraction(out["fps"])))
+        if not budget["quality_ok"]:
+            return False
+        # An encoder may overshoot an average, most of all in a short video: lower twice before giving up.
+        for share in (1, .75, .5):
+            try:
+                fit.write(pair, encoders, source, video, 0, int(budget["video_bitrate"] * share), progress, stop)
+            except ValueError:
+                return False  # the whole file is delivered and its checks say that it is too big
+            if video.stat().st_size <= limit:
+                return True
+        return False
+
     def finish(self, pid, place, job, texts, stop, check):
         rule, request = platforms.get(place), job["request"]
         with self.lock:
@@ -257,10 +277,10 @@ class Batches:
                               seq.get("lang") if isinstance(seq.get("lang"), str) else "", fps, bitrate)
         video = folder / (stem + "." + out["container"])
         self.put(pid, place, status="finishing", progress=0)
-        if fps or bitrate:
-            fit.write((ffmpeg, ffprobe), encoders, self.output(job), video, fps, bitrate, lambda v: self.put(pid, place, store=False, progress=v), stop)
-        else:
-            pack.copy(self.output(job), video)
+        source = self.output(job)
+        if not self.smaller(rule, row, out, request["range"]["duration"], (ffmpeg, ffprobe), encoders, source, video,
+                            lambda v: self.put(pid, place, store=False, progress=v), stop):
+            pack.copy(source, video)
         check()
         self.put(pid, place, status="checking")
         real = fit.measure(ffprobe, video)

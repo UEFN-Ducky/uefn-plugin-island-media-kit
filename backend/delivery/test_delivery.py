@@ -13,6 +13,7 @@ import threading
 import time
 import types
 import unittest
+import unittest.mock
 
 pkg = types.ModuleType("delivery_checks")
 pkg.__path__ = [str(Path(__file__).resolve().parents[1])]
@@ -161,7 +162,8 @@ class Tools(unittest.TestCase):
         chosen = dict(good, fps=30, video_bitrate=8000000)
         self.assertEqual(rows("q", [chosen])["rows"], [chosen])
         self.assertEqual(rows("q", [dict(good, fps=0, video_bitrate=0)])["rows"], [good])
-        for bad in ([dict(good, fps=29)], [dict(good, video_bitrate=5)], [dict(chosen, kind="prores")], [dict(good, place="nowhere")], [dict(good, kind="gif")], [dict(good, resolution=999)], [good, good], [1], "x"):
+        self.assertEqual(rows("q", [dict(good, kind="webm", fps=29.97)])["rows"], [dict(good, kind="webm", fps=29.97)])
+        for bad in ([dict(good, fps=241)], [dict(good, fps=True)], [dict(good, video_bitrate=5)], [dict(chosen, kind="webm")], [dict(good, kind="prores", fps=30)], [dict(good, place="nowhere")], [dict(good, kind="gif")], [dict(good, resolution=999)], [good, good], [1], "x"):
             self.assertFalse(rows("p", bad)["ok"], bad)
         self.assertEqual(rows("p")["rows"], [good])
         self.assertFalse(rows("")["ok"])
@@ -173,13 +175,6 @@ class Tools(unittest.TestCase):
 
 
 class Fit(unittest.TestCase):
-    def test_every_encoder_gets_the_bitrate(self):
-        runtime = importlib.import_module("delivery_checks.render.runtime")
-        for name in runtime.H264_ENCODERS:
-            got = delivery.fit.arguments(name, 8000000)
-            self.assertEqual((got[1], got[got.index("-b:v") + 1]), (name, "8000000"))
-            self.assertEqual(delivery.fit.arguments(name, 0), runtime.h264_arguments(name))
-
     @unittest.skipUnless(find_ffmpeg(), "no FFmpeg on this PC")
     def test_a_real_export_at_another_rate_and_bitrate(self):
         pair = find_ffmpeg()
@@ -189,7 +184,7 @@ class Fit(unittest.TestCase):
             folder, source = Path(folder), Path(folder) / "cache.mp4"
             for name in encoders:
                 done = subprocess.run([pair[0], "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=60:d=4,noise=alls=20:allf=t",
-                    "-f", "lavfi", "-i", "sine=d=4", *delivery.fit.arguments(name, 20000000), "-c:a", "aac", str(source)], capture_output=True, creationflags=delivery.fit._NO_WINDOW)
+                    "-f", "lavfi", "-i", "sine=d=4", *delivery.fit.h264_arguments(name, bitrate=20000000), "-c:a", "aac", str(source)], capture_output=True, creationflags=delivery.fit._NO_WINDOW)
                 if done.returncode == 0:
                     break
             else:
@@ -284,7 +279,7 @@ class Batch(unittest.TestCase):
         for name in importlib.import_module("delivery_checks.render.runtime").H264_ENCODERS:
             # 1 s black, then movement; sound only in the first two seconds.
             if " " + name + " " in listed and subprocess.run([cls.pair[0], "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=360x640:r=30:d=5,drawbox=t=fill:c=black:enable='lt(t,1)'",
-                    "-f", "lavfi", "-i", "sine=d=5:r=48000,volume=0:enable='gt(t,2)'", *delivery.fit.arguments(name, 0), "-c:a", "aac", "-ac", "2", str(cls.clip)], **quiet).returncode == 0:
+                    "-f", "lavfi", "-i", "sine=d=5:r=48000,volume=0:enable='gt(t,2)'", *delivery.fit.h264_arguments(name), "-c:a", "aac", "-ac", "2", str(cls.clip)], **quiet).returncode == 0:
                 cls.encoders = [name]
                 return
         raise unittest.SkipTest("no H.264 encoder works here")
@@ -303,7 +298,7 @@ class Batch(unittest.TestCase):
             dict(id=i, name=n, aspect="9:16", lanes=lanes, captions=dict(tracks=[dict(id="t", name="Captions", lang="es", kind="verbatim", show=False, style={}, cues=cues)]),
                  clips=[{"id": "c", "mediaId": "m", "track": "V1", "start": 1, "in": 0, "out": 5, "speed": 1}]) for i, n in (("a", "shortA"), ("b", "shortB"))]))
         self.docs["delivery.p"] = dict(texts=dict(title="Near miss", description="One second left."), rows=[
-            dict(place="tiktok", sequence_id="a", kind="mp4", resolution=1080), dict(place="bluesky", sequence_id="a", kind="mp4", resolution=1080, fps=24),
+            dict(place="tiktok", sequence_id="a", kind="mp4", resolution=1080), dict(place="bluesky", sequence_id="a", kind="mp4", resolution=1080),
             dict(place="youtube_shorts", sequence_id="b", kind="mp4", resolution=1080)])
         self.core = types.SimpleNamespace(get_project=lambda pid: copy.deepcopy(self.project) if pid == "p" else None,
                                           data=types.SimpleNamespace(get=lambda k: copy.deepcopy(self.docs.get(k)), put=self.docs.__setitem__))
@@ -314,13 +309,13 @@ class Batch(unittest.TestCase):
     def open(self):
         return delivery.batch.Batches(types.SimpleNamespace(log=self.logs.append), self.core, self.actions, lambda: (self.pair, self.encoders), .02)
 
-    def create(self, project_id, sequence_id, kind, expected_revision, origin_id, render_context, resolution):
+    def create(self, project_id, sequence_id, kind, expected_revision, origin_id, render_context, resolution, fps, video_bitrate):
         self.assertEqual(expected_revision, self.project["revision"])
         self.assertTrue(render_context)
         seq = next(q for q in self.project["video"]["seqs"] if q["id"] == sequence_id)
-        job = dict(id="j%d" % (len(self.jobs) + 1), status="queued", progress=0, outputs=[dict(asset_ref="a")], sequence_id=sequence_id,
+        job = dict(id="j%d" % (len(self.jobs) + 1), status="queued", progress=0, outputs=[dict(asset_ref="a")], sequence_id=sequence_id, asked=(fps, video_bitrate),
             request=dict(sequence=copy.deepcopy(seq), media=self.project["video"]["media"], range=dict(start=1, end=6, duration=5),
-                         output=dict(width=360, height=640, container="mp4"), source=dict(revision=self.project["revision"])))
+                         output=dict(width=360, height=640, container="mp4", fps=str(fps or 30)), source=dict(revision=self.project["revision"])))
         self.jobs[job["id"]] = job
         return dict(ok=True, item=job)
 
@@ -353,7 +348,6 @@ class Batch(unittest.TestCase):
         root = self.out / "Driving_r042"
         stem = "Driving_r042_shortA_360x640"
         self.assertEqual(sorted(p.name for p in (root / "TikTok").iterdir()), sorted([stem + ".mp4", stem + "_cover.jpg", stem + "_es.srt", stem + "_es.vtt", "checklist.txt", "text.txt"]))
-        self.assertEqual(round(delivery.fit.measure(self.pair[1], root / "Bluesky" / (stem + "_24fps.mp4"))["fps"]), 24)
         self.assertIn("00:00:01,000 --> 00:00:03,000\nTake the shortcut", (root / "TikTok" / (stem + "_es.srt")).read_text("utf-8"))
         found = {f["rule"]: f for f in got["items"]["tiktok"]["findings"]}
         self.assertAlmostEqual(found["black"]["t"], 1, delta=.1, msg="on the timeline, where the export starts at 1 s")
@@ -382,6 +376,39 @@ class Batch(unittest.TestCase):
         self.assertEqual([got["items"][p]["stale"] for p in ("tiktok", "youtube_shorts")], [True, False])
         Path(got["items"]["youtube_shorts"]["path"]).unlink()
         self.assertTrue(self.batches.status("p")["items"]["youtube_shorts"]["missing"])
+
+    def test_rate_and_bitrate_go_into_the_one_encode(self):
+        self.docs["delivery.p"]["rows"][1].update(fps=24, video_bitrate=8000000)
+        with unittest.mock.patch.object(delivery.fit, "write", side_effect=AssertionError("a second encode")):
+            self.batches.export("p", ["tiktok", "bluesky"])
+            got = self.finish()
+        self.assertEqual({i["status"] for i in got["items"].values()}, {"succeeded"}, (got, self.logs))
+        self.assertEqual(sorted(j["asked"] for j in self.jobs.values()), [(0, 0), (24, 8000000)])
+        self.assertEqual(Path(got["items"]["bluesky"]["path"]).name, "Driving_r042_shortA_360x640_24fps_8Mbps.mp4")
+
+    def test_only_a_file_over_the_size_limit_is_written_again(self):
+        size, place = self.clip.stat().st_size, delivery.platforms.PLACES["bluesky"]
+        limit = next(r for r in place["rules"] if r["field"] == "bytes")
+        with unittest.mock.patch.dict(limit, value=int(size * .7)):
+            self.batches.export("p", ["tiktok", "bluesky"])
+            got = self.finish()
+        self.assertEqual({p: i["status"] for p, i in got["items"].items()}, dict(tiktok="succeeded", bluesky="succeeded"), (got, self.logs))
+        self.assertEqual((got["items"]["tiktok"]["size"], len(self.jobs)), (size, 1))
+        self.assertLessEqual(got["items"]["bluesky"]["size"], int(size * .7))
+        # Far too small to look like anything: the whole file, and it says so.
+        with unittest.mock.patch.dict(limit, value=1000):
+            self.batches.export("p", ["bluesky"])
+            item = self.finish()["items"]["bluesky"]
+        self.assertEqual(item["size"], size)
+        self.assertIn(("bytes_max", "block"), [(f["rule"], f["severity"]) for f in item["findings"]])
+
+    def test_an_edit_inside_a_nested_video_counts(self):
+        inner = self.project["video"]["seqs"][1]
+        outer = dict(inner, id="o", clips=[{"id": "n", "kind": "seq", "seqId": "b", "track": "V1", "start": 0, "in": 0, "out": 5, "speed": 1}])
+        self.project["video"]["seqs"].append(outer)
+        before = delivery.batch.signature(delivery.batch.sequence_of(self.project, "o"))
+        inner["clips"][0]["sat"] = .5
+        self.assertNotEqual(delivery.batch.signature(delivery.batch.sequence_of(self.project, "o")), before)
 
     def test_stop_keeps_the_export_another_place_waits_for(self):
         self.hold = {"a", "b"}

@@ -22,7 +22,7 @@ def word(text):
 def file_stem(project, revision, video, width, height, lang="", fps=0, bitrate=0):
     """driving_r042_shortA_es_1080x1920"""
     parts = [word(project) or "video", "r%03d" % revision, word(video), word(lang), "%dx%d" % (width, height),
-             "%dfps" % fps if fps else "", "%gMbps" % (bitrate / 1e6) if bitrate else ""]
+             "%sfps" % fps if fps else "", "%gMbps" % (bitrate / 1e6) if bitrate else ""]
     return "_".join(p for p in parts if p)
 
 

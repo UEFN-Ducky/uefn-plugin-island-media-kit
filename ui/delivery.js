@@ -38,6 +38,22 @@ function measure(seq,media,kind,lines){
 function place(finding,m){let t=finding.t,clip=null;if(!Number.isFinite(t)){const mark=m.marks[finding.field];if(mark){t=mark.t;clip=mark.clip||null}if(finding.rule==='duration_max'&&m.length>finding.value)t=m.from+finding.value}
   return Number.isFinite(t)?{t,clip}:null}
 
+const joined=list=>list.length<2?list.join(''):list.slice(0,-1).join(', ')+' and '+list[list.length-1];
+const rounded=v=>String(Math.round(v*1000)/1000);
+// What a video exports at when nothing is chosen, from the backend; asked again when its recordings change (once that is saved).
+class Rates{
+  constructor(c){this.c=c;this.known={}}
+  of(seq){const s=this.c.state,id=s.pid+'|'+seq.id,row=this.known[id],key=JSON.stringify([(seq.clips||[]).map(q=>q.mediaId||q.seqId||0),seq.fps||'',(s.media||[]).map(m=>m.fps||0)]);
+    if(!row||row.key!==key){const now=this.known[id]={key,report:row?.report},ask=()=>IMK.rpc('imk_video_rate',{project_id:s.pid,sequence_id:seq.id}).then(r=>{if(this.known[id]===now){now.report=r;this.c.setState({dlTick:(this.c.state.dlTick||0)+1})}}).catch(()=>{});
+      if(row)setTimeout(ask,2500);else Promise.resolve().then(ask)}
+    return this.known[id].report}
+}
+const rates=new WeakMap(),ratesOf=c=>{if(!rates.has(c))rates.set(c,new Rates(c));return rates.get(c)};
+const recorded=report=>[...new Set((report.sources||[]).map(q=>q.fps))];
+// Why Epic's trailer file can't be made from this video, or ''.
+const notForEpic=report=>!report||report.epic_ok?'':report.mixed?"Epic's trailer needs one frame rate, and these recordings have "+joined(recorded(report))+' fps. Use recordings with one rate, or export an MP4.'
+  :"Epic's trailer keeps the recorded "+joined(recorded(report))+" fps. Set this video's frame rate back to automatic, or export an MP4.";
+
 class Panel{
   constructor(c){this.c=c;this.pid=null;this.saves=Promise.resolve();this.reset();this.places=[];this.presets={};this.loaded=false}
   reset(){clearTimeout(this.timer);clearTimeout(this.later);clearTimeout(this.typing);this.rows=[];this.texts={};this.items={};this.checks={};this.open={};this.adding=false;this.error='';this.working=false;this.ready=false;this.seen=null}
@@ -63,20 +79,22 @@ class Panel{
     seq=seq||(mode&&videos.find(q=>q.vMode===mode))||videos.find(q=>q.id===this.c.state.seqCur)||videos[0];preset=preset||wants[0];
     return seq?{place:p.id,sequence_id:seq.id,kind:preset?.kind||'mp4',resolution:preset?Math.min(preset.width,preset.height):1080}:null}
   toggle(id){const had=this.rows.some(r=>r.place===id);if(had)this.rows=this.rows.filter(r=>r.place!==id);else{const row=this.suggest(this.spot(id));if(!row){this.error='Make a video first.';return this.show()}this.rows=[...this.rows,row]}this.error='';this.store();this.show()}
-  change(id,patch){this.rows=this.rows.map(r=>{if(r.place!==id)return r;const next={...r,...patch};if(next.kind!=='mp4')next.fps=next.video_bitrate=0;for(const k of ['fps','video_bitrate'])if(!next[k])delete next[k];return next});this.store();this.show()}
+  change(id,patch){this.rows=this.rows.map(r=>{if(r.place!==id)return r;const next={...r,...patch};if(next.kind!=='mp4')next.video_bitrate=0;if(next.kind==='prores')next.fps=0;for(const k of ['fps','video_bitrate'])if(!next[k])delete next[k];return next});this.store();this.show()}
   read(row){const seq=this.video(row),p=this.spot(row.place),found=this.items[row.place],job=found&&(active(found)||same(found.row||{},row))?found:null,stale=!!job&&!!job.stale&&!active(job),done=!!job&&job.status==='succeeded'&&!stale&&!job.missing;
     if(!seq)return{p,seq:null,job,findings:[{severity:'block',message:'This video is gone. Choose another one.'}],loading:false,blocked:true};
-    const m=measure(seq,this.c.state.media||[],row.kind,row.resolution),rate=m.facts.fps,own=[],text=[this.texts.title,this.texts.description,this.texts.tags].map(t=>(t||'').trim()).filter(Boolean).join('\n\n');
+    const m=measure(seq,this.c.state.media||[],row.kind,row.resolution),report=ratesOf(this.c).of(seq);if(report&&(row.kind!=='webm'||report.chosen))m.facts.fps=Number(report.fps);
+    const rate=m.facts.fps,mixed=!!report?.mixed&&!row.fps&&row.kind!=='webm',own=[],text=[this.texts.title,this.texts.description,this.texts.tags].map(t=>(t||'').trim()).filter(Boolean).join('\n\n');
     if(row.fps)m.facts.fps=row.fps;if(row.video_bitrate)m.facts.video_bitrate=row.video_bitrate;if(text)m.facts.post_text=text.length;
     if(m.empty)own.push({severity:'block',message:'This video has no clips yet.'});
-    const wants=[...new Set(this.fits(p).map(x=>x.aspect))],aspect=seq.aspect||'16:9';
-    if(wants.length&&!wants.includes(aspect))own.push({severity:'suggestion',message:'This video is '+aspect+'. '+p.label+' looks best in '+wants.join(' or ')+'.'});
-    const keep=f=>!(own.length&&!m.empty&&f.field==='aspect'&&f.severity==='suggestion');
+    if(row.kind==='prores'&&notForEpic(report))own.push({severity:'block',field:'fps',message:notForEpic(report)});
+    const wants=[...new Set(this.fits(p).map(x=>x.aspect))],aspect=seq.aspect||'16:9',shape=wants.length>0&&!wants.includes(aspect);
+    if(shape)own.push({severity:'suggestion',message:'This video is '+aspect+'. '+p.label+' looks best in '+wants.join(' or ')+'.'});
+    const keep=f=>!(shape&&f.field==='aspect'&&f.severity==='suggestion');
     // A finished file was measured itself: that counts, not what the timeline promised.
-    if(done)return{p,seq,m,rate,job,stale,done,findings:[...own,...(job.findings||[]).filter(keep)],loading:false,failed:'',blocked:false};
+    if(done)return{p,seq,m,rate,mixed,job,stale,done,findings:[...own,...(job.findings||[]).filter(keep)],loading:false,failed:'',blocked:false};
     const ask=row.place+'|'+JSON.stringify(m.facts),known=this.checks[ask];if(!known)this.ask(ask,row.place,m.facts);
     const findings=[...own,...(known?.findings||[]).filter(f=>keep(f)&&!(f.severity==='review'&&LATER.has(f.field)))];
-    return{p,seq,m,rate,job,stale,done,findings,loading:!known||!!known.loading,failed:known?.error||'',blocked:findings.some(f=>f.severity==='block')}}
+    return{p,seq,m,rate,mixed,job,stale,done,findings,loading:!known||!!known.loading,failed:known?.error||'',blocked:findings.some(f=>f.severity==='block')}}
   ask(key,id,facts){this.checks[key]={loading:true};const all=this.checks;Promise.resolve().then(()=>IMK.rpc('imk_delivery_check',{place:id,facts})).then(r=>{all[key]={findings:r.findings||[]}}).catch(e=>{all[key]={error:said(e)}}).then(()=>{if(all===this.checks)this.show()})}
   // A warning opens the video at the frame it is about, with the clip selected.
   go(seq,spot){const c=this.c,then=()=>{c.pause?.();c.setState({tab:'video',sel:spot.clip?[spot.clip]:[]},()=>c.seek(spot.t))};if(c.state.seqCur!==seq.id){c.switchSeq(seq.id);setTimeout(then,0)}else then()}
@@ -109,9 +127,9 @@ class Panel{
     const loud=r.findings.filter(f=>f.severity!=='review').map(line),quiet=r.findings.filter(f=>f.severity==='review').map(line),error=j&&j.status==='failed'&&!r.stale?j.error||'The export failed.':r.failed;
     return{label:r.p.label,state:label,color,video:row.sequence_id,onVideo:e=>this.change(id,{sequence_id:e.target.value,fps:0}),videos:[...(r.seq?[]:[{v:row.sequence_id,label:'Choose a video'}]),...this.videos().map(q=>({v:q.id,label:(q.name||'Video')+' · '+(q.aspect||'16:9')}))],
       kind:row.kind,onKind:e=>this.change(id,{kind:e.target.value}),kinds:Object.entries(KINDS).map(([v,k])=>({v,label:k.label})),lines:String(row.resolution),onLines:e=>this.change(id,{resolution:Number(e.target.value)}),sizes:LINES.map(v=>({v:String(v),label:r.seq?dims(r.seq.aspect,v).join('×'):v+'p'})),
-      own:row.kind==='mp4',fps:String(row.fps||0),onFps:e=>this.change(id,{fps:Number(e.target.value)}),rates:[{v:'0',label:'Recorded frame rate'},...RATES.filter(v=>v===row.fps||!r.rate||v<r.rate-.01).map(v=>({v:String(v),label:v+' fps'}))],
+      ownRate:row.kind!=='prores',ownBits:row.kind==='mp4',fps:String(row.fps||0),onFps:e=>this.change(id,{fps:Number(e.target.value)}),rates:[{v:'0',label:'Same as the video'},...[...new Set([...RATES.filter(v=>!r.rate||v<r.rate-.01),...(row.fps?[row.fps]:[])])].sort((a,b)=>a-b).map(v=>({v:String(v),label:v+' fps'}))],
       bits:String(row.video_bitrate||0),onBits:e=>this.change(id,{video_bitrate:Number(e.target.value)}),bitrates:[{v:'0',label:'Best quality'},...[...new Set([...MBITS.map(v=>v*1e6),...(row.video_bitrate?[row.video_bitrate]:[])])].sort((a,b)=>a-b).map(v=>({v:String(v),label:v/1e6+' Mbps'}))],
-      meta:r.m?[clock(r.m.length)+' long',r.m.facts.fps?Math.round(r.m.facts.fps*100)/100+' fps':'mixed frame rates',r.done&&j.size?(j.size/1e6).toFixed(1)+' MB':''].filter(Boolean).join(' · '):'',cover:cover?'Cover ready':'Make a cover',onCover:()=>c.setState({tab:'thumbs'}),
+      meta:r.m?[clock(r.m.length)+' long',r.m.facts.fps?rounded(r.m.facts.fps)+' fps'+(r.mixed?' from mixed recordings':''):'mixed frame rates',r.done&&j.size?(j.size/1e6).toFixed(1)+' MB':''].filter(Boolean).join(' · '):'',cover:cover?'Cover ready':'Make a cover',onCover:()=>c.setState({tab:'thumbs'}),
       loud,quiet,hasQuiet:!!quiet.length,quietLabel:(this.open[id]?'Hide ':'')+quiet.length+(quiet.length===1?' thing to look at':' things to look at'),quietOpen:!!this.open[id],toggleQuiet:()=>{this.open[id]=!this.open[id];this.show()},
       error,hasError:!!error,canExport:!this.working&&this.waiting([row]).length>0,exportLabel:j&&j.status==='failed'?'Try again':j&&r.stale?'Export again':'Export',exportOne:()=>this.export([row]),canStop:active(j),stop:()=>this.stop(id),canShow:!!r.done,reveal:()=>this.reveal(j),remove:()=>this.toggle(id),removeTitle:'Remove '+r.p.label}}
   vals(){this.watch();const rows=this.rows.map(r=>this.row(r)),todo=this.waiting(this.rows).length,running=this.rows.filter(r=>active(this.items[r.place])).length,stuck=rows.filter(r=>r.state==='Fix first').length,typed=k=>e=>this.write(k,e.target.value);
@@ -121,8 +139,48 @@ class Panel{
       rows,has:!!rows.length,empty:this.ready&&!rows.length,exportAll:()=>this.export(),cantExport:!todo||this.working,exportLabel:this.working?'Starting…':todo?'Export '+todo+(todo===1?' place':' places'):running?running+' on the way':rows.length&&rows.every(r=>r.state.startsWith('Done'))?'All exported':'Export',
       note:stuck?stuck+(stuck===1?' place needs a fix first.':' places need a fix first.'):'Each place gets a folder with the video, a cover, captions, your text and a checklist.'}}
 }
+
+// ---- the Export window: frame rate and bitrate beside the resolution ----
+const typed=(text,low,high)=>{const t=String(text??'').trim().replace(',','.');if(!t)return{value:0,bad:false};const v=Number(t);return Number.isFinite(v)&&v>=low&&v<=high?{value:v,bad:false}:{value:0,bad:true}};
+function choice(s){const kind=s.exportKind||'prores',fps=kind==='prores'?{value:0}:typed(s.exportFps,1,240),bits=kind==='mp4'?typed(s.exportMbits,.1,400):{value:0};
+  return{kind,fps:fps.value,video_bitrate:Math.round(bits.value*1e6),bad:fps.bad?'The frame rate goes from 1 to 240.':bits.bad?'The bitrate goes from 0.1 to 400 Mb/s.':''}}
+// The same background export as IMK.jobs.render, with the two choices; the panel's own poll follows it from there.
+async function exportChosen(c,pick){if(c.state.rendering)return;const pid=c.state.pid,id=c.state.seqCur,here=()=>c.state.pid===pid&&c.state.seqCur===id;
+  c.setState({rendering:true,rProg:0,renderError:'',renderFailure:null,renderJob:null});
+  try{if(await c.save()!==true)throw Error('Project save failed. Retry save before exporting.');
+    const get=async()=>(await IMK.rpc('imk_project_get',{project_id:pid})).item;let item=await get();const find=()=>item.video.seqs.find(q=>q.id===id);if(!find())throw Error('Saved export sequence is unavailable.');
+    const used=new Set((find().clips||[]).map(q=>q.mediaId));
+    for(const m of item.video.media||[])if(used.has(m.id)&&(['video','audio'].includes(m.kind)&&typeof m.has_audio!=='boolean'||m.kind==='video'&&!m.fps)){await IMK.rpc('imk_media_probe',{project_id:pid,media_id:m.id,expected_revision:item.revision,origin_id:'delivery'});item=await get()}
+    const render_context=await IMKRenderContext.capture(find());if(!here())throw Error('Export project changed before submission.');
+    let job=(await IMK.rpc('imk_render_create',{project_id:pid,sequence_id:id,kind:pick.kind,expected_revision:item.revision,origin_id:IMK.origin,render_context,resolution:pick.resolution,fps:pick.fps,video_bitrate:pick.video_bitrate})).item;
+    try{job=(await IMK.rpc('imk_render_background_start',{job_id:job.id})).item||job}catch(e){await IMK.rpc('imk_render_cancel',{job_id:job.id}).catch(()=>{});throw e}
+    toCopy.set(c,job.id);if(here()){c.setState({renderJob:job,rendering:active(job)||job.status==='running'});c.toast((pick.kind==='mp4'?'MP4':'WebM')+' export started in the background.')}
+  }catch(e){const text=said(e);if(here())c.setState({rendering:false,renderError:text});c.toast(text)}}
+// Like every other export, the finished file is copied to the export folder once.
+const toCopy=new WeakMap();
+function copyDone(c,s){const id=toCopy.get(c),job=s.renderJob;if(!id||job?.id!==id||['queued','running'].includes(job.status))return;toCopy.delete(c);if(job.status!=='succeeded')return;
+  Promise.resolve().then(()=>IMK.rpc('imk_export_save',{job_id:id})).then(r=>{c.setState({savedPath:r.path,savedJob:id});c.toast('Saved to '+r.path)}).catch(e=>{c.setState({renderError:'Rendered, but not copied to your folder: '+said(e)});c.toast(said(e))})}
+function exportWindow(c,s,k){copyDone(c,s);if(!s.exportOpen||!s.pid)return{ew:{rows:[]}};
+  const pick=choice(s),{kind}=pick,seq=c.seqList().find(q=>q.id===s.seqCur),report=seq&&ratesOf(c).of(seq),epic=kind==='prores'?notForEpic(report):'',own=kind==='webm'?(report?.chosen||'30'):report?.fps||'',set=patch=>()=>{if(!c.state.rendering)c.setState(patch)};
+  const chips=(list,now,key)=>list.map(([v,label])=>({label,onClick:set({[key]:v}),bg:String(now??'')===v?'var(--accent)':'transparent',color:String(now??'')===v?'var(--fg-inverse)':'var(--fg-dim)'}));
+  const mixed=report?.mixed&&kind!=='webm'?'The recordings have '+joined(recorded(report))+' fps. ':'',fps=pick.fps||own;
+  const rate=kind==='prores'?(epic?'':'Same as recorded'+(own?', '+own+' fps':'')):pick.fps?rounded(pick.fps)+' fps':own?own+' fps':'Same as the video';
+  const out={ew:{rate:kind!=='prores',bits:kind==='mp4',fpsOpts:chips([['','Same as the video'],...RATES.map(v=>[String(v),String(v)])],s.exportFps,'exportFps'),fps:s.exportFps??'',onFps:e=>set({exportFps:e.target.value})(),
+    bitsOpts:chips([['','Best quality'],...[4,8,12,16,25].map(v=>[String(v),String(v)])],s.exportMbits,'exportMbits'),mbits:s.exportMbits??'',onMbits:e=>set({exportMbits:e.target.value})(),
+    note:pick.bad||(kind==='prores'?'':mixed+(mixed&&fps?'This video exports at '+rounded(Number(fps))+' fps.':'')),noteColor:pick.bad?'var(--red)':'var(--muted)',hasNote:!!(pick.bad||mixed&&kind!=='prores'),
+    rows:[['File type',{mp4:'MP4',webm:'WebM',prores:'MOV'}[kind]],['Codec',{mp4:'H.264 + AAC',webm:'VP9 + Opus',prores:'ProRes 422 HQ'}[kind]],['Resolution',c.resDims(c.exportRes()).join('×')],['Frame rate',rate||'Not possible'],
+      ...(kind==='mp4'?[['Bitrate',pick.video_bitrate?rounded(pick.video_bitrate/1e6)+' Mb/s':'Best quality']]:[]),['Audio',{mp4:'AAC stereo · −14 LUFS',webm:'Opus stereo',prores:'Uncompressed stereo'}[kind]],...(kind==='prores'?[['Length','15–30 s']]:[])].map(([a,v])=>({k:a,v}))}};
+  // Said before the button is pressed, not after.
+  const why=epic||pick.bad;if(epic)out.formatNote=epic;if(why&&!s.rendering)Object.assign(out,{cantExport:true,exportBg:'var(--border-light)',exportFg:'var(--fg-dim)',exportBlocked:true,blockReason:why});
+  return out}
+const mixin=Base=>class extends Base{
+  renderVid=()=>{const pick=choice(this.state);if(pick.bad)return;return pick.fps||pick.video_bitrate?exportChosen(this,{...pick,resolution:this.exportRes()}):IMK.jobs.render(this,pick.kind,this.exportRes())};
+  buildCmd(){const pick=choice(this.state),cmd=super.buildCmd();return cmd.replace(' -c:v ',(pick.fps?' -r '+pick.fps:'')+(pick.video_bitrate?' -b:v '+pick.video_bitrate:'')+' -c:v ')}
+};
+
 const panels=new WeakMap(),OFF={dl:{on:false}};
-function vals(c,s){s=s||c.state;if(s.tab!=='submit'||!s.pid)return OFF;let p=panels.get(c);if(!p)panels.set(c,p=new Panel(c));p.follow(s.pid);return{dl:p.vals()}}
-window.IMKDelivery={Panel,vals,measure,place,dims};
-if(window.IMKExt)IMKExt.vals(vals);
+function deliveries(c,s){if(s.tab!=='submit'||!s.pid)return OFF;let p=panels.get(c);if(!p)panels.set(c,p=new Panel(c));p.follow(s.pid);return{dl:p.vals()}}
+function vals(c,s,k){s=s||c.state;return{...deliveries(c,s),...exportWindow(c,s,k)}}
+window.IMKDelivery={Panel,vals,measure,place,dims,choice,mixin};
+if(window.IMKExt){IMKExt.vals(vals);IMKExt.mixin(mixin)}
 })();

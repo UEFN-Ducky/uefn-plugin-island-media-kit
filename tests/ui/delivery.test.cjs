@@ -9,7 +9,7 @@ const lanes=[{id:'T'},{id:'V1',main:true}],clip=(id,start,len,more={})=>({id,med
 const seq=(id,aspect,clips=[clip(id+'1',0,20)])=>({id,name:id,aspect,clips,lanes,inPt:null,outPt:null,vMode:'trailer'});
 const tick=()=>new Promise(r=>setImmediate(r)),settle=async()=>{for(let i=0;i<30;i++)await tick()};
 
-function make({check=()=>({findings:[]}),refuse=null,store={rows:[],texts:{}},items={}}={}){
+function make({check=()=>({findings:[]}),refuse=null,store={rows:[],texts:{}},items={},rate={fps:'60',chosen:'',mixed:false,epic_ok:true,sources:[{fps:'60'}]},jobFails=false}={}){
   const calls=[],timers=new Map();let n=0;const seqs=[seq('wide','16:9'),seq('tall','9:16'),seq('feed','4:5'),seq('box','1:1')];
   const item={revision:7,video:{seqs,media:[{id:'m',kind:'video',fps:'60/1'}]}},status=()=>({items:JSON.parse(JSON.stringify(items)),folder:'Driving_r007'});
   const c={state:{tab:'submit',pid:'p',projName:'Driving',seqCur:'wide',media:item.video.media,out:{}},seeks:[],saves:0,seqList:()=>seqs,setState(v,then){Object.assign(this.state,typeof v==='function'?v(this.state):v);then?.()},async save(){this.saves++;return true},switchSeq(id){this.state.seqCur=id},pause(){},seek(t){this.seeks.push(t)}};
@@ -19,9 +19,11 @@ function make({check=()=>({findings:[]}),refuse=null,store={rows:[],texts:{}},it
     if(name==='imk_delivery_check')return check(p.place,p.facts);if(name==='imk_project_get')return{item};
     if(name==='imk_delivery_export'){if(refuse)throw Error(refuse);for(const id of p.places)items[id]={row:store.rows.find(r=>r.place===id),status:'queued',progress:0,stale:false,findings:[]};return status()}
     if(name==='imk_delivery_status')return status();if(name==='imk_delivery_stop'){items[p.place].status='cancelled';return status()}
+    if(name==='imk_video_rate')return rate;if(name==='imk_media_probe'){item.revision++;item.video.media[0].has_audio=true;return{item}}
+    if(name==='imk_render_create')return{item:{id:'j1',kind:p.kind,status:'queued'}};if(name==='imk_render_background_start'){if(jobFails)throw Error('No encoder is free.');return{item:{id:'j1',status:'running'}}}if(name==='imk_render_cancel')return{};if(name==='imk_export_save')return{path:'out/a.mp4'};
     if(name==='imk_export_reveal')return{};throw Error('unexpected '+name)};
   const window={},IMK={rpc,hidden:false,errorSummary:e=>({message:e.message})};
-  new Function('window','IMK','IMKRenderContext','setTimeout','clearTimeout',src)(window,IMK,{capture:async q=>({of:q.id})},f=>(timers.set(++n,f),n),id=>timers.delete(id));
+  Object.assign(IMK,{origin:'panel',jobs:{render:(...a)=>calls.push(['jobs.render',a.slice(1)])}});new Function('window','IMK','IMKRenderContext','setTimeout','clearTimeout',src)(window,IMK,{capture:async q=>({of:q.id})},f=>(timers.set(++n,f),n),id=>timers.delete(id));
   const D=window.IMKDelivery,of=name=>calls.filter(x=>x[0]===name).map(x=>x[1]);
   return{D,c,calls,items,seqs,store,IMK,of,timers,dl:()=>D.vals(c).dl,next:async()=>{const all=[...timers.values()];timers.clear();for(const f of all)f();await settle()}};
 }
@@ -54,10 +56,32 @@ const begin=async(options,...ids)=>{const t=make(options);t.dl();await settle();
   // Frame rate and bitrate: only for an MP4, never more frames than recorded, and checked against the rules.
   t=await begin({},'tiktok');r=t.dl().rows[0];assert.deepEqual(r.rates.map(o=>o.v),['0','24','25','30','50']);r.onFps({target:{value:'30'}});t.dl().rows[0].onBits({target:{value:'8000000'}});t.dl();await settle();
   assert.deepEqual(t.store.rows[0],{place:'tiktok',sequence_id:'tall',kind:'mp4',resolution:1080,fps:30,video_bitrate:8000000});const asked=t.of('imk_delivery_check').pop().facts;assert.deepEqual([asked.fps,asked.video_bitrate],[30,8000000]);
-  t.dl().rows[0].onKind({target:{value:'prores'}});t.dl();await settle();assert.deepEqual(t.store.rows[0],{place:'tiktok',sequence_id:'tall',kind:'prores',resolution:1080});assert.equal(t.dl().rows[0].own,false);
+  t.dl().rows[0].onKind({target:{value:'prores'}});t.dl();await settle();assert.deepEqual(t.store.rows[0],{place:'tiktok',sequence_id:'tall',kind:'prores',resolution:1080});assert.equal(t.dl().rows[0].ownRate,false);
   // The words are kept once typing rests, and always before a run.
   t.dl().onTitle({target:{value:'Near'}});t.dl().onTitle({target:{value:'Near miss'}});assert.equal(t.timers.size,1);assert.deepEqual(t.store.texts,{});t.dl();await settle();t.dl().exportAll();await settle();assert.equal(t.store.texts.title,'Near miss');
   const order=t.calls.map(x=>x[0]);assert.ok(order.lastIndexOf('imk_delivery_rows')<order.indexOf('imk_delivery_export'));assert.equal(t.of('imk_delivery_check').pop().facts.post_text,9);
+
+  // Recordings of different rates: the row says what comes out, and Epic's trailer says why it can't be made.
+  const MIX={fps:'59.94',chosen:'',mixed:true,epic_ok:false,sources:[{fps:'30'},{fps:'59.94'}]};
+  t=await begin({rate:MIX},'youtube','epic_discover');t.dl();await settle();d=t.dl();assert.ok(d.rows[0].meta.includes('59.94 fps from mixed recordings'));assert.equal(d.rows[0].state,'Ready');assert.equal(d.rows[1].state,'Fix first');assert.ok(d.rows[1].loud[0].text.includes('30 and 59.94 fps'));
+  assert.equal(t.of('imk_delivery_check').find(f=>f.place==='youtube'&&f.facts.fps===59.94)!==undefined,true);
+
+  // The Export window: one encode with the chosen rate and bitrate, and the old way when nothing is chosen.
+  const open=async(options,state)=>{const x=make(options);Object.assign(x.c.state,{tab:'video',exportOpen:true},state);x.c.resDims=()=>[1920,1080];x.c.exportRes=()=>1080;x.c.toast=m=>x.toasts.push(m);x.toasts=[];
+    const C=x.D.mixin(class{constructor(){Object.assign(this,x.c)}buildCmd(){return'ffmpeg -i "a" -c:v h264 "out"'}});x.app=new C();x.ew=()=>x.D.vals(x.app);x.ew();await settle();return x};
+  t=await open({},{exportKind:'mp4'});let w=t.ew();assert.equal(w.ew.fpsOpts[0].label,'Same as the video');assert.equal(w.ew.rows.find(q=>q.k==='Frame rate').v,'60 fps');assert.ok(!('cantExport' in w)&&!w.ew.hasNote);
+  t.app.renderVid();assert.deepEqual(t.of('jobs.render'),[['mp4',1080]]);assert.equal(t.of('imk_render_create').length,0,'nothing chosen exports as before');
+  w.ew.fpsOpts.find(o=>o.label==='30').onClick();w.ew.onMbits({target:{value:'8'}});w=t.ew();assert.deepEqual(['Frame rate','Bitrate'].map(k=>w.ew.rows.find(q=>q.k===k).v),['30 fps','8 Mb/s']);assert.equal(t.app.buildCmd(),'ffmpeg -i "a" -r 30 -b:v 8000000 -c:v h264 "out"');
+  t.app.renderVid();t.app.renderVid();await settle();const sent=t.of('imk_render_create');assert.equal(sent.length,1,'one encode');assert.deepEqual([sent[0].fps,sent[0].video_bitrate,sent[0].kind,sent[0].resolution,sent[0].expected_revision],[30,8000000,'mp4',1080,8],'measured first, then the new revision');assert.ok(!t.calls.some(x=>/delivery_(fit|export)/.test(x[0])),'no second pass');
+  assert.equal(t.app.state.rendering,true);assert.equal(t.app.state.renderJob.id,'j1');t.app.state.renderJob={id:'j1',status:'succeeded'};t.ew();t.ew();await settle();assert.equal(t.of('imk_export_save').length,1,'copied to the folder once');assert.equal(t.app.state.savedPath,'out/a.mp4');
+  // Typed values are checked before anything starts; WebM has no bitrate, ProRes neither.
+  t.app.state.rendering=false;t.ew().ew.onFps({target:{value:'300'}});w=t.ew();assert.ok(w.cantExport&&/1 to 240/.test(w.blockReason)&&/1 to 240/.test(w.ew.note));t.app.renderVid();await settle();assert.equal(t.of('imk_render_create').length,1);
+  t.ew().ew.onFps({target:{value:'29,97'}});assert.equal(t.D.choice(t.app.state).fps,29.97);t.app.state.exportKind='webm';assert.equal(t.D.choice(t.app.state).video_bitrate,0);assert.equal(t.ew().ew.bits,false);t.app.state.exportKind='prores';assert.deepEqual([t.D.choice(t.app.state).fps,t.ew().ew.rate],[0,false]);
+  // A mixed video says its rate; the ProRes choice says why it can't be made.
+  t=await open({rate:MIX},{exportKind:'mp4'});assert.equal(t.ew().ew.note,'The recordings have 30 and 59.94 fps. This video exports at 59.94 fps.');t.app.state.exportKind='prores';w=t.ew();assert.ok(w.cantExport&&w.exportBlocked);assert.ok(/one frame rate.*30 and 59\.94/.test(w.formatNote));assert.equal(w.blockReason,w.formatNote);
+  // An export that cannot start is taken back and says why.
+  t=await open({jobFails:true},{exportKind:'mp4',exportFps:'30'});t.app.renderVid();await settle();assert.equal(t.app.state.rendering,false);assert.equal(t.app.state.renderError,'No encoder is free.');assert.equal(t.of('imk_render_cancel').length,1);
+  const dialog=panel.template(),shown=t.ew().ew;for(const [,k] of dialog.matchAll(/{{ ew\.(\w+) }}/g))assert.ok(k in shown,'ew.'+k);
 
   // A refused run says why and can be started again.
   t=await begin({refuse:'No places are chosen yet.'},'x');t.dl().exportAll();await settle();d=t.dl();assert.equal(d.error,'No places are chosen yet.');assert.ok(!d.cantExport);
@@ -88,5 +112,5 @@ const begin=async(options,...ids)=>{const t=make(options);t.dl();await settle();
   // Every value the markup reads exists, and the page keeps Epic's package and the slot for posting.
   const html=panel.template(),part=html.slice(html.indexOf('{{ dl.on }}')-20,html.indexOf('@@IMK_SLOT_submit@@'));assert.ok(html.includes('Submission package')&&!html.includes('@@IMK_DELIVERIES@@')&&!/border-left/.test(part));
   for(const [,k] of part.matchAll(/{{ dl\.(\w+) }}/g))assert.ok(k in d,'dl.'+k);for(const [,k] of part.matchAll(/{{ r\.(\w+) }}/g))assert.ok(k in d.rows[0],'r.'+k);for(const [,k] of part.matchAll(/{{ f\.(\w+) }}/g))assert.ok(k in d.rows[0].loud[0],'f.'+k);
-  console.log('PASS deliveries: five places with one click, a failed one alone again, rate and bitrate, warnings open their frame');
+  console.log('PASS deliveries: five places with one click, a failed one alone again, rate and bitrate in one encode, warnings open their frame');
 })().catch(e=>{console.error(e);process.exitCode=1});

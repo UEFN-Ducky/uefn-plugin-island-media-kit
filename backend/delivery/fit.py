@@ -1,7 +1,7 @@
-"""A finished MP4 export written again at a chosen frame rate or bitrate.
+"""A finished MP4 written again at another bitrate or frame rate, for a file that is over a size limit.
 
-The export itself always keeps the recording's rate at the best quality. This second pass makes the
-copy a place asks for, measures it, and leaves the export as it is. Sound is copied untouched.
+The export takes a chosen frame rate and bitrate itself; encoding twice costs time and quality, so this is
+only for a file that is there already. It measures the copy and leaves the export as it is. Sound is copied untouched.
 """
 from __future__ import annotations
 
@@ -12,34 +12,7 @@ from collections import deque
 from fractions import Fraction
 from pathlib import Path
 
-from ..render.runtime import _NO_WINDOW, h264_arguments
-
-RATES = (0, 24, 25, 30, 50, 60)
-BITRATES = (500_000, 100_000_000)
-
-
-def check_choice(fps, bitrate):
-    if isinstance(fps, bool) or fps not in RATES:
-        raise ValueError("The frame rate is 24, 25, 30, 50 or 60, or 0 for the recording's own.")
-    if isinstance(bitrate, bool) or not isinstance(bitrate, int) or bitrate and not BITRATES[0] <= bitrate <= BITRATES[1]:
-        raise ValueError("The bitrate goes from 500000 to 100000000 bits a second, or 0 for the best quality.")
-    return int(fps), bitrate
-
-
-def arguments(name, bitrate):
-    """Encoder arguments: the export's own quality, or an average bitrate with a ceiling."""
-    if not bitrate:
-        return h264_arguments(name)
-    rate = ["-b:v", str(bitrate), "-maxrate", str(bitrate * 3 // 2), "-bufsize", str(bitrate * 2)]
-    own = {"h264_nvenc": ["-preset", "p5", "-rc", "vbr", "-profile:v", "high", "-pix_fmt", "yuv420p"],
-           "h264_qsv": ["-preset", "medium", "-pix_fmt", "nv12"],
-           "h264_amf": ["-quality", "quality", "-rc", "vbr_peak", "-pix_fmt", "yuv420p"],
-           "libx264": ["-preset", "medium", "-profile:v", "high", "-pix_fmt", "yuv420p"],
-           "h264_mf": ["-hw_encoding", "0", "-rate_control", "pc_vbr", "-pix_fmt", "nv12"],
-           "libopenh264": ["-profile:v", "high", "-pix_fmt", "yuv420p"]}
-    if name not in own:
-        raise ValueError("Unknown H.264 encoder.")
-    return ["-c:v", name] + own[name] + rate
+from ..render.runtime import _NO_WINDOW, h264_arguments, h264_order
 
 
 def measure(ffprobe, path):
@@ -65,16 +38,16 @@ def write(pair, encoders, source, target, fps=0, bitrate=0, progress=None, stop=
     source, target = Path(source), Path(target)
     before = measure(ffprobe, source)
     if fps and fps > before["fps"] + .01:
-        raise ValueError("The recording has %g frames a second; %d would only repeat pictures." % (round(before["fps"], 2), fps))
+        raise ValueError("The recording has %g frames a second; %g would only repeat pictures." % (round(before["fps"], 2), fps))
     if fps and abs(fps - before["fps"]) < .01:
         fps = 0
     part = target.with_name(target.name + ".part")
     problem = "No H.264 encoder is available."
-    for name in encoders:
+    for name in h264_order(encoders, bitrate):
         if stop and stop.is_set():
             raise InterruptedError()
         argv = [str(ffmpeg), "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(source), "-map", "0:v:0", "-map", "0:a:0?",
-                *(["-vf", "fps=%d" % fps] if fps else []), *arguments(name, bitrate), "-c:a", "copy", "-movflags", "+faststart",
+                *(["-vf", "fps=%s" % Fraction(fps).limit_denominator(1001)] if fps else []), *h264_arguments(name, bitrate=bitrate), "-c:a", "copy", "-movflags", "+faststart",
                 "-progress", "pipe:1", "-nostats", "-f", "mp4", str(part)]
         tail = deque(maxlen=6)
         try:
@@ -119,9 +92,6 @@ def write(pair, encoders, source, target, fps=0, bitrate=0, progress=None, stop=
                 ("length", abs(after["duration"] - before["duration"]) > .25), ("codec", after["codec"] != "h264")) if bad]
             if wrong:
                 problem = "The new file came out with a different " + " and ".join(wrong) + "."
-                continue
-            if bitrate and after["video_bitrate"] > bitrate * 1.25:
-                problem = "This encoder does not keep to the bitrate."
                 continue
             part.replace(target)
             return dict(after, encoder=name)
