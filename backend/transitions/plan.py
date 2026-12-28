@@ -8,12 +8,14 @@ from __future__ import annotations
 import copy
 import math
 
+from .library import LOOKS
+
 ALIGNS = ("start", "center", "end")
 DIPS = ("dipBlack", "dipWhite")
 TOUCH = .05         # clips closer than this share a cut
 ROOM = .06          # what a clip keeps of itself outside its transitions
 FREE = 3600.        # stills and titles never run out of frames
-MOVING_OUT = ("push", "whip", "pixelate")
+MOVING_OUT = ("push", "whip", "pixelate") + tuple(name for name, look in LOOKS.items() if "out" in look)
 
 
 def _speed(c):

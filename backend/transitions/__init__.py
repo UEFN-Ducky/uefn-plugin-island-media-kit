@@ -7,18 +7,24 @@ Fields on the clip that comes in, beside the editor's trans and transDur:
     transEase   "" the look's own curve, or linear, in, out, inOut
     transSoft   0..1, how wide the edge of a wipe fades
     transAudio  "" equal power, "linear", or "cut": the sound changes at the cut
+    transColor  "" the look's own, or the colour of a dip or flash as #rrggbb
 """
 from __future__ import annotations
 
 from ..edit.fields import Field, register
+from ..edit.presets import TRANS
 from ..render import hooks
 from .look import DIRECTIONS, EASES, n as _n
+from .library import FAMILIES, LOOKS, ROWS, color
 from .plan import ALIGNS, aligned, cuts, expand, widen  # noqa: F401
 
 SOUNDS = ("linear", "cut")
 register("transitions", clip=dict(
     transAlign=Field("", choices=("",) + ALIGNS), transDir=Field("", choices=("",) + DIRECTIONS),
-    transEase=Field("", choices=("",) + EASES), transSoft=Field(0, 0, 1), transAudio=Field("", choices=("",) + SOUNDS)))
+    transEase=Field("", choices=("",) + EASES), transSoft=Field(0, 0, 1), transAudio=Field("", choices=("",) + SOUNDS),
+    transColor=Field("", check=color)))
+# The editor checks names and lists its presets from here.
+TRANS.extend(list(row[:3]) for row in ROWS if row[0] not in {q[0] for q in TRANS})
 
 
 def crossfade(clip, ctx):
@@ -102,11 +108,12 @@ def build(api, core, actions) -> dict:
 
     def imk_transition_set(project_id: str = "", sequence_id: str = "", clip_id: str = "", name: str = "cross",
                            align: str = "center", seconds: float = 0.5, frames: int = 0, direction: str = "", ease: str = "",
-                           softness: float = 0.0, sound: str = "", expected_revision: int = 0, origin_id: str = "") -> dict:
+                           softness: float = 0.0, sound: str = "", color: str = "", expected_revision: int = 0, origin_id: str = "") -> dict:
         """Put a transition on the cut before a clip. align start, center or end plays real frames of both clips and
         crosses their sound; "hold" freezes the last frame of the clip before. frames wins over seconds.
         direction left, right, up, down; ease linear, in, out, inOut; softness 0 to 1 for the edge of a wipe;
-        sound "" (equal power), linear or cut. Too long for the unused footage: the longest that fits is set and
+        sound "" (equal power), linear or cut; color #rrggbb for dipColor, flash and lightFade.
+        imk_transition_list has every name. Too long for the unused footage: the longest that fits is set and
         reported as shortened. The timeline never changes length."""
         got, error = timeline(project_id, sequence_id)
         if error:
@@ -119,7 +126,7 @@ def build(api, core, actions) -> dict:
             return dict(ok=False, code="invalid_input", error="align must be start, center, end or hold.")
         fps = float(rate(video))
         patch = dict(trans=name, transAlign="" if align == "hold" or name == "none" else align, transDir=direction, transEase=ease,
-                     transSoft=softness, transAudio=sound, transDur=frames / fps if frames else seconds)
+                     transSoft=softness, transAudio=sound, transColor=color, transDur=frames / fps if frames else seconds)
         shortened = False
         if patch["transAlign"]:
             if not isinstance(patch["transDur"], (int, float)) or not 0 < patch["transDur"] <= 60:
@@ -141,4 +148,10 @@ def build(api, core, actions) -> dict:
             done = dict(done, transition=describe(row), shortened=shortened)
         return done
 
-    return dict(imk_transition_check=imk_transition_check, imk_transition_set=imk_transition_set)
+    def imk_transition_list(family: str = "") -> dict:
+        """Every transition by family (basic, clean, directional, camera, graphic, signal) with the directions it takes."""
+        rows = [dict(name=q[0], label=q[1], family=LOOKS[q[0]]["family"] if q[0] in LOOKS else "basic", directions=list(LOOKS.get(q[0], {}).get("ways", ())))
+                for q in TRANS if q[0] != "none"]
+        return dict(ok=True, families=["basic"] + [q[0] for q in FAMILIES], transitions=[r for r in rows if family in ("", r["family"])])
+
+    return dict(imk_transition_list=imk_transition_list, imk_transition_check=imk_transition_check, imk_transition_set=imk_transition_set)

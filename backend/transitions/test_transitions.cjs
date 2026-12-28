@@ -1,6 +1,10 @@
 // ui/transitions.js: the same sums as backend/transitions/plan.py, and the preview plays both clips over the cut.
 const assert=require('assert'),fs=require('fs'),path=require('path'),ui=path.join(__dirname,'..','..','ui');
 const window={};new Function('window','console',['ext.js','transitions.js'].map(f=>fs.readFileSync(path.join(ui,f),'utf8')).join('\n;\n'))(window,console);
+if(process.argv[2]==='looks'){// for the Python test: the rows, and every reveal and movement worked out here
+  const {ROWS,LOOKS,posMap,lookWay,lookEase,pose}=window.IMKTransitions,out={rows:ROWS,maps:{},poses:{}};
+  for(const name in LOOKS)for(const d of ['','left','up','down']){const way=lookWay(name,d),pos=LOOKS[name].pos;if(pos&&!/\bl\b/.test(pos))out.maps[name+' '+d]=[...posMap(name,way,32,18)];const v={k:.3,e:lookEase(name,.3,''),dx:{left:-1,right:1}[way]||0,dy:{up:-1,down:1}[way]||0};out.poses[name+' '+d]=[pose(name,'in',v),pose(name,'out',v)]}
+  process.stdout.write(JSON.stringify(out));process.exit(0)}
 const {cuts,widen,gain}=window.IMKTransitions,EXT=window.IMKExt;
 const media={a:{id:'a',kind:'video',duration:3,fps:'30'},b:{id:'b',kind:'video',duration:3,fps:'30'}},md=id=>media[id];
 const pair=(patch={},a={})=>[{id:'p',mediaId:'a',track:'v',start:0,in:0,out:2,speed:1,...a},{id:'n',mediaId:'b',track:'v',start:2,in:1,out:3,speed:1,trans:'cross',transDur:.4,transAlign:'center',...patch}];

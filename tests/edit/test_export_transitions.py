@@ -148,6 +148,32 @@ class HandlesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             timeline.clip_patch(state,"n",dict(transDir="sideways"))
 
+class PanelTests(unittest.TestCase):
+    def test_the_panel_draws_what_is_exported(self):
+        """The rows are the same, and the panel's own reader gets the same numbers out of them."""
+        from imk_runtime.transitions import library
+        node=shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        script=_Path(__file__).resolve().parents[2]/"backend/transitions/test_transitions.cjs"
+        flags=dict(creationflags=subprocess.CREATE_NO_WINDOW) if hasattr(subprocess,"CREATE_NO_WINDOW") else {}
+        got=json.loads(subprocess.run([node,str(script),"looks"],capture_output=True,check=True,timeout=60,**flags).stdout)
+        self.assertEqual(got["rows"],json.loads(json.dumps(library.ROWS)))
+        self.assertGreaterEqual(len(got["rows"]),40)
+        for key,seen in got["maps"].items():
+            name,way=key.split(" "); way=library.way_of(name,way)
+            for i in range(0,len(seen),7):
+                x,y,a=((i%32)+.5)/32,((i//32)+.5)/18,32/18
+                x,y,a=dict(right=(x,y,a),left=(1-x,y,a),down=(y,x,1/a),up=(1-y,x,1/a))[way]
+                want=library.value(library.LOOKS[name]["pos"],x=x,y=y,a=a)
+                self.assertAlmostEqual(seen[i],want,5,key)
+                self.assertTrue(-1e-6<=want<=1+1e-6,(key,want))
+        for key,sides in got["poses"].items():
+            name,way=key.split(" "); win=library.Window(name,way,"",0,1,64,48,30,4)
+            for side,seen in zip(("in","out"),sides):
+                for prop,text in (library.LOOKS[name].get(side) or {}).items():
+                    self.assertAlmostEqual(seen[prop],win.at(text,.3),6,(key,side,prop))
+
 class RenderTests(unittest.TestCase):
     """Real frames: the red clip gets lighter with every frame of its file, the blue one too."""
     @classmethod
@@ -209,6 +235,52 @@ class RenderTests(unittest.TestCase):
                     px=self.film(pair(name,**extra))
                     self.assertAlmostEqual(px(50)[0],160,delta=3)
                     self.assertAlmostEqual(px(70)[2],140,delta=3); self.assertEqual(px(70)[0],0)
+
+    def test_every_family_look_shows_both_clips_half_way(self):
+        """One frame of each at 50 %: a reveal covers as much as its own map says, a cut has just happened."""
+        from imk_runtime.transitions import library
+        for name,look in library.LOOKS.items():
+            if "l" in re.findall(r"\bl\b",look.get("pos","")):
+                continue  # brightness: the test clips are too dark to say anything, see below
+            with self.subTest(name=name):
+                px=self.film(pair(name,transDur=12/FPS))
+                pixels=[px(60,x,y) for y in range(H) for x in range(0,W,2)]
+                blue=sum(p[2]/120 for p in pixels)/len(pixels); red=sum(p[0]/180 for p in pixels)/len(pixels)
+                self.assertGreater(blue+red,.02 if look.get("fade")!="cut" else -1)
+                if "pos" in look and "edge" not in look:
+                    way=library.way_of(name,""); win=library.Window(name,"","",0,1,W,H,FPS,4)
+                    def share(x,y):
+                        q=dict(right=(x,y,W/H),left=(1-x,y,W/H),down=(y,x,H/W),up=(1-y,x,H/W))[way]
+                        s=max(look.get("soft",0),.004)
+                        return min(1,max(0,(win.at("e",.5)*(1+s)-library.value(look["pos"],x=q[0],y=q[1],a=q[2]))/s))
+                    want=sum(share((x+.5)/W,(y+.5)/H) for y in range(H) for x in range(W))/W/H
+                    self.assertAlmostEqual(blue,want,delta=.09)
+                    self.assertGreater(want,.1); self.assertLess(want,.9)
+                self.assertAlmostEqual(px(52)[0],164,delta=3)
+                self.assertAlmostEqual(px(68)[2],136,delta=3); self.assertEqual(px(68)[0],0)
+
+    def test_looks_that_hold_the_last_frame_and_take_a_colour(self):
+        for name in ("snapZoom","cube","paper","flash","rgbSplit","uncover","filmDissolve"):
+            with self.subTest(name=name):
+                px=self.film(pair(name,transAlign=""))
+                self.assertAlmostEqual(px(80)[2],160,delta=3)
+        px=self.film(pair("dipColor",transColor="#00ff00"))
+        self.assertGreater(px(60)[1],230)
+        self.assertLess(self.film(pair("dipColor"))(60)[2],15)
+
+    def test_brightness_decides_where_the_new_clip_shows(self):
+        path=str(_Path(self.folder.name)/"half.nut")
+        self.run_(["-f","lavfi","-i","color=black:s=64x48:r=30:d=3,format=gbrp,geq=r='if(lt(X,32),40,0)':g='if(lt(X,32),40,250)':b='if(lt(X,32),40,0)',format=rgb24",
+            "-f","lavfi","-i","anullsrc=r=48000:cl=stereo:d=3","-t","3","-c:v","rawvideo","-c:a","pcm_s16le",path])
+        keep,self.paths=self.paths,dict(self.paths,b=path)
+        try:
+            # Film dissolve starts with the bright parts, the brightness reveal with the dark ones.
+            film=self.film(pair("filmDissolve"))
+            dark=self.film(pair("lumaReveal"))
+            self.assertGreater(film(60,48)[1]/250,.5); self.assertLess(film(60,8)[1]/40,.3)
+            self.assertLess(dark(60,8)[0],80); self.assertGreater(dark(60,48)[0],100)
+        finally:
+            self.paths=keep
 
     def test_softness_widens_the_edge(self):
         def edge(soft):

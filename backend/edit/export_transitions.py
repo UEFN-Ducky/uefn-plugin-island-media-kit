@@ -1,8 +1,11 @@
 """Frame-local transition descriptors; apply AFTER rendering transformed full layers."""
 from .export_timing import length, end, opacity, ordered_clips
+from ..transitions.library import NAMES as LOOKS
 TRANSITIONS=("none","cross","dipBlack","dipWhite","wipe","slide","zoom","iris","wipeDown","push","pixelate",
     # Pro pack (Nov 2026)
-    "wipeLeft","wipeUp","split","diagonal","clock","slideRight","slideUp","slideDown","whip","zoomOut","spin","blurDissolve")
+    "wipeLeft","wipeUp","split","diagonal","clock","slideRight","slideUp","slideDown","whip","zoomOut","spin","blurDissolve",
+    # The families (Dec 2026), drawn by transitions/library.py
+    *LOOKS)
 # Alpha-masked reveals, moving layers, zooms (zoompan) and fades among the transitions.
 MASKED=("wipe","wipeDown","iris","wipeLeft","wipeUp","split","diagonal","clock")
 MOVING=("slide","push","slideRight","slideUp","slideDown","whip")
@@ -101,7 +104,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     from ..render.composition import composite
     from ..render.theme import color_literal
     from .export_timing import length
-    from ..transitions import look
+    from ..transitions import look, library
     def n(v):
         return format(float(v),".12g")
     name=clip.get("trans") or "none"
@@ -114,6 +117,14 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     way=clip.get("transDir") or ""; curve=clip.get("transEase") or ""; soft=float(clip.get("transSoft") or 0)
     e=look.eased(k,curve) if curve else "(1-pow(1-("+k+"),3))"
     enable="gte(t,"+n(max(0,start))+")*lt(t,"+n(start+span)+")"
+    family=name if name in LOOKS and dur>0 else ""
+    if name in LOOKS:
+        name="none"
+    if family and previous_layer is not None:
+        gone=prefix+"heldgo"; held=prefix+"held"
+        gone_x,gone_y=library.place(*library.leave(graph,previous_layer,gone,family,way,curve,start,dur,w,h,fps,extent))
+        graph.append("["+current+"]["+gone+"]overlay=x='"+gone_x+"':y='"+gone_y+"':format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,start))+")*lt(t,"+n(min(start+dur,start+span))+")'["+held+"]")
+        current=held
     if previous_layer is not None and name not in ("none","dipBlack","dipWhite") and dur>0:
         held=prefix+"held"
         # A push carries the frozen predecessor out to the left as the incoming layer slides in.
@@ -268,14 +279,28 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         graph.append("["+zoomed+"]["+rest+"]concat=n=2:v=1:a=0,setpts=PTS+"+n(max(0,start))+"/TB["+layer+"]")
     else:
         graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
+    resized=False
+    if family:
+        came=prefix+"came"
+        current,position_x,position_y,resized=library.enter(graph,layer,came,current,family,clip,prefix,start,dur,w,h,fps,extent,masked)
+        layer=came
+    if leaving and leaving["name"] in LOOKS:
+        away=prefix+"away"
+        x,y,turned=library.leave(graph,layer,away,leaving["name"],leaving.get("transDir") or "",leaving.get("transEase") or "",leave_at,leave_for,w,h,fps,extent)
+        position_x,position_y=(own if move=="0" else move if own=="0" else own+"+"+move for own,move in ((position_x,x),(position_y,y)))
+        layer=away; resized=resized or turned
+    position_x,position_y=library.place(position_x,position_y,resized)
     if leaving and leaving["name"] in ("push","whip"):
         gone="min(1,max(0,(t-"+n(leave_at)+")/"+n(leave_for)+"))"
         away=look.departure(leaving["name"],leaving.get("transDir") or "",look.eased(gone,leaving.get("transEase") or "",5 if leaving["name"]=="whip" else 3),w,h)
         position_x,position_y=(own if move=="0" else move if own=="0" else own+"+"+move for own,move in zip((position_x,position_y),away))
     outro_dip=outro in ("dipBlack","dipWhite") and out_dur>0
     after_in=prefix+"outpre" if outro_dip else output
-    mixed=prefix+"mixed" if name in ("dipBlack","dipWhite") else after_in
+    veiled=family and "veil" in library.LOOKS[family]
+    mixed=prefix+"mixed" if name in ("dipBlack","dipWhite") or veiled else after_in
     composite(graph,current,layer,mixed,prefix,dict(blend=clip.get("blend","source-over"),x=position_x,y=position_y,enable=enable),w,h,fps,n(extent))
+    if veiled:
+        library.veil(graph,mixed,after_in,family,clip,prefix,start,dur,w,h,fps,extent)
     if name in ("dipBlack","dipWhite"):
         # Exact immutable resolved dip RGBA is supplied by the graph orchestrator.
         rgba=clip.get("_transition_rgba")
