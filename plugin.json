@@ -24,7 +24,8 @@
     "imk_stream_key_youtube",
     "imk_stream_key_twitch",
     "imk_stream_key_kick",
-    "imk_stream_key_custom"
+    "imk_stream_key_custom",
+    "imk_obs_password"
   ],
   "contributes": {
     "agent.tools": {
@@ -20466,6 +20467,11 @@
             "id": "imk_stream_key_custom",
             "type": "secret",
             "label": "Custom server stream key"
+          },
+          {
+            "id": "imk_obs_password",
+            "type": "secret",
+            "label": "OBS WebSocket password"
           }
         ]
       },
