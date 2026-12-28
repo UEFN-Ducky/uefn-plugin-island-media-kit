@@ -101,29 +101,34 @@ class Export(unittest.TestCase):
                     off = sum(ImageStat.Stat(ImageChops.difference(out, drawn(source, clip))).mean) / 3 / 255
                     self.assertLess(off, .02, "%.2f %% off" % (off * 100))
 
-    def test_pan_and_shake_go_as_far_on_a_stretched_clip(self):
+    def test_pan_and_shake_move_every_clip_by_a_share_of_the_frame(self):
         geometry = import_module("transform_checks.render.geometry")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "in.png"
             source = picture(path)
-            # Moves are measured on the picture before it is stretched, slanted or pulled.
-            own = SW * min(W / SW, H / SH) / W, SH * min(W / SW, H / SH) / H
+            keys = dict(scale=1.3, rot=15)
             for effect, at in (("panLeft", .8), ("panDown", .8), ("shake", .3)):
-                for look in (dict(sx=1.5), dict(sx=1.5, sy=1.8, ax=.2), dict(skx=20)):
+                for look in (dict(), dict(flip=True), dict(rot=25), dict(rot=90, scale=1.6), dict(scale=1.5, x=10, y=-6), dict(sx=1.5), dict(sx=1.5, sy=1.8, ax=.2), dict(skx=20),
+                             dict(anim=[dict(t=0, **keys), dict(t=1, **keys)])):
                     with self.subTest(effect=effect, **look):
                         dx, dy = geometry.shake_offset(at) if effect == "shake" else geometry.pan_offset(effect, at, 1)
                         zoom = 1 if effect == "shake" else geometry.PAN_ZOOM
-                        want = drawn(source, dict(look, scale=zoom, x=dx * own[0] * 100, y=dy * own[1] * 100))
+                        there = dict(look, **keys) if "anim" in look else look
+                        want = drawn(source, dict(there, scale=there.get("scale", 1) * zoom, x=there.get("x", 0) + dx * 100, y=there.get("y", 0) + dy * 100))
                         got = exported(path, dict(look, effect=effect), Path(tmp) / "out.png", at)
                         off = sum(ImageStat.Stat(ImageChops.difference(got, want)).mean) / 3 / 255
-                        self.assertLess(off, .008, "%.2f %% off" % (off * 100))
+                        self.assertLess(off, .01, "%.2f %% off" % (off * 100))
 
-    def test_an_unstretched_clip_moves_with_the_same_words_as_before(self):
-        geometry = import_module("transform_checks.render.geometry")
-        for effect in ("panLeft", "panDown", "shake", "crash"):
-            args = (effect, .5, geometry.zoom_bound(effect, 2), lambda v: format(float(v), ".12g"))
-            more = dict(length=2, size=(640, 360), fps="30")
-            self.assertEqual(geometry.zoom_filter(*args, **more), geometry.zoom_filter(*args, **more, area=(1., 1.)))
+    def test_a_zoom_with_size_keys_is_not_enlarged_twice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "in.png"
+            source = picture(path)
+            keys = [dict(t=0, scale=.6), dict(t=1, scale=.6)]
+            for effect, zoom in (("crash", 1.3), ("slow", 1.0175)):
+                with self.subTest(effect):
+                    got = exported(path, dict(effect=effect, anim=keys), Path(tmp) / "out.png", .5)
+                    off = sum(ImageStat.Stat(ImageChops.difference(got, drawn(source, dict(scale=.6 * zoom)))).mean) / 3 / 255
+                    self.assertLess(off, .01, "%.2f %% off" % (off * 100))
 
     def test_animated_clips_turn_and_grow_around_the_anchor(self):
         with tempfile.TemporaryDirectory() as tmp:

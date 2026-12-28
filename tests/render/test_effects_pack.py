@@ -60,10 +60,7 @@ class EffectsPack(unittest.TestCase):
         self.assertGreater(pixel(bright)[0], pixel(dark)[0])
         self.assertEqual(pixel(dark)[:3], (105, 130, 155))
 
-    def test_pan_moves_content_across_the_clip(self):
-        start = render("panLeft", local=0.0, grad=True)
-        end = render("panLeft", local=2.0, grad=True)
-        self.assertNotEqual(pixel(start, 32, 24), pixel(end, 32, 24))
+    def test_a_pan_crosses_the_middle_half_way(self):
         self.assertEqual(geometry.pan_offset("panLeft", 0, 2.0), (0.04, 0.0))
         self.assertEqual(geometry.pan_offset("panLeft", 2.0, 2.0), (-0.04, 0.0))
         self.assertEqual(geometry.pan_offset("panDown", 1.0, 2.0), (0.0, 0.0))

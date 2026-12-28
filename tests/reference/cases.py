@@ -9,6 +9,7 @@ import subprocess
 from PIL import Image, ImageDraw
 
 W, H, FPS = 1280, 720, 30
+FRAMES = {"16:9": (W, H), "9:16": (H, W)}
 CLIP = dict(speed=1, volume=1, muted=False, fadeIn=0, fadeOut=0, opacity=1, scale=1, x=0, y=0, rot=0, flip=False, fit="contain", exp=1, con=1, sat=1,
             temp=0, blend="source-over", effect="none", trans="none", transDur=.5, transOut="none", transOutDur=.5)
 LANES = [dict(id=k, main=k == "V1", hide=False, mute=False, lock=False) for k in ("T1", "V2", "V1")]
@@ -84,9 +85,9 @@ def text(words="Speed run", **more):
     return {**clip("t", None, track="T1"), "kind": "text", "text": words, "font": "Geist", "weight": 800, "size": 96, "color": "var(--fg-inverse)", "ty": .5, **more}
 
 
-def case(kind, name, clips, at, needs=(), **sequence):
+def case(kind, name, clips, at, needs=(), aspect="16:9", **sequence):
     """at: the frames looked at. needs: registered clip fields; a sequence field is asked for by its own name."""
-    return dict(kind=kind, name=name, clips=clips, frames=at, needs=[("clip", n) for n in needs] + [("sequence", n) for n in sequence], sequence=sequence, limit=GRAIN if "grain" in name.lower() else LIMITS.get(kind, LIMIT))
+    return dict(kind=kind, name=name, clips=clips, frames=at, aspect=aspect, needs=[("clip", n) for n in needs] + [("sequence", n) for n in sequence], sequence=sequence, limit=GRAIN if "grain" in name.lower() else LIMITS.get(kind, LIMIT))
 
 
 def every(presets, effects):
@@ -101,6 +102,10 @@ def every(presets, effects):
     out += [case("blend", label, [clip(media="b"), clip("d", track="V2", blend=ident)], [5]) for ident, label in presets.BLENDS if ident != "source-over"]
     out += [case("effect", e["label"], [clip(media="va", fx=[dict(id=e["id"], seed=5, params=CLEAR.get(e["id"], {}))])], moving, ["fx"]) for e in effects]
     out += [case("older effect", e[1], [clip(media="va", effect=e[0])], moving) for e in presets.EFFECTS if e[0] != "none"]
+    out += [case("upright", ident + ", " + fit, [clip(media="va", effect=ident, fit=fit)], moving, aspect="9:16") for ident in ("none", "shake", "panLeft", "panUp", "crash", "slow") for fit in ("cover", "contain")]
+    keys = [dict(t=0, x=-10, scale=.8, rot=0), dict(t=1.5, x=10, scale=1.2, rot=20)]
+    out += [case("moving effect", ident + ", " + name, [clip(media="b"), clip("d", "va", track="V2", effect=ident, **more)], moving) for ident in ("shake", "panLeft", "crash", "slow", "punch")
+            for name, more in (("mirrored", dict(flip=True)), ("turned", dict(rot=25, scale=.7)), ("enlarged", dict(scale=1.6, x=8)), ("with keys", dict(anim=keys)))]
 
     def pair(kind, into, **more):
         second = dict(trans=into, transDur=.8, **more)

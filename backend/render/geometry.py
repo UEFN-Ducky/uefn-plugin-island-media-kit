@@ -59,46 +59,57 @@ def shake_offset(local):
         return r/233280
     return ((rnd()-.5)*2*SHAKE_AMPLITUDE,(rnd()-.5)*2*SHAKE_AMPLITUDE)
 
-def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None, prefix="", area=(1., 1.)):
+def drift(effect, clock, length, w, h, render):
+    """How far a shake or pan has moved the clip at ``clock``, as FFmpeg expressions (x, y) in pixels, or None.
+
+    It goes by a share of the frame and is added to the clip's place, as in the preview: a turned, mirrored,
+    enlarged or upright clip moves as far and the same way.
+    """
+    if effect=="shake":
+        # Same LCG as shake_offset(): seed by the 30 Hz tick; x takes the first draw, y the second.
+        draw="st(0,mod(ld(0)*9301+49297,233280));"
+        return tuple("(st(0,floor("+clock+"*30)*9301+49297);"+draw*nth+"(ld(0)/233280-0.5)*"+render(2*SHAKE_AMPLITUDE*side)+")"
+            for nth,side in ((1,w),(2,h)))
+    direction=pan_direction(effect)
+    if not direction:
+        return None
+    k="min(1,max(0,"+clock+"/"+render(max(float(length),.001))+"))"
+    return tuple("("+render(-way*PAN_TRAVEL*side)+"*(1-2*"+k+"))" if way else "0" for way,side in zip(direction,(w,h)))
+
+def drift_reach(effect, w, h):
+    """The most pixels drift() moves a clip to a side, (x, y)."""
+    share=(SHAKE_AMPLITUDE,)*2 if effect=="shake" else [abs(way)*PAN_TRAVEL for way in pan_direction(effect) or (0,0)]
+    return math.ceil(share[0]*w),math.ceil(share[1]*h)
+
+def zoom_scale(effect, clock):
+    """How large a zoom shows the clip at ``clock``, as an FFmpeg expression, or None."""
+    return {"crash":"(1+0.3*(1-pow(1-min(1,"+clock+"/0.25),3)))","slow":"(1+0.035*"+clock+")",
+        "punch":"(1+0.08*max(0,1-mod("+clock+",0.5)/0.15))"}.get(effect)
+
+def covers(tw, th, x, y, degrees, w, h):
+    """Whether a turned tw x th layer whose centre sits x, y pixels from the frame's hides the whole frame."""
+    co,si=math.cos(math.radians(degrees)),math.sin(math.radians(degrees))
+    corners=[(side*w/2-x,end*h/2-y) for side in (-1,1) for end in (-1,1)]
+    return all(abs(co*a+si*b)<=tw/2+.5 and abs(co*b-si*a)<=th/2+.5 for a,b in corners)
+
+def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None, prefix=""):
     """Per-frame geometry on the bound-scaled layer.
 
-    A shake or pan moves a crop over the layer, to the nearest pixel; a zoom goes through zoompan. Both work
-    out their expressions once per frame. The layer arrives scaled by ``bound``; the view is iw/zoom wide, so
-    zoom=bound shows the output size and zoom=bound/scale(t) animates it.
-
-    area: how many times wider and higher the layer is than the clip's own picture (hooks.picture). Pans and
-    shakes go by a share of the clip's own picture.
+    A zoom goes through zoompan, which works out its expression once per frame. The layer arrives scaled by
+    ``bound``; the view is iw/zoom wide, so zoom=bound shows the output size and zoom=bound/scale(t) animates it.
+    The picture keeps its outer size, so this is for a clip that covers the frame.
     """
     if effect=="mirror":
         # The left half beside its own mirror image (one branch inside the chain).
         left,right,flipped=("["+prefix+"mirror"+name+"]" for name in ("L","R","F"))
         return ("crop=ceil(iw/2):ih:0:0:exact=1,split=2"+left+right+";"+right+"hflip,crop="+
             (str(int(size[0])//2) if size else "iw")+":ih:iw-ow:0:exact=1"+flipped+";"+left+flipped+"hstack")
-    if effect not in ("crash","slow","shake","punch") and not pan_direction(effect):
+    scale=zoom_scale(effect,"("+render(local)+"+in/"+str(fps)+")")
+    if not scale:
         return None
     if not size or not fps:
         raise ValueError("Geometry effects need the layer size and frame rate.")
     width,height=int(size[0]),int(size[1])
-    clock="("+render(local)+"+in/"+str(fps)+")"
-    own_w,own_h=width/area[0],height/area[1]
-    if effect=="shake":
-        edge_x,edge_y=(math.ceil(own*SHAKE_AMPLITUDE)+1 for own in (own_w,own_h))
-        # Same LCG as shake_offset(): seed by the 30 Hz tick; x takes the first draw, y the second.
-        draw="st(0,mod(ld(0)*9301+49297,233280));"
-        seed="st(0,floor(("+render(local)+"+n/"+str(fps)+")*30)*9301+49297);"+draw
-        moved=lambda edge,own: "floor("+str(edge)+"-(ld(0)/233280-0.5)*"+render(2*SHAKE_AMPLITUDE*own)+"+0.5)"
-        return ("pad="+str(width+2*edge_x)+":"+str(height+2*edge_y)+":"+str(edge_x)+":"+str(edge_y)+":color=black@0,crop="+
-            str(width)+":"+str(height)+":'"+seed+moved(edge_x,own_w)+"':'"+seed+draw+moved(edge_y,own_h)+"':exact=1")
-    direction=pan_direction(effect)
-    if direction:
-        k="min(1,max(0,("+render(local)+"+n/"+str(fps)+")/"+render(max(float(length or 0),.001))+"))"
-        out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
-        at=lambda size,out,far: "floor("+render((size-out)/2)+("+"+render(far*PAN_TRAVEL/bound)+"*(1-2*"+k+")" if far else "")+"+0.5)"
-        return "crop="+str(out_w)+":"+str(out_h)+":'"+at(width,out_w,direction[0]*own_w)+"':'"+at(height,out_h,direction[1]*own_h)+"':exact=1"
-    if effect=="punch":
-        scale="(1+0.08*max(0,1-mod("+clock+",0.5)/0.15))"
-    else:
-        scale="(1+0.3*(1-pow(1-min(1,"+clock+"/0.25),3)))" if effect=="crash" else "(1+0.035*"+clock+")"
     out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
     # zoom = magnification of the base content: the bound-scaled layer shows 1x at zoom=1.
     # zoompan cuts to whole pixels: the middle is that of the part it really takes.

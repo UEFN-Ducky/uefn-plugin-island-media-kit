@@ -10,7 +10,7 @@ from .spec import CLIP_DEFAULTS
 from .effects import SUPPORTED_EFFECTS, effect_filters, brightness_filter, effect_graph, TIME_GAIN_EFFECTS
 from .composition import SUPPORTED_BLENDS, composite
 from .theme import color_literal, theme_graph
-from .geometry import MAX_LAYER_PIXELS, visible_part, zoom_bound, zoom_filter
+from .geometry import MAX_LAYER_PIXELS, covers, drift, drift_reach, visible_part, zoom_bound, zoom_filter, zoom_scale
 from ..media.export_audio import compile_audio
 from ..edit.export_transitions import compile_transition, previous_hold, TRANSITIONS
 from ..edit.export_timing import clip_window
@@ -327,18 +327,29 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         elif m["kind"]=="image" and mid not in animations:
             filters[:0]=["loop=loop=-1:size=1:start=0","setpts=N/("+str(fps)+"*TB)"]
         filters.extend(fast.filters(c["effect"],local+PAST_STEP,num,tw,th,prefix+"tone") or effect_filters(c["effect"],local+PAST_STEP,num))
-        zoom=None if baked_text else zoom_filter(c["effect"],local+PAST_STEP,bound,num,length=length,size=(tw,th),fps=str(fps),prefix=prefix,area=(area_w,area_h))
+        # A zoomed clip grows. Where its edges can't be seen, the same picture is cut out of it instead.
+        grows=None if baked_text else zoom_scale(c["effect"],"(t+"+num(local+PAST_STEP)+")")
+        if grows and not anim and covers(tw/bound,th/bound,float(c["x"])*w/100,float(c["y"])*h/100,float(c["rot"]),w,h):
+            grows=None
+        zoom=None if baked_text or grows else zoom_filter(c["effect"],local+PAST_STEP,bound,num,length=length,size=(tw,th),fps=str(fps),prefix=prefix)
         if zoom:
             filters.append(zoom)
+        if zoom or grows:
+            tw,th=max(1,round(tw/bound)),max(1,round(th/bound))
+        if grows:
+            moving={**(moving or anim_bounds([])),"size":True}
+            moving["scale"]*=bound
+        moved=None if baked_text else drift(c["effect"],num(local+PAST_STEP) if held else "(t+"+num(origin-float(c["start"])+PAST_STEP)+")",length,w,h,num)
+        reach_x,reach_y=drift_reach(c["effect"],w,h) if moved else (0,0)
         if c["flip"]:
             filters.append("hflip")
-        if anim:
+        if moving:
             clock="(t+"+num(local)+")"
             if moving["opacity"]:
                 filters.append(fast.fade(prefix+"fade",anim_expression(anim,"opacity","(T+"+num(local)+")",num)))
             if moving["size"]:
-                size="("+anim_expression(anim,"scale",clock,num)+")"
-                filters.append("scale=w='max(2,trunc("+str(tw)+"*"+size+"/2)*2)':h='max(2,trunc("+str(th)+"*"+size+"/2)*2)':eval=frame:flags=bilinear")
+                size="("+(anim_expression(anim,"scale",clock,num) or "1")+")"+("*"+grows if grows else "")
+                filters.append("scale=w='max(2,round("+str(tw)+"*"+size+"/2)*2)':h='max(2,round("+str(th)+"*"+size+"/2)*2)':eval=frame:flags=bilinear")
             if moving["rot"] or float(c["rot"]):
                 side=int(math.ceil(math.hypot(tw,th)*moving["scale"]))+2
                 side+=side%2
@@ -349,12 +360,12 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
                     # A layer that stays in place needs no more than the frame around its centre.
                     still=not moving["move"] and not c.get("_pivot")
                     fit=lambda frame,shift: min(side,frame+2*math.ceil(abs(shift))+2+frame%2) if still else side
-                    turn+=":ow="+str(fit(w,float(c["x"])*w/100))+":oh="+str(fit(h,float(c["y"])*h/100))
+                    turn+=":ow="+str(fit(w,abs(float(c["x"]))*w/100+reach_x))+":oh="+str(fit(h,abs(float(c["y"]))*h/100+reach_y))
                 filters.append(turn)
-        affine=bool(c["rot"]) and not anim
+        affine=bool(c["rot"]) and not moving
         if affine:
             spread=40 if c["effect"]=="blur" else 0  # the halo turns with the layer
-            turn,*shift=fast.turned(tw/bound+spread,th/bound+spread,float(c["rot"]),float(c["x"])*w/100,float(c["y"])*h/100,w,h)
+            turn,*shift=fast.turned(tw+spread,th+spread,float(c["rot"]),float(c["x"])*w/100,float(c["y"])*h/100,w+2*reach_x,h+2*reach_y)
             filters.append(turn)
         if held:
             filters.append("trim=end_frame=1")
@@ -395,7 +406,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
                 turn="(("+(anim_expression(anim,"rot",clip_clock,num) or "0")+")*PI/180)"
                 offset_x+="+"+px+"-"+size+"*(cos("+turn+")*"+px+"-sin("+turn+")*"+py+")"
                 offset_y+="+"+py+"-"+size+"*(sin("+turn+")*"+px+"+cos("+turn+")*"+py+")"
-        graph.append("["+blank+"]["+layer+"]overlay=x='(W-w)/2+"+offset_x+"':y='(H-h)/2+"+offset_y+"':eof_action=pass:repeatlast=0:format=auto["+full+"]")
+        left,top="(W-w)/2+"+offset_x,"(H-h)/2+"+offset_y
+        if moved or anim:
+            left,top=("floor("+at+"+"+by+"+0.5)" for at,by in zip((left,top),moved or ("0","0")))
+        graph.append("["+blank+"]["+layer+"]overlay=x='"+left+"':y='"+top+"':eof_action=pass:repeatlast=0:format=auto["+full+"]")
         if not held:
             # Preserve global PTS for theme/effect expressions while skipping
             # transparent frames outside the compositor-enabled clip interval.

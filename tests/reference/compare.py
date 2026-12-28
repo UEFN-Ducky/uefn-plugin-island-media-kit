@@ -39,7 +39,7 @@ package = types.ModuleType("reference_kit")
 package.__path__ = [str(ROOT / "backend")]
 sys.modules["reference_kit"] = package
 load = lambda name: importlib.import_module("reference_kit." + name)
-W, H, FPS = made.W, made.H, made.FPS
+FPS = made.FPS
 SITE = "http://kit.test"
 HIDE = dict(creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 # A plain dark Appearance; every colour is another one, so a mixed-up token shows.
@@ -72,7 +72,7 @@ def ffmpeg():
 def sequence(case):
     last = max(case["frames"]) + 2
     length = max(c["start"] + load("render.hooks").clip_length(c) for c in case["clips"])
-    return dict(id="s1", name="Trailer 1", clips=case["clips"], lanes=made.LANES, markers=[], inPt=None, outPt=min(length, last / FPS), vMode="trailer", target=24, ga={}, aspect="16:9", **case["sequence"])
+    return dict(id="s1", name="Trailer 1", clips=case["clips"], lanes=made.LANES, markers=[], inPt=None, outPt=min(length, last / FPS), vMode="trailer", target=24, ga={}, aspect=case["aspect"], **case["sequence"])
 
 
 def project(seq):
@@ -86,7 +86,7 @@ class Preview:
     def __init__(self, play, paths):
         self.files = {"/media/" + p.name: p.read_bytes() for p in paths.values()}
         links = {"asset-" + i: dict(url=SITE + "/media/" + p.name, mime=mimetypes.guess_type(p.name)[0], size=p.stat().st_size) for i, p in paths.items()}
-        first = dict(clips=[made.clip()], frames=[5], sequence={})
+        first = dict(clips=[made.clip()], frames=[5], sequence={}, aspect="16:9")
         self.html = PARENT % (json.dumps(project(sequence(first))), json.dumps(links), json.dumps(LOOK))
         self.browser = play.chromium.launch(headless=True, channel="msedge", args=["--disable-features=IsolateSandboxedIframes", "--disable-site-isolation-trials"])
         self.page, self.errors = self.browser.new_page(viewport=dict(width=1500, height=950)), []
@@ -123,7 +123,7 @@ class Preview:
     def show(self, case):
         """The case on the timeline, and the colours, fonts and text sizes an export takes from the panel."""
         self.errors.clear()
-        return self.frame.evaluate("""async seq=>{await new Promise(r=>c.setState({clips:seq.clips,lanes:seq.lanes,seqs:[seq],seqCur:seq.id,sel:[],playing:false},r));
+        return self.frame.evaluate("""async seq=>{await new Promise(r=>c.setState({clips:seq.clips,lanes:seq.lanes,seqs:[seq],seqCur:seq.id,aspect:seq.aspect,sel:[],playing:false},r));
           return IMKRenderContext.capture(seq)}""", sequence(case))
 
     def picture(self, frame):
@@ -162,6 +162,7 @@ def exported(exe, case, context, paths, folder):
     file.unlink()
     if run.returncode:
         raise RuntimeError("FFmpeg: " + run.stderr.decode(errors="replace").strip()[-300:])
+    W, H = made.FRAMES[case["aspect"]]
     size = W * H * 3
     if len(run.stdout) != size * len(wanted):
         raise RuntimeError("The export has %d of %d frames" % (len(run.stdout) // size, len(wanted)))
@@ -191,6 +192,7 @@ def measure(case, seen, out_frames, folder):
         rows.append(dict(frame=frame, differs=round(number, 2), seen=round(off, 2), note=note))
     worst = max(rows, key=lambda r: r["differs"])
     a, b = seen[worst["frame"]], out_frames[worst["frame"]]
+    W, H = a.size
     sheet = Image.new("RGB", (W * 3 // 2 + 20, H // 2), (128, 128, 128))
     for n, img in enumerate((a, b, ImageChops.difference(a, b).point(lambda v: min(255, v * 4)))):
         sheet.paste(img.resize((W // 2, H // 2), Image.LANCZOS), (n * (W // 2 + 10), 0))

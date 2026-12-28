@@ -70,10 +70,11 @@ class MovingTests(unittest.TestCase):
     """What a shake or pan really does to a picture, wide and upright, against the numbers the preview uses."""
     def moved(self, effect, w, h, frames=20, local=.1, length=3.):
         bound=geometry.zoom_bound(effect,length); tw,th=round(w*bound),round(h*bound)
-        view=geometry.zoom_filter(effect,local,bound,n,length=length,size=(tw,th),fps="30")
+        view=geometry.zoom_filter(effect,local,bound,n,length=length,size=(tw,th),fps="30") or "null"
+        x,y=geometry.drift(effect,"(t+"+n(local+1e-6)+")",length,w,h,n) or ("0","0")
         # Every pixel knows its place: red across, green down (in steps of two pixels).
         source="color=c=black:s=%dx%d:r=30:d=1,format=gbrap,geq=r='X/2':g='Y/2':b='255':a='255'"%(tw,th)
-        raw=subprocess.run([EXE,"-v","error","-filter_complex",source+","+view+"[o]","-map","[o]","-frames:v",str(frames),"-f","rawvideo","-pix_fmt","rgba","pipe:1"],capture_output=True,timeout=60)
+        raw=subprocess.run([EXE,"-v","error","-filter_complex",source+","+view+"[layer];color=c=black@0:s=%dx%d:r=30:d=1,format=rgba[canvas];[canvas][layer]overlay=x='floor((W-w)/2+%s+0.5)':y='floor((H-h)/2+%s+0.5)':format=auto[o]"%(w,h,x,y),"-map","[o]","-frames:v",str(frames),"-f","rawvideo","-pix_fmt","rgba","pipe:1"],capture_output=True,timeout=60)
         self.assertEqual(raw.returncode,0,raw.stderr.decode(errors="replace")[:500])
         return np.frombuffer(raw.stdout,np.uint8).reshape(frames,h,w,4).astype(int),tw,th
     def test_shake_moves_as_far_as_the_preview_and_never_further(self):
