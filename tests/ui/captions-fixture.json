@@ -1,0 +1,70 @@
+{
+  "cases": [
+    {
+      "name": "a cut through a caption, and a clip at double speed",
+      "seq": {
+        "lanes": [{"id": "V1", "main": true}],
+        "clips": [
+          {"id": "a", "mediaId": "m", "track": "V1", "start": 0, "in": 0, "out": 2.8, "speed": 1},
+          {"id": "b", "mediaId": "m", "track": "V1", "start": 2.8, "in": 6.4, "out": 10, "speed": 2}
+        ]
+      },
+      "track": {
+        "cues": [
+          {"id": "1", "m": "m", "s": 500, "e": 2000, "text": "Welcome to Knightrider.", "w": [0, 300, 500]},
+          {"id": "2", "m": "m", "s": 2500, "e": 4600, "text": "Um, collect 40 coins.", "w": [0, 300, 700, 1100]},
+          {"id": "3", "m": "m", "s": 6000, "e": 7800, "text": "Then jump now!", "w": [0, 400, 800]}
+        ]
+      },
+      "mode": "word",
+      "chars": 42,
+      "looks": [
+        [0.5, 0.8, ["Welcome to Knightrider."], [0, 0]],
+        [0.8, 1.0, ["Welcome to Knightrider."], [1, 1]],
+        [1.0, 2.0, ["Welcome to Knightrider."], [2, 2]],
+        [2.5, 2.8, ["Um,"], [0, 0]],
+        [2.8, 3.0, ["jump now!"], [0, 0]],
+        [3.0, 3.5, ["jump now!"], [1, 1]]
+      ]
+    },
+    {
+      "name": "a clip and its own sound say it once, a muted track says nothing, a fixed caption stays",
+      "seq": {
+        "lanes": [{"id": "V1", "main": true}, {"id": "A1"}, {"id": "A2", "mute": true}],
+        "clips": [
+          {"id": "a", "mediaId": "m", "track": "V1", "start": 1, "in": 0, "out": 4, "speed": 1},
+          {"id": "b", "mediaId": "m", "track": "A1", "start": 1, "in": 0, "out": 4, "speed": 1},
+          {"id": "c", "mediaId": "m", "track": "A2", "start": 10, "in": 0, "out": 4, "speed": 1}
+        ]
+      },
+      "track": {
+        "cues": [
+          {"id": "1", "m": "m", "s": 500, "e": 2000, "text": "One two three four five", "w": [0, 300, 600, 900, 1200]},
+          {"id": "2", "at": 2500, "to": 4000, "text": "Line one\nand two", "w": [0, 300, 700, 1000]}
+        ]
+      },
+      "mode": "plain",
+      "chars": 14,
+      "looks": [
+        [1.5, 2.5, ["One two three", "four five"], null],
+        [2.5, 4.0, ["Line one", "and two"], null]
+      ]
+    },
+    {
+      "name": "one word at a time on a speed ramp",
+      "ramp": true,
+      "seq": {
+        "lanes": [{"id": "V1", "main": true}],
+        "clips": [{"id": "a", "mediaId": "m", "track": "V1", "start": 0, "in": 0, "out": 10, "speed": 1}]
+      },
+      "track": {"cues": [{"id": "1", "m": "m", "s": 1600, "e": 6400, "text": "Slow then fast", "w": [0, 2000, 3240]}]},
+      "mode": "pop",
+      "chars": 20,
+      "looks": [
+        [2.0, 3.0, ["Slow"], null],
+        [3.0, 3.48, ["then"], null],
+        [3.48, 4.0, ["fast"], null]
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import glob
 import hashlib
 import importlib
 import io
+import json
 import math
 import os
 from pathlib import Path
@@ -407,6 +408,18 @@ class Captions(unittest.TestCase):
         for bad in (dict(style=dict(size=9000)), dict(style=dict(glow=1)), dict(preset="nope"), dict(style=dict(font="Arial")), dict(style=dict(weight=123))):
             self.assertFalse(self.f.call("captions_style", track_id=track, **bad)["ok"], bad)
         self.assertEqual(captions.wrap("one two three four", 10), ["one two", "three four"])
+
+    def test_the_export_agrees_with_the_preview(self):
+        """tests/ui/captions.test.cjs holds ui/captions.js to the same file."""
+        path = Path(__file__).resolve().parents[2] / "tests" / "ui" / "captions-fixture.json"
+        for case in json.loads(path.read_text(encoding="utf-8"))["cases"]:
+            hooks._clocks.clear()
+            if case.get("ramp"):
+                hooks.timing(lambda c: True, lambda c: 5., lambda c, p: p * p * 10 / 25)
+            rows = captions.pieces(case["seq"], case["track"])
+            made = captions_draw.looks(rows, {**captions.STYLE, "mode": case["mode"], "chars": case["chars"]})
+            hooks._clocks.clear()
+            self.assertEqual([[round(a, 2), round(b, 2), lines, list(lit) if lit else None] for a, b, lines, lit in made], case["looks"], case["name"])
 
     def test_every_style_can_be_drawn(self):
         rows = [dict(start=0, end=2, text="Go to София now", words=[[0, "Go"], [.5, "to"], [1, "София"], [1.5, "now"]])]
