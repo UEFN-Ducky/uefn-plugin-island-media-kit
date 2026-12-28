@@ -30,7 +30,7 @@ def build(api, core, actions=None) -> dict:
         return targets.Targets(core.data, get_key, set_key)
 
     lock, sound_lock = threading.Lock(), threading.Lock()
-    live = {"streamer": None, "preset": None, "seen": 0.0}
+    live = {"streamer": None, "preset": None, "seen": 0.0, "muted": []}
 
     def _options() -> dict:
         saved = core.data.get(OPTIONS)
@@ -38,16 +38,20 @@ def build(api, core, actions=None) -> dict:
         return dict(share=saved.get("share") or "auto", max_kbps=dict(saved.get("max_kbps") or {}),
                     audio=[dict(a) for a in saved["audio"]] if isinstance(saved.get("audio"), list) else None,
                     mic=dict(saved["mic"]) if isinstance(saved.get("mic"), dict) else None,
-                    game_gain_db=float(saved.get("game_gain_db") or 0))
+                    game_gain_db=float(saved.get("game_gain_db") or 0),
+                    levels={k: dict(v) for k, v in (saved.get("levels") or {}).items()})
 
     def _fail(code, text):
         return dict(ok=False, code=code, error=str(text))
 
-    def _show(preset, source, overlay, ffmpeg):
-        """The running program when it already shows this preset, else a new one with the source on it."""
+    def _show(preset, source, overlay, ffmpeg, levels=None):
+        """The running program when it already shows this preset, else a new one with the source on it.
+        ``levels``: sound levels for this program only."""
         p = profiles.preset(preset)
         show = program.current()
         fits = show and (show.w, show.h, show.fps) == (p["width"], p["height"], p["fps"])
+        if fits and levels:
+            inputs.follow(show, _options(), levels)
         if fits and source is None and not overlay:
             return show
         spec = inputs.scene(core, source, p["width"], p["height"], p["fps"], overlay)
@@ -56,7 +60,7 @@ def build(api, core, actions=None) -> dict:
                 show.stop()
             show = program.set_main(program.Program(ffmpeg, p["width"], p["height"], p["fps"], api.log).start())
             show.cover_spec = lambda: inputs.privacy_scene(core, p["width"], p["height"], p["fps"])
-            inputs.follow(show, _options())
+            inputs.follow(show, _options(), levels or {})
         try:
             show.switch(spec)
         except RuntimeError:
@@ -87,6 +91,10 @@ def build(api, core, actions=None) -> dict:
         mute, delay_ms}; app without a window hears the scene's window. [] sends only the sound of videos in
         the scene; "auto" (the start) adds the app of a window or the desktop of a screen, never a
         microphone. A running program takes new inputs at once."""
+        with sound_lock:
+            return _set_options(share, max_kbps, audio)
+
+    def _set_options(share, max_kbps, audio):
         now = _options()
         try:
             if share:
@@ -102,8 +110,11 @@ def build(api, core, actions=None) -> dict:
                     now["max_kbps"].pop(service, None)
             if audio is not None:
                 now["audio"] = None if audio == "auto" else inputs.clean_sounds(audio)
-                show = program.current()
+                show, ids = program.current(), [row["id"] for row in now["audio"] or []]
+                for id in ids:  # what the new list says counts
+                    now["levels"].pop(id, None)
                 if show:
+                    inputs.forget_once(show, ids, ("gain_db", "mute", "delay_ms"))
                     inputs.follow(show, now)
         except (TypeError, ValueError) as exc:
             return _fail("invalid_arguments", exc)
@@ -122,13 +133,14 @@ def build(api, core, actions=None) -> dict:
             return _fail("invalid_arguments", exc)
         return dict(ok=True, presets=profiles.PRESETS, **plan)
 
-    def imk_stream_start(preset: str = "1080p30", source=None, overlay=None, services=None) -> dict:
+    def imk_stream_start(preset: str = "1080p30", source=None, overlay=None, services=None, levels=None) -> dict:
         """Go live to every enabled target (or the services listed), each with settings it takes and its own
         connection. Answers once the services took the stream or refused it.
 
         preset: 720p30 | 1080p30 | 1080p60. source: {kind: screen|window|uefn|fortnite|scene|file|test, path?, window?, name?};
         empty keeps the scene of a running preview. overlay: a rendered motion scene {path, x?, y?}
-        (alpha .webm/.mov or .png) drawn on top.
+        (alpha .webm/.mov or .png) drawn on top. levels: {sound id: {gain_db, mute, delay_ms}} for this stream
+        only, over the saved ones (ids: mic, desktop, app, scene, master).
         """
         keys = []
         with lock:
@@ -143,12 +155,12 @@ def build(api, core, actions=None) -> dict:
                 plan = profiles.plan([t["name"] for t in chosen], preset, now["share"], now["max_kbps"])
                 ffmpeg = engine.find_ffmpeg()
                 encoder = engine.pick_encoder(ffmpeg)
-                show = _show(preset, source, overlay, ffmpeg)
-            except (ValueError, RuntimeError) as exc:
+                show = _show(preset, source, overlay, ffmpeg, inputs.clean_levels(levels))
+            except (TypeError, ValueError, RuntimeError) as exc:
                 return _fail("invalid_arguments", targets.scrub(str(exc), keys))
             streamer = engine.Streamer(show, chosen, plan, ffmpeg, encoder, log=api.log,
                                        scrub=lambda s: targets.scrub(s, keys)).start()
-            live.update(preset=preset, streamer=streamer)
+            live.update(preset=preset, streamer=streamer, muted=inputs.starts_muted(now, show))
         labels = {name: spec["label"] for name, spec in targets.SERVICES.items()}
         streamer.wait_connected(CONNECT_WAIT)
         rows = [t.info() for t in streamer.targets]
@@ -175,14 +187,19 @@ def build(api, core, actions=None) -> dict:
         """Live-stream health: state, fps, upload_kbps, dropped frames, reconnects, sound levels, the microphone
         (mic, muted) and services: for each its state, bitrate_kbps, health (good, weak, bad), dropped,
         reconnects and the reason when it is not good. hide_key {key, active, reason}: the key that hides
-        everything from inside any program while a stream runs."""
-        streamer, mic = live["streamer"], _options()["mic"] or {}
-        sound = dict(mic=(mic.get("device") or "default") if mic.get("on") else "", muted=bool(mic.get("muted")))
+        everything from inside any program while a stream runs. starts_muted: the ids of the sounds this
+        stream started muted with, or the next one will."""
+        streamer, now, show = live["streamer"], _options(), program.current()
+        mic = now["mic"] or {}
+        sound = dict(mic=(mic.get("device") or "default") if mic.get("on") else "", muted=bool(mic.get("muted")),
+                     starts_muted=live["muted"] if _on_air() else inputs.starts_muted(now, show))
         if not streamer:
-            show = program.current()
             return dict(ok=True, state="offline", services=[], upload_kbps=0, hide_key=dict(hotkey.IDLE), **sound,
                         **({"program": show.info()} if show else {}))
-        return dict(ok=True, preset=live["preset"], **sound, **streamer.stats())
+        stats = streamer.stats()
+        if show and not _on_air():
+            stats["program"] = show.info()  # a preview after the stream, not the program that ended
+        return dict(ok=True, preset=live["preset"], **sound, **stats)
 
     def imk_stream_audio(mic=None, muted=None, mic_gain_db=None, game_gain_db=None) -> dict:
         """Change the sound of the stream while it runs, or before: mic true (the default microphone), false or
@@ -190,7 +207,12 @@ def build(api, core, actions=None) -> dict:
         being the sound of the shared window or screen. Nothing restarts."""
         with sound_lock:
             now = _options()
-            row = now["mic"] or dict(on=False, device="", muted=False, gain_db=0.0)
+            row = now["mic"]
+            if row is None:  # takes over what was set on a microphone from the options
+                old = now["levels"].pop("mic", {})
+                row = dict(on=False, device="", muted=bool(old.get("mute")), gain_db=old.get("gain_db", 0.0),
+                           delay_ms=old.get("delay_ms", 0))
+            changed = [name for name, value in (("mute", muted), ("gain_db", mic_gain_db)) if value is not None]
             try:
                 if mic is not None:
                     row["on"] = bool(mic)
@@ -205,12 +227,17 @@ def build(api, core, actions=None) -> dict:
                     row["gain_db"] = max(-60.0, min(24.0, float(mic_gain_db)))
                 if game_gain_db is not None:
                     now["game_gain_db"] = max(-60.0, min(24.0, float(game_gain_db)))
+                    for id in ("app", "desktop"):  # the last control that was moved counts
+                        now["levels"].get(id, {}).pop("gain_db", None)
             except (TypeError, ValueError):
                 return _fail("invalid_arguments", "The gains are numbers in dB.")
             now["mic"] = row
             core.data.put(OPTIONS, now)
             show = program.current()
             if show:
+                inputs.forget_once(show, ("mic",), changed)
+                if game_gain_db is not None:
+                    inputs.forget_once(show, ("app", "desktop"), ("gain_db",))
                 inputs.follow(show, now)
         return dict(ok=True, mic=(row["device"] or "default") if row["on"] else "", muted=row["muted"], mic_gain_db=row["gain_db"],
                     game_gain_db=now["game_gain_db"], sounds=show.info()["sounds"] if show else [])
@@ -274,15 +301,26 @@ def build(api, core, actions=None) -> dict:
         return dict(ok=True, program=show.info())
 
     def imk_stream_level(id: str = "master", gain_db=None, mute=None, delay_ms=None) -> dict:
-        """Change one sound while live: its id from the status ("master" for the whole mix, "scene" for the
-        scene's own sound), gain_db -60..24, mute, delay_ms 0..2000."""
-        show = program.current()
-        if show is None:
-            return _fail("not_running", "Nothing is being shown.")
-        try:
-            return dict(ok=True, sound=show.set_level(str(id), gain_db, mute, delay_ms))
-        except (TypeError, ValueError) as exc:
-            return _fail("invalid_arguments", exc)
+        """Change one sound while live or in the preview: its id from the status ("master" for the whole mix,
+        "scene" for the scene's own sound), gain_db -60..24, mute, delay_ms 0..2000. The next stream starts
+        with the same gain and delay; a mute is remembered for the microphone only."""
+        with sound_lock:
+            show = program.current()
+            if show is None:
+                return _fail("not_running", "Nothing is being shown.")
+            try:
+                sound = show.set_level(str(id), gain_db, mute, delay_ms)
+            except (TypeError, ValueError) as exc:
+                return _fail("invalid_arguments", exc)
+            given = [name for name, value in (("gain_db", gain_db), ("mute", mute), ("delay_ms", delay_ms))
+                     if value is not None]
+            if given:
+                now = _options()
+                inputs.remember(now, sound, show.scene, given)
+                inputs.forget_once(show, (sound["id"], "scene:" + show.scene) if sound["id"] == "scene" else (sound["id"],), given)
+                core.data.put(OPTIONS, now)
+                inputs.follow(show, now)  # the next scene keeps it too
+            return dict(ok=True, sound=sound)
 
     # The scenes feature registers these: features.py writes their tools, panel calls and nodes by itself.
     core.stream_extras = dict(imk_stream_options=imk_stream_options, imk_stream_profiles=imk_stream_profiles,

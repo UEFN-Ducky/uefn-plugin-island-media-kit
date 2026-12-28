@@ -121,6 +121,87 @@ def test_the_microphone_changes_without_a_restart(live):
     assert part(open_at + 2, 2) > -30
 
 
+def heard(a):
+    """{sound id: (gain, delay, mute)} of what plays now, the whole mix included."""
+    p = a["imk_stream_status"]()["program"]
+    return {s["id"]: (s["gain_db"], s["delay_ms"], s["mute"]) for s in [*p["sounds"], p["master"]]}
+
+
+def test_a_level_and_a_delay_are_there_in_the_next_stream(live):
+    a, rx = live
+    a["imk_stream_audio"](mic="USB")
+    a["imk_stream_options"](audio=[dict(kind="desktop")])
+    show = dict(preset="720p30", source=dict(kind="scene", name="Still"))
+    assert a["imk_stream_preview"](**show)["running"]
+    assert a["imk_stream_level"]("mic", delay_ms=200, gain_db=-4, mute=True)["sound"]["delay_ms"] == 200
+    a["imk_stream_level"]("desktop", gain_db=-9, delay_ms=50, mute=True)
+    a["imk_stream_level"]("master", gain_db=-2)
+    a["imk_stream_preview"](on=False)
+    assert a["imk_stream_status"]()["starts_muted"] == ["mic"]
+
+    assert a["imk_stream_start"](**show)["ok"]
+    assert heard(a) == dict(mic=(-4, 200, True), desktop=(-9, 50, False), master=(-2, 0, False))  # the game is not muted
+    assert a["imk_stream_status"]()["starts_muted"] == ["mic"]
+    a["imk_stream_audio"](muted=False)
+    assert heard(a)["mic"] == (-4, 200, False)
+    a["imk_stream_stop"]()
+    assert a["imk_stream_status"]()["starts_muted"] == []
+
+
+def test_a_value_in_the_start_call_wins_for_that_stream(live):
+    a, rx = live
+    a["imk_stream_audio"](mic=True)
+    show = dict(preset="720p30", source=dict(kind="scene", name="Still"))
+    a["imk_stream_preview"](**show)
+    a["imk_stream_level"]("mic", delay_ms=200, gain_db=-4)
+    # over a running preview, which keeps its scene
+    assert a["imk_stream_start"](preset="720p30", levels=dict(mic=dict(delay_ms=80, mute=True), master=dict(gain_db=-1)))["ok"]
+    assert heard(a) == dict(mic=(-4, 80, True), master=(-1, 0, False))
+    assert a["imk_stream_status"]()["starts_muted"] == ["mic"]
+    a["imk_stream_level"]("mic", mute=False)  # a change by hand counts from then on
+    a["imk_stream_level"]("master", gain_db=-3)
+    assert heard(a) == dict(mic=(-4, 80, False), master=(-3, 0, False))
+    a["imk_stream_stop"]()
+    a["imk_stream_preview"](**show)
+    assert heard(a) == dict(mic=(-4, 200, False), master=(-3, 0, False))
+    assert not a["imk_stream_start"](levels=dict(mic=5))["ok"]
+
+
+def test_a_scene_keeps_its_own_level_and_the_cover_none():
+    options = dict(audio=None, mic=None, game_gain_db=0, levels={})
+    show = program.Program(FFMPEG, 320, 180, 30).start()
+    tone = lambda name: dict(name=name, graph="[0:v]format=yuv420p[v]", audio="1:a", inputs=[  # noqa: E731
+        "-re", "-f", "lavfi", "-i", "color=s=320x180:r=30", "-f", "lavfi", "-i", "sine"])
+    try:
+        inputs.follow(show, options)
+        show.switch(tone("Game"))
+        inputs.remember(options, show.set_level("scene", gain_db=-7, mute=True), show.scene, ["gain_db", "mute"])
+        assert options["levels"] == {"scene:Game": dict(gain_db=-7)}
+        inputs.follow(show, options)
+        show.switch(tone("Other"))
+        assert show.feed.sound.gain_db == 0
+        show.switch(tone("Game"))
+        assert show.feed.sound.gain_db == -7 and not show.feed.sound.mute
+        show.hide()
+        with pytest.raises(ValueError):  # nothing of the cover can be changed or kept
+            show.set_level("scene", gain_db=-1)
+    finally:
+        show.stop()
+
+
+def test_the_last_control_that_was_moved_counts(live):
+    a, _ = live
+    a["imk_stream_options"](audio=[dict(kind="desktop")])
+    a["imk_stream_preview"](scene="Still", preset="720p30")
+    a["imk_stream_level"]("desktop", gain_db=-9)
+    a["imk_stream_audio"](game_gain_db=-3)
+    assert heard(a)["desktop"][0] == -3
+    a["imk_stream_level"]("desktop", gain_db=-12)
+    assert heard(a)["desktop"][0] == -12
+    a["imk_stream_options"](audio=[dict(kind="desktop", gain_db=1)])
+    assert heard(a)["desktop"][0] == -2  # the new list, with the game level
+
+
 def test_health_per_service(live):
     a, rx = live
     assert a["imk_stream_status"]() | {} and a["imk_stream_status"]()["services"] == []

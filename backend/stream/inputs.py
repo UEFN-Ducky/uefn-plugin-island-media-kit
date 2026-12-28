@@ -86,9 +86,48 @@ def clean_sounds(rows) -> list[dict]:
     return out
 
 
-def rows_for(options, spec) -> list[dict]:
+def clean_levels(levels) -> dict:
+    """{sound id: {gain_db, mute, delay_ms}} with only what was given, checked."""
+    if levels is not None and not isinstance(levels, dict):
+        raise ValueError("levels is {sound id: {gain_db, mute, delay_ms}}.")
+    out = {}
+    for id, row in (levels or {}).items():
+        if not isinstance(row, dict):
+            raise ValueError("levels is {sound id: {gain_db, mute, delay_ms}}.")
+        kept = {}
+        if row.get("gain_db") is not None:
+            kept["gain_db"] = max(-60.0, min(24.0, float(row["gain_db"])))
+        if row.get("mute") is not None:
+            kept["mute"] = bool(row["mute"])
+        if row.get("delay_ms") is not None:
+            kept["delay_ms"] = max(0, min(2000, int(row["delay_ms"])))
+        out[str(id)[:80]] = kept
+    return out
+
+
+def remember(options, sound, scene, given) -> None:
+    """Write a changed level into the options for the next stream. ``given``: the names that were changed.
+    A mute is kept for microphones only: a stream must not start silent because of last week."""
+    kept = {name: sound[name] for name in given if name != "mute" or sound["kind"] == "mic"}
+    mic = options.get("mic")
+    if sound["id"] == "mic" and mic is not None:
+        mic.update({("muted" if name == "mute" else name): value for name, value in kept.items()})
+    elif kept:
+        key = "scene:" + scene if sound["id"] == "scene" else sound["id"]
+        options["levels"][key] = dict(options["levels"].get(key) or {}, **kept)
+
+
+def forget_once(show, ids, names) -> None:
+    """The person changed these while the program runs: the start call's values no longer win."""
+    for id in ids:
+        for name in names:
+            show.once.get(id, {}).pop(name, None)
+
+
+def rows_for(options, spec, once=None) -> list[dict]:
     """The sound inputs while a scene is on. ``audio`` None: the sound of what the scene shows, its app for a
-    window and the desktop for a screen; never a microphone, which has to be picked (``mic``)."""
+    window and the desktop for a screen; never a microphone, which has to be picked (``mic``). Saved
+    ``levels`` go over that, and ``once``, the start call's own, over everything."""
     own, saved, mic = spec.get("own_sound") or [], options.get("audio"), options.get("mic")
     if saved is None:
         rows = clean_sounds(own) if audio.WINDOWS else []
@@ -101,14 +140,28 @@ def rows_for(options, spec) -> list[dict]:
         rows = [r for r in rows if r["kind"] != "mic"]
         if mic.get("on"):
             rows += clean_sounds([dict(id="mic", kind="mic", label="Mic", device=mic.get("device"),
-                                       gain_db=mic.get("gain_db"), mute=mic.get("muted"))])
-    return rows
+                                       gain_db=mic.get("gain_db"), mute=mic.get("muted"), delay_ms=mic.get("delay_ms"))])
+    levels = options.get("levels") or {}
+    return [{**r, **(levels.get(r["id"]) or {}), **((once or {}).get(r["id"]) or {})} for r in rows]
 
 
-def follow(show, options):
-    """Give the program its sounds, now and again with every scene."""
+def starts_muted(options, show=None) -> list[str]:
+    """The ids of the sounds a stream starts muted with."""
+    rows = rows_for(options, (show.spec if show else None) or {}, show.once if show else None)
+    more = [id for id, row in (show.once if show else {}).items() if row.get("mute") and id in ("master", "scene")]
+    return [r["id"] for r in rows if r["mute"]] + more
+
+
+def follow(show, options, once=None):
+    """Give the program its sounds and levels, now and again with every scene. ``once``: levels for this
+    program only (None keeps the ones it has)."""
+    if once is not None:
+        show.once = once
+    saved = options.get("levels") or {}
+    show.set_levels({id: dict(saved.get(id) or {}, **show.once.get(id, {})) for id in {*saved, *show.once}})
+
     def scene_changed(spec):
-        show.set_sounds(sounds(show.ffmpeg, rows_for(options, spec)))
+        show.set_sounds(sounds(show.ffmpeg, rows_for(options, spec, show.once)))
     show.on_scene = scene_changed
     if show.spec:
         scene_changed(show.spec)

@@ -143,6 +143,12 @@ class Sound:
             del self.box[:n * 4]
         return _numpy().frombuffer(data.ljust(samples * 4, b"\0"), dtype="<i2")
 
+    def set(self, name, value):
+        """Change gain_db, mute or delay_ms while it plays."""
+        if name == "delay_ms" and value != self.delay_ms:
+            self.flowing = False  # collects or drops until the new delay is there
+        setattr(self, name, value)
+
     def meter(self, level):
         now = time.monotonic()
         db = 20 * math.log10(level) if level > 0 else -99.0
@@ -356,6 +362,8 @@ class Program:
         self.spec = None        # of the last scene that came on
         self.tuning = threading.Lock()  # one change of sounds at a time
         self.master = Sound(id="master", label="Mix")
+        self.levels: dict = {}  # of the mix ("master") and the scenes' own sound ("scene:<name>", "scene")
+        self.once: dict = {}    # levels the start call gave: for this program only
         self.sound_on = True
         self.retries = 0
         self.hides = 0          # privacy stops so far: one that lands during a scene change wins
@@ -411,6 +419,7 @@ class Program:
             except OSError as exc:
                 self._after_failed_switch(spec)
                 raise RuntimeError("The scene could not start: %s" % str(exc)[:160]) from None
+            self._tune(feed)
             until = time.monotonic() + timeout
             while not feed.ready.wait(0.05):
                 if not feed.alive or time.monotonic() > until or self.stopping.is_set():
@@ -498,13 +507,26 @@ class Program:
                     continue
                 for name in levels:
                     if before.row.get(name) != sound.row.get(name):
-                        setattr(before, name, getattr(sound, name))
+                        before.set(name, getattr(sound, name))
                 before.row = sound.row
                 new[sound.id] = before
             self.sounds = new
             for sound in old.values():
                 if new.get(sound.id) is not sound:
                     sound.stop()
+
+    def set_levels(self, levels):
+        """The levels to use for the mix and for each scene's own sound, now and when a scene comes on."""
+        self.levels = levels
+        for name, value in (levels.get("master") or {}).items():
+            self.master.set(name, value)
+        self._tune(self.feed)
+
+    def _tune(self, feed):
+        if feed and feed.sound:
+            for key in ("scene:" + feed.name, "scene"):
+                for name, value in (self.levels.get(key) or {}).items():
+                    feed.sound.set(name, value)
 
     def set_level(self, id, gain_db=None, mute=None, delay_ms=None):
         sound = self.master if id == "master" else self.sounds.get(id)
@@ -517,7 +539,7 @@ class Program:
         if mute is not None:
             sound.mute = bool(mute)
         if delay_ms is not None:
-            sound.delay_ms, sound.flowing = max(0, min(2000, int(delay_ms))), False
+            sound.set("delay_ms", max(0, min(2000, int(delay_ms))))
         return sound.info()
 
     def _mix(self, samples, feed, fade, mixed):
@@ -634,6 +656,7 @@ class Program:
                 new = Feed(self.ffmpeg, dict(spec, close=close), self.w, self.h, self.fps, self.log)
             except OSError:
                 return
+            self._tune(new)
             with self.lock:
                 if self.feed is feed and not self.privacy:
                     self.feed, new = new, None
