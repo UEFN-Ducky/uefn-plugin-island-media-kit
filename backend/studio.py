@@ -21,6 +21,8 @@ import time
 import uuid
 from pathlib import Path
 
+from .capture import library
+from .limits import DEFAULTS
 from .motion import headless
 
 FRAME_WAIT = 20.0
@@ -228,7 +230,15 @@ def build(api, core, actions) -> dict:
 
     def judge_record(fps=30, max_seconds=3600, **_):
         running = sum(1 for r in actions["imk_record_list"]().get("records", []) if r.get("running"))
-        return core.limits_check("record", seconds=max_seconds, fps=fps, running=running)
+        use = library.resolve(fps=fps, max_seconds=max_seconds)
+        seconds = use["max_seconds"]
+        if seconds == 0:  # until stopped: fine unless the person set a limit of their own
+            allowed = core.limits_check("record")["limit"]["max_s"]
+            if allowed != DEFAULTS["record"]["max_s"]:
+                return dict(ok=False, code="limit_exceeded", error="Recordings are limited to %d s in Settings → "
+                            "Island Media Kit → Limits; choose a length up to that." % allowed)
+            seconds = None
+        return core.limits_check("record", seconds=seconds, fps=use["fps"], running=running)
 
     def judge_stream(preset="1080p30", **_):
         height, fps = _preset_size(preset)
@@ -252,6 +262,7 @@ def build(api, core, actions) -> dict:
     def store_recording(project_id="", path="", name=""):
         return actions["imk_media_link"](project_id=project_id, path=path)
     core.store_recording = store_recording
+    core.recordings["recover_soon"]()  # takes a crash or restart left; nothing to do is the usual case
 
     def store_video(pid, raw, name, info, mime="video/mp4"):
         begun = actions["imk_asset_begin"](project_id=pid, name=name, mime=mime, size=len(raw),
@@ -389,4 +400,5 @@ def build(api, core, actions) -> dict:
         return frames.put(job_id, rgba_b64)
 
     return dict(imk_motion_place=imk_motion_place, imk_motion_frame_claim=imk_motion_frame_claim,
-                imk_motion_frame_put=imk_motion_frame_put, imk_timeline_batch=imk_timeline_batch)
+                imk_motion_frame_put=imk_motion_frame_put, imk_timeline_batch=imk_timeline_batch,
+                **library.build(api, core, actions))
