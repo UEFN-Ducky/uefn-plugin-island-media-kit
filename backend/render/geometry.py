@@ -59,7 +59,7 @@ def shake_offset(local):
         return r/233280
     return ((rnd()-.5)*2*SHAKE_AMPLITUDE,(rnd()-.5)*2*SHAKE_AMPLITUDE)
 
-def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None):
+def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None, prefix=""):
     """Per-frame geometry on the bound-scaled layer.
 
     zoompan evaluates its zoom/x/y expressions in C once per frame, where the
@@ -68,8 +68,10 @@ def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None):
     zoom=bound shows the output size and zoom=bound/scale(t) animates it.
     """
     if effect=="mirror":
-        x="if(lt(X,W/2),X,W-1-X)"
-        return "geq=r='r("+x+",Y)':g='g("+x+",Y)':b='b("+x+",Y)':a='alpha("+x+",Y)'"
+        # The left half beside its own mirror image (one branch inside the chain).
+        left,right,flipped=("["+prefix+"mirror"+name+"]" for name in ("L","R","F"))
+        return ("crop=ceil(iw/2):ih:0:0:exact=1,split=2"+left+right+";"+right+"hflip,crop="+
+            (str(int(size[0])//2) if size else "iw")+":ih:iw-ow:0:exact=1"+flipped+";"+left+flipped+"hstack")
     if effect not in ("crash","slow","shake","punch") and not pan_direction(effect):
         return None
     if not size or not fps:

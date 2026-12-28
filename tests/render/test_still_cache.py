@@ -6,18 +6,6 @@ from PIL import Image
 from test_effects_blends import EXE, ROOT, graphmod
 from test_graph_file import files
 
-import render_checks.render.effects as effects
-original_filters=graphmod.effect_filters
-
-def uncached_filters(effect,local,render):
-    stages=original_filters(effect,local,render)
-    if effect!="shift":
-        return stages
-    stage=stages[0]
-    marker=");st(0,cos(ld(2)));st(1,sin(ld(2)));"
-    angle=stage.split("st(2,",1)[1].split(marker,1)[0]
-    prefix="st(2,"+angle+marker
-    return [stage.replace(prefix,"").replace("ld(0)","cos("+angle+")").replace("ld(1)","sin("+angle+")")]
 
 class StillCacheTests(unittest.TestCase):
     def test_full_timeline_matches_repeated_demuxer(self):
@@ -41,7 +29,7 @@ class StillCacheTests(unittest.TestCase):
             im.save(source)
             plan=graphmod.compile_graph(request,{m["id"]:str(source) for m in request["media"]})
             cache="loop=loop=-1:size=1:start=0,setpts=N/("+str(rate)+"*TB),"
-            with patch.object(graphmod,"STATIC_STILL_EFFECTS",frozenset()), patch.object(graphmod,"effect_filters",uncached_filters), patch.object(effects,"FRAME_CACHE_ENABLED",False):
+            with patch.object(graphmod,"STATIC_STILL_EFFECTS",frozenset()):
                 baseline=graphmod.compile_graph(request,{m["id"]:str(source) for m in request["media"]})
             repeated=baseline["filter_complex"].replace(cache,"").replace("format=gbrap","format=rgba")
             results=[]

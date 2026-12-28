@@ -6,6 +6,8 @@ channel; tints that vary over time or space are drawn as a tiny alpha mask (a
 2x2 source for a uniform flash, one column for scan lines and bars, a quarter-size
 plane for the vignette), scaled up and composited in C.
 """
+from fractions import Fraction
+
 def color_literal(rgba):
     return "0x"+"".join(format(int(v),"02x") for v in rgba[:3])
 
@@ -24,14 +26,18 @@ def constant_tint(rgba, alpha, render):
 def mask_tint(graph, source, output, prefix, rgba, alpha, sw, sh, w, h, fps, extent, render, flags="neighbor", window=None):
     """Composite a color through an alpha mask evaluated on a small plane, keeping the layer alpha.
 
+    A mask without the clock in it is drawn and scaled once, then repeated.
+
     ``window`` = (start, end) in output seconds: the mask expression only runs while the clip is
     on screen; outside it the transparent fill passes through and costs nothing per pixel.
     """
     mask=prefix+"m"; up=prefix+"mu"; keep=prefix+"k"; base=prefix+"b"; alpha_plane=prefix+"a"; over=prefix+"o"
-    gate="" if window is None else ":enable='between(t,"+render(max(0.,window[0]))+","+render(window[1])+")'"
-    graph.append("color=c="+color_literal(rgba)+"@0:s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+render(extent)+
+    still="T" not in alpha
+    gate="" if window is None or still else ":enable='between(t,"+render(max(0.,window[0]))+","+render(window[1])+")'"
+    graph.append("color=c="+color_literal(rgba)+"@0:s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+render(1/Fraction(str(fps)) if still else extent)+
         ",format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='255*min(1,max(0,"+alpha+"))'"+gate+"["+mask+"]")
-    graph.append("["+mask+"]scale="+str(w)+":"+str(h)+":flags="+flags+"["+up+"]")
+    repeat=",loop=-1:1:0,setpts=N/("+str(fps)+"*TB),trim=end="+render(extent) if still else ""
+    graph.append("["+mask+"]scale="+str(w)+":"+str(h)+":flags="+flags+repeat+"["+up+"]")
     graph.append("["+source+"]split=2["+base+"]["+keep+"]")
     graph.append("["+keep+"]alphaextract["+alpha_plane+"]")
     graph.append("["+base+"]["+up+"]overlay=0:0:format=auto:shortest=1:eof_action=pass["+over+"]")

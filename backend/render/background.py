@@ -412,10 +412,11 @@ def build(api,core,actions):
                 raise ValueError("Attempt output already exists.")
             graph_context=managed_graph(plan["filter_complex"],folder)
             graph_path=graph_context.__enter__()
+            cores=str(max(2,min(16,os.cpu_count() or 2)))
             base_argv=[str(pair[0]),"-nostdin","-hide_banner","-v","error","-xerror","-y",
-                "-filter_complex_threads","8",*plan["input_arguments"],
+                "-filter_complex_threads",cores,*plan["input_arguments"],
                 *graph_arguments(graph_path),"-map","[vout]","-map","[aout]",
-                "-frames:v",str(plan["frame_count"]),"-threads","2"]
+                "-frames:v",str(plan["frame_count"]),"-threads",cores]
             codec_options=[]
             if job["kind"]=="prores":
                 codec_options.append(("prores_ks",["-c:v","prores_ks","-profile:v","3","-pix_fmt","yuv422p10le",

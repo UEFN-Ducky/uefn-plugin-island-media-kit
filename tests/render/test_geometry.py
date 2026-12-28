@@ -1,5 +1,5 @@
 """Frozen geometry transform regression checks."""
-import json, copy, unittest
+import json, copy, re, unittest
 from test_effects_blends import ROOT, graphmod
 
 class GeometryTests(unittest.TestCase):
@@ -9,20 +9,28 @@ class GeometryTests(unittest.TestCase):
         clip=next(c for c in request["sequence"]["clips"] if c["id"]=="proof-29")
         clip.update(fields)
         return graphmod.compile_graph(request,{m["id"]:"verified-original.png" for m in request["media"]})["filter_complex"]
+    def turned(self, graph):
+        ow,oh=map(int,re.search(r"rotate=a=[-\d.]+:ow=(\d+):oh=(\d+)",graph).groups())
+        x,y=map(float,re.search(r"overlay=x='\(W-w\)/2\+(-?[\d.]+)':y='\(H-h\)/2\+(-?[\d.]+)'",graph).groups())
+        return ow,oh,x,y
     def test_fractional_translation_and_pixel_centers(self):
         graph=self.compile()
-        self.assertIn("(X+0.5-793.6)",graph)
-        self.assertIn("(Y+0.5-288)",graph)
-        self.assertIn("crop=1280:720:0:0",graph)
-        self.assertNotIn("rotate=",graph)
-        self.assertIn("overlay=x='(W-w)/2+0':y='(H-h)/2+0'",graph)
+        self.assertNotIn("geq=",graph)
+        ow,oh,x,y=self.turned(graph)
+        # The layer's centre belongs at 793.6, 288; it lands on whole pixels, at most a quarter beside.
+        self.assertAlmostEqual(x,153.6,delta=.25)
+        self.assertAlmostEqual(y,-72,delta=.25)
+        self.assertEqual(((1280-ow)/2+x)%1,0)
+        self.assertEqual(((720-oh)/2+y)%1,0)
     def test_flip_before_rotation(self):
         graph=self.compile()
-        self.assertLess(graph.index("hflip"),graph.index("geq="))
+        self.assertLess(graph.index("hflip"),graph.index("rotate="))
     def test_oversized_source_keeps_output_canvas(self):
         graph=self.compile(scale=2)
-        self.assertIn("pad=2560:1440",graph)
-        self.assertIn("crop=1280:720:0:0",graph)
+        ow,oh,x,y=self.turned(graph)
+        # Never more than the frame shows around the layer's centre.
+        self.assertTrue(1280+2*abs(x)<=ow<=1280+2*abs(x)+6,(ow,x))
+        self.assertTrue(720+2*abs(y)<=oh<=720+2*abs(y)+6,(oh,y))
     def test_unrotated_path_preserved(self):
         graph=self.compile(rot=0)
         self.assertNotIn("geq=",graph)
@@ -44,7 +52,6 @@ class GeometryTests(unittest.TestCase):
                 part=(cw-part if flip else part)+cx
                 self.assertAlmostEqual(1920-whole if flip else whole,part,delta=.6)
     def test_strong_saturation_stays_inside_the_mixer(self):
-        import re
         graph=self.compile(rot=0,sat=8)
         self.assertEqual(graph.count("colorchannelmixer"),self.compile(rot=0,sat=1).count("colorchannelmixer")+2)
         for value in re.findall(r"(?:rr|gg|bb)=(-?[\d.]+)",graph):
