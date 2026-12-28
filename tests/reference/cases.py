@@ -140,6 +140,17 @@ def every(presets, effects):
             case("shape", "corner pin", [clip(media="b"), clip("d", track="V2", corners=[[.1, .15], [-.2, .05], [-.05, -.2], [.05, -.05]])], [5], ["corners"]),
             case("shape", "crop and corner pin of a video", [clip(media="b"), clip("d", "va", track="V2", rot=8, scale=.8, crop=dict(l=.1, t=.1, r=.1, b=.1), corners=[[.1, 0], [-.1, .1], [0, 0], [0, -.1]])], moving, ["crop", "corners"]),
             case("shape", "stretched and slanted", [clip(media="b"), clip("d", track="V2", scale=.6, sx=1.3, sy=.8, skx=20, sky=-5)], [5], ["sx", "sy", "skx", "sky"])]
+    # A clip shown in parts is one picture in the preview and several clips in the export.
+    parts = dict(split=dict(kind="split", ground=False, panes=[dict(src=[.1, .1, .8, .4], dst=[0, 0, 1, .5]), dict(src=[.1, .55, .8, .4], dst=[0, .5, 1, .5])]),
+                 inset=dict(kind="inset", ground=False, panes=[dict(src=[0, 0, 1, 1], dst=[0, 0, 1, 1]), dict(src=[.6, .1, .2, .2], dst=[.65, .05, .3, .3])]),
+                 full=dict(kind="full", ground=True, panes=[dict(src=[0, 0, 1, 1], dst=[.2, .2, .6, .6])]))
+    for kind, layout in parts.items():
+        out.append(case("parts", kind, [clip(media="va", layout=layout)], moving, ["layout"]))
+        out += [case("parts", kind + ", " + label, [pair("v", ident)[0], {**pair("v", ident)[1], "layout": layout}], during, ["layout"])
+                for ident, label in names if ident in ("cross", "wipe", "push", "zoom", "iris", "whip", "spin", "dipBlack", "pixelate", "cube", "defocus")]
+        out += [case("parts", kind + ", leaving with " + label, [clip(media="va", length=1.5, layout=layout, transOut=ident, transOutDur=.8)], (24, 30, 36, 43), ["layout"]) for ident, label, *_ in presets.OUTROS if ident in ("cross", "pixelate")]
+        out += [case("parts", kind + ", " + name, [clip(media="b"), clip("d", "va", track="V2", layout=layout, **more)], moving, ["layout", *(n for n in more if n == "fx")])
+                for name, more in (("half seen and fading in", dict(opacity=.6, fadeIn=.6)), ("blur effect", dict(fx=[dict(id="blur", params=dict(radius=1.5))])), ("shake", dict(effect="shake")), ("screen", dict(blend="screen")))]
     film_ = lambda **more: [clip(media="va", length=4., **more)]
     out += [case("speed", "ramp", film_(ramp=[dict(t=0, v=1), dict(t=1.5, v=3, e="smooth"), dict(t=3, v=.5)]), (6, 20, 40, 60, 80), ["ramp"]),
             case("speed", "backwards", film_(rev=True), moving, ["rev"]), case("speed", "freeze", film_(hold=[dict(t=.5, d=.6)]), (8, 18, 28, 40), ["hold"])]
