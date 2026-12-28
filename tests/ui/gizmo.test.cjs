@@ -5,6 +5,8 @@ const ui=f=>fs.readFileSync(path.join(__dirname,'..','..','ui',f),'utf8');
 const measure={font:'',measureText:s=>({width:String(s).length*10})};
 const ctx={window:{devicePixelRatio:1},document:{createElement:()=>({getContext:()=>measure})},Math,JSON};
 ctx.window.window=ctx.window;
+// A clip's own clock: `lasts` stands for a ramp, a freeze or a reversed clip.
+ctx.window.IMKExt={length:c=>c.lasts||(c.out-c.in)/c.speed};
 vm.createContext(ctx);vm.runInNewContext(ui('anim.js'),{window:ctx.window,Math});
 vm.runInContext('window=this.window;'+ui('gizmo.js'),ctx);
 
@@ -49,4 +51,8 @@ const media=(o={})=>({id:'a',mediaId:'m',track:'V1',start:0,in:0,out:5,speed:1,x
 // Clicking empty space clears the selection only once handles were shown; hidden lanes do not hit.
 {const p=panel([media({scale:.25})],['a']);p.gzShown=true;p.gzDown(ev(10,10));assert.strictEqual(JSON.stringify(p.state.sel),'[]')}
 {const p=panel([media()]);p.state.lanes=[{id:'V1',hide:true}];p.gzDown(ev(160,90));assert.strictEqual(JSON.stringify(p.state.sel),'[]')}
+
+// A clip with its own clock can be picked for as long as it shows, not longer.
+{const p=panel([media({lasts:20})]);p.tNow=12;p.gzDown(ev(160,90));assert.strictEqual(JSON.stringify(p.state.sel),'["a"]')}
+{const p=panel([media({lasts:2})]);p.tNow=3;p.gzDown(ev(160,90));assert.strictEqual(JSON.stringify(p.state.sel),'[]')}
 console.log('gizmo ok');

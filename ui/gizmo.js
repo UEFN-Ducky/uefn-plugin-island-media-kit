@@ -9,7 +9,7 @@
 (()=>{
 'use strict';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const clen=c=>(c.out-c.in)/(c.speed||1);
+const clen=c=>window.IMKExt.length(c);
 const fontCss=f=>f==='Geist Mono'?"'Geist Mono', monospace":"'"+(f||'Geist')+"', sans-serif";
 const HANDLE=7,KNOB=26,SNAP=.012;
 const rotate=(px,py,ox,oy,a)=>{const c=Math.cos(a),s=Math.sin(a),dx=px-ox,dy=py-oy;return [ox+dx*c-dy*s,oy+dx*s+dy*c]};
