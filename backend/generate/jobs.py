@@ -202,11 +202,11 @@ def build(api, core, actions, rules=lambda pid, clip_id: {}):
             row = media_row(video, clip.get("mediaId"))
             if not row or row.get("kind") not in ("video", "image"):
                 raise ValueError("This shot has no picture to start from.")
-            return dict(media_id=row["id"], time=round(float(clip["in"]), 3), name=row.get("name", ""), what="first frame of the shot")
+            return dict(media_id=row["id"], time=round(float(clip["in"]), 3), name=row.get("name", ""), what="the first frame of the shot")
         row = media_row(video, wanted)
         if not row or row.get("kind") != "image":
             raise ValueError("reference is first_frame or the media id of a picture in this project.")
-        return dict(media_id=row["id"], time=0., name=row.get("name", ""), what="picture")
+        return dict(media_id=row["id"], time=0., name=row.get("name", ""), what="a picture")
 
     def reference_file(pid, reference):
         if not reference:
@@ -369,7 +369,7 @@ def build(api, core, actions, rules=lambda pid, clip_id: {}):
                            aspect_ratio="", reference="", seed=0, ceiling=0.0, keep=""):
         """The price of making one shot again; nothing is made or sent. clip_id is the timeline clip.
         reference = "first_frame" of the shot, or the media id of a picture. keep = what must stay the same
-        (colours, clothes, light, camera direction); it is remembered for the shot. ceiling = the most it may
+        (colours, clothes, light, camera direction); it is remembered for the shot, " " forgets it. ceiling = the most it may
         cost, in the quote's unit; empty = the quoted price. Returns the job to pass to imk_generate_make."""
         writable()
         pid = core.safe_id(project_id)
@@ -393,8 +393,9 @@ def build(api, core, actions, rules=lambda pid, clip_id: {}):
         if providers.paid(row) and story.get("allow_paid") is False:
             return dict(ok=False, code="local_only", error="This storyboard uses no paid makers. Put your own shot in, or allow paid making for it.")
         shot = shot_of(pid, clip_id)
+        given = bool(keep)  # a blank text means nothing any more, no text means as before
         own = str(keep or "").strip()[:2000]
-        keep = own or (shot or {}).get("keep", "") or story.get("keep", "")
+        keep = own if given else (shot or {}).get("keep", "") or story.get("keep", "")
         picture = reference_of(video, clip, reference)
         lengths = sorted(float(d) for d in providers.capabilities(row, str(model or "")).get("durations") or [])
         if not float(duration or 0) and lengths:  # the shortest one that covers the shot
@@ -413,7 +414,7 @@ def build(api, core, actions, rules=lambda pid, clip_id: {}):
         offer = next(o for o in providers.offers(kind) if o["id"] == row["plugin_id"])
         sends = ["your description" + (" and what must stay the same" if keep else "")]
         if picture:
-            sends.append("one " + picture["what"] + (" (" + picture["name"] + ")" if picture["name"] else ""))
+            sends.append(picture["what"] + (" (" + picture["name"] + ")" if picture["name"] else ""))
         same = json.dumps([clip_id, kind, row["plugin_id"], sent, options, picture], sort_keys=True)
         job = dict(id="g" + uuid.uuid4().hex[:15], project_id=pid, clip_id=clip_id, sequence_id=state.get("seqCur") or state.get("id"),
                    kind=kind, provider=row["plugin_id"], provider_label=label, model=str(model or ""), prompt=prompt, sent_prompt=sent,
@@ -421,7 +422,7 @@ def build(api, core, actions, rules=lambda pid, clip_id: {}):
                    settled=None, charge="none", status="quoted", take=0, created=now(), error="", sends=sends, retention=offer["retention"],
                    request=hashlib.sha256(same.encode()).hexdigest(),
                    rights=dict(origin="generated", provider=label, model=str(model or ""), terms=offer["terms"], made_from=clip.get("mediaId"), note=""))
-        if own:  # what the storyboard says stays with the storyboard
+        if given:  # what the storyboard says stays with the storyboard
             remember_shot(pid, clip_id, own)
         save(job)
         return dict(ok=True, job=view(job), needs_confirm=job["paid"], price_known=cost["amount"] is not None,

@@ -227,6 +227,9 @@ class Shots(unittest.TestCase):
         self.assertEqual([(t["take"], t["in_use"], t["cost"]["text"]) for t in both["items"]], [("A", True, "Original"), ("B", False, "0.40 USD")])
         self.assertEqual((both["before"]["clip_id"], both["after"]["clip_id"], both["spent"]), (self.first, self.last, ["0.40 USD"]))
         self.assertEqual((both["items"][1]["rights"]["provider"], both["items"][1]["rights"]["terms"]), ("Mock Video", "Yours to use"))
+        self.assertEqual(len(self.quote()["job"]["sends"][0].split(" and ")), 2)  # remembered for the shot
+        self.assertEqual(self.quote(keep=" ")["job"]["sends"], ["your description"])
+        self.assertEqual(self.f.takes(clip_id=self.shot)["keep"], "")
         before = self.f.clip(self.shot)
         used = self.f.use(clip_id=self.shot, take="B")
         self.assertTrue(used["ok"], used)
