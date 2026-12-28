@@ -107,7 +107,7 @@ function settings(c,s,clip,e,i,k){const d=FX.BY[e.id],now=c.fxNow(clip),q=FX.val
       side:more.side||(here?'◆':'◇'),sideColor:more.side?'var(--muted)':here?ACC:keyed?'var(--fg)':'var(--muted)',sideTitle,sideLabel:sideTitle+': '+label,onSide:more.onSide||(()=>c.fxKey(clip.id,i,key)),hasSide:more.side!==''}};
   const plain={side:''},rows=[num('mix','Mix','%',FX.mixAt(e,now),1,0,100,1,100,{tip:'How much of this effect is mixed in'})];
   for(const p of d?d.params:[]){const off=p.off?p.off(q):'';
-    if(p.kind==='num')rows.push(num(p.key,p.label,p.unit,q[p.key],p.def,p.lo,p.hi,p.step,1,{off,tip:p.tip,of:p.of}));
+    if(p.kind==='num')rows.push(num(p.key,p.label,p.unit,q[p.key],p.def,p.lo,p.hi,p.step,1,{off,tip:p.tip,of:p.of,...(p.still?plain:{})}));
     else if(p.kind==='choice')rows.push({isChoice:true,label:p.label,title:p.tip||p.label,value:q[p.key],options:p.options.map(([v,label])=>({v,label})),onChange:ev=>c.fxSet(clip.id,i,p.key,ev.target.value)});
     else rows.push({isColor:true,label:p.label,items:[...(p.none?[{c:'transparent',glyph:'⌀',label:'None',full:p.label+' none',ring:q[p.key]?'none':RING,onClick:()=>c.fxSet(clip.id,i,p.key,null)}]:[]),...[...new Set([p.def,...COLORS])].filter(Boolean).map(v=>({c:v,glyph:'',label:v.replace(/^var\(--|\)$/g,''),full:p.label+' '+v.replace(/^var\(--|\)$/g,''),ring:q[p.key]===v?RING:'none',onClick:()=>c.fxSet(clip.id,i,p.key,v)}))]})}
   if(d&&d.seeded)rows.push(num('seed','Pattern','',e.seed==null?1:e.seed,1,1,9999,1,1,{tip:'Each number gives another pattern, the same one every time',side:'↻',sideTitle:'Another pattern',onSide:()=>c.fxSet(clip.id,i,'seed',1+Math.floor(Math.random()*9999))}));

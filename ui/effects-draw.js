@@ -9,8 +9,9 @@
 (()=>{
 'use strict';
 const lim=(v,a,b)=>Math.max(a,Math.min(b,v)),TAU=Math.PI*2;
-// The same whole-number mixing anywhere: 0..1 from a counter and a seed.
-const hash=(n,seed)=>{let x=(Math.imul(n|0,374761393)^Math.imul(seed|0,668265263))>>>0;x=Math.imul(x^(x>>>13),1274126177)>>>0;return((x^(x>>>16))>>>0)/4294967296};
+// 0..1 from a counter and a seed. Whole numbers below 2^53 only: backend/effects/stack.py and the export's
+// own expressions get exactly the same values.
+const PRIME=1000003,hash=(n,seed)=>{let x=(n*7919+seed*104729+17)%PRIME;x=(x*x+x*31+7)%PRIME;x=(x*x+x*17+3)%PRIME;return x/PRIME};
 // Smooth -1..1 noise along t.
 const noise=(t,seed)=>{const i=Math.floor(t),k=t-i,s=k*k*(3-2*k),a=hash(i,seed),b=hash(i+1,seed);return(a+(b-a)*s)*2-1};
 const EASE={linear:k=>k,out:k=>1-Math.pow(1-k,3),in:k=>k*k*k,inOut:k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2};
@@ -21,21 +22,24 @@ function sheet(name,w,h,read){let c=spare[name];if(!c){c=spare[name]=document.cr
   if(c.width!==w||c.height!==h){c.width=w;c.height=h}
   const x=c.ctx;x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';x.imageSmoothingEnabled=true;x.clearRect(0,0,w,h);return c}
 const put=(x,img,filter='none',alpha=1,op='source-over')=>{x.save();x.filter=filter;x.globalAlpha=lim(alpha,0,1);x.globalCompositeOperation=op;x.drawImage(img,0,0);x.restore()};
+// Smaller by averaging: a canvas alone skips pixels when it shrinks a lot, halves never do.
+function shrink(img,W,H,w,h){let k=Math.max(0,Math.floor(Math.log2(Math.min(W/w,H/h)))),from=img,fw=W,fh=H;for(;k>=0;k--){const tw=w*2**k,th=h*2**k,c=sheet('half'+k,tw,th);c.ctx.drawImage(from,0,0,fw,fh,0,0,tw,th);from=c;fw=tw;fh=th}return from}
 // Paint only where the picture is.
 const wash=(x,W,H,color,alpha)=>{x.save();x.globalCompositeOperation='source-atop';x.globalAlpha=lim(alpha,0,1);x.fillStyle=color;x.fillRect(0,0,W,H);x.restore()};
-// A blur that does not darken the edges of the frame: the outermost pixels go on past it.
-function soft(x,img,W,H,r){if(r<.05){x.drawImage(img,0,0);return}
-  const m=Math.ceil(r*3),P=sheet('pad',W+2*m,H+2*m),q=P.ctx;q.imageSmoothingEnabled=false;
+// The picture with its outermost pixels going on past the edges.
+function wider(img,W,H,m){const P=sheet('pad',W+2*m,H+2*m),q=P.ctx;q.imageSmoothingEnabled=false;
   q.drawImage(img,0,0,W,1,m,0,W,m);q.drawImage(img,0,H-1,W,1,m,m+H,W,m);q.drawImage(img,0,0,1,H,0,m,m,H);q.drawImage(img,W-1,0,1,H,m+W,m,m,H);
   for(const[sx,sy,dx,dy]of[[0,0,0,0],[W-1,0,m+W,0],[0,H-1,0,m+H],[W-1,H-1,m+W,m+H]])q.drawImage(img,sx,sy,1,1,dx,dy,m,m);
-  q.drawImage(img,m,m);x.save();x.filter='blur('+r.toFixed(2)+'px)';x.drawImage(P,-m,-m);x.restore()}
+  q.drawImage(img,m,m);return P}
+// A blur that does not darken the edges of the frame.
+function soft(x,img,W,H,r){if(r<.05){x.drawImage(img,0,0);return}const m=Math.ceil(r*3),P=wider(img,W,H,m);x.save();x.filter='blur('+r.toFixed(2)+'px)';x.drawImage(P,-m,-m);x.restore()}
 // Moved, turned and zoomed around a point (fractions of the frame).
 function camera(x,img,W,H,{z=1,dx=0,dy=0,rot=0,px=.5,py=.5,mirror=false}){x.save();x.translate(px*W+dx,py*H+dy);x.rotate(rot);x.scale(z,z);x.translate(-px*W,-py*H);
   if(mirror)for(let i=-1;i<2;i++)for(let j=-1;j<2;j++){if(!i&&!j)continue;x.save();x.translate(i?(i<0?0:2*W):0,j?(j<0?0:2*H):0);x.scale(i?-1:1,j?-1:1);x.drawImage(img,0,0);x.restore()}
   x.drawImage(img,0,0);x.restore()}
 // The three colours of the picture apart: red one way, blue the other, green stays.
-function split(x,img,W,H,dx,dy){const parts=[['rgb(255 0 0)',1],['rgb(0 255 0)',0],['rgb(0 0 255)',-1]];x.save();x.globalCompositeOperation='lighter';
-  for(const[color,way]of parts){const c=sheet('channel',W,H),q=c.ctx;q.drawImage(img,0,0);q.globalCompositeOperation='multiply';q.fillStyle=color;q.fillRect(0,0,W,H);q.globalCompositeOperation='destination-in';q.drawImage(img,0,0);x.drawImage(c,dx*way,dy*way)}
+function split(x,img,W,H,dx,dy){dx=Math.round(dx);dy=Math.round(dy);if(!dx&&!dy){x.drawImage(img,0,0);return}const m=Math.max(Math.abs(dx),Math.abs(dy)),parts=[['rgb(255 0 0)',1],['rgb(0 255 0)',0],['rgb(0 0 255)',-1]];x.save();x.globalCompositeOperation='lighter';
+  for(const[color,way]of parts){const c=sheet('channel',W,H),q=c.ctx;q.drawImage(img,0,0);q.globalCompositeOperation='multiply';q.fillStyle=color;q.fillRect(0,0,W,H);q.globalCompositeOperation='destination-in';q.drawImage(img,0,0);x.drawImage(way?wider(c,W,H,m):c,way?dx*way-m:0,way?dy*way-m:0)}
   x.restore()}
 function shade(x,W,H,color,amount,size){const c=sheet('shade',W,H),q=c.ctx,g=q.createRadialGradient(W/2,H/2,Math.min(W,H)*size/100,W/2,H/2,Math.max(Math.hypot(W,H)/2,Math.min(W,H)*size/100+1));
   q.fillStyle=color;q.fillRect(0,0,W,H);q.globalCompositeOperation='destination-in';g.addColorStop(0,'rgb(0 0 0 / 0)');g.addColorStop(1,'rgb(0 0 0 / 1)');q.fillStyle=g;q.fillRect(0,0,W,H);put(x,c,'none',amount,'source-atop')}
@@ -45,7 +49,8 @@ const rgbOf=color=>{const q=sheet('probe',1,1,true).ctx;q.fillStyle=color;q.fill
 
 // ---- settings ----
 // num: [key, label, unit, default, slider from, to, step, {hard: [lowest, highest], of: 'w'|'h'|'s', tip, off}]
-// `of` names what a % is of (width, height, short edge); off(values) says why a setting does nothing now.
+// `of` names what a % is of (width, height, short edge); off(values) says why a setting does nothing now;
+// still: one value for the whole clip, no keyframes. backend/effects/registry.py is the same list (test_effects.py compares them).
 const N=(key,label,unit,def,lo,hi,step,more={})=>({kind:'num',key,label,unit,def,lo,hi,step,hard:[lo,hi],...more});
 const C=(key,label,def,options,more={})=>({kind:'choice',key,label,def,options,...more});
 const K=(key,label,def,none,more={})=>({kind:'color',key,label,def,none:!!none,...more});
@@ -81,7 +86,7 @@ const LIST=[
 
  {id:'glow',label:'Glow',group:'light',find:'bloom shine soft',at:.5,show:{threshold:.35,intensity:1},
   params:[N('threshold','From brightness','',.75,0,1,.01),N('knee','Softness','',.1,0,.5,.01,{hard:[0,1]}),N('radius','Radius','%',1.5,0,10,.1,{hard:[0,40],of:'s'}),N('intensity','Strength','',.5,0,2,.05,{hard:[0,8]}),K('tint','Tint',null,true),N('protect','Keep highlights','%',100,0,100,1,{tip:'Lower lets bright parts burn out to white'})],
-  draw(x,A,q,o){x.drawImage(A,0,0);if(q.intensity<=0)return;const w=Math.max(1,Math.round(o.W/4)),h=Math.max(1,Math.round(o.H/4)),B=sheet('bright',w,h,true),b=B.ctx;b.drawImage(A,0,0,w,h);
+  draw(x,A,q,o){x.drawImage(A,0,0);if(q.intensity<=0)return;const w=Math.max(1,Math.round(o.W/4)),h=Math.max(1,Math.round(o.H/4)),B=sheet('bright',w,h,true),b=B.ctx;b.drawImage(shrink(A,o.W,o.H,w,h),0,0);
    // Brightness becomes coverage, so a glow around text stays clean on dark and on light.
    const d=b.getImageData(0,0,w,h),p=d.data,tint=q.tint?rgbOf(q.tint):null,lo=q.threshold-q.knee,wide=Math.max(.001,2*q.knee);
    for(let i=0;i<p.length;i+=4){if(!p[i+3])continue;const L=(.2126*p[i]+.7152*p[i+1]+.0722*p[i+2])/255,k=L<=lo?0:L>=lo+wide?1:(L-lo)/wide;if(tint){p[i]=tint[0]*L;p[i+1]=tint[1]*L;p[i+2]=tint[2]*L}p[i+3]*=k}
@@ -99,7 +104,7 @@ const LIST=[
   params:[N('strength','Strength','%',20,0,100,1,{hard:[0,1000]}),N('rate','Per second','',1,.1,8,.1,{hard:[.01,60]})],
   draw(x,A,q,o){put(x,A,'brightness('+(1+q.strength/100*Math.max(0,Math.sin(o.t*q.rate*TAU)))+')')}},
  {id:'vignette',label:'Vignette',group:'light',find:'dark corners edges',at:.5,
-  params:[N('amount','Strength','%',75,0,100,1),N('size','Clear center','%',30,0,80,1,{hard:[0,100],of:'s'}),K('color','Color','var(--bg)')],
+  params:[N('amount','Strength','%',75,0,100,1),N('size','Clear center','%',30,0,80,1,{hard:[0,100],of:'s',still:true}),K('color','Color','var(--bg)')],
   draw(x,A,q,o){x.drawImage(A,0,0);shade(x,o.W,o.H,q.color,q.amount/100,q.size)}},
 
  {id:'bw',label:'Black & white',group:'color',find:'mono grey gray desaturate',at:.5,params:[N('amount','Strength','%',100,0,100,1),N('contrast','Contrast','%',100,50,200,1,{hard:[0,800]})],
@@ -118,11 +123,11 @@ const LIST=[
  {id:'blurIn',label:'Focus in',group:'focus',find:'focus pull rack sharpen start',at:.15,params:[N('radius','Starts at','%',1.1,0,8,.05,{hard:[0,30],of:'s'}),N('time','Sharp after','s',.6,.05,4,.05,{hard:[.02,600]})],
   draw(x,A,q,o){soft(x,A,o.W,o.H,q.radius/100*o.S*Math.max(0,1-o.t/q.time))}},
  {id:'pixelate',label:'Pixelate',group:'focus',find:'mosaic blocks censor',at:.5,params:[N('size','Block size','%',6.25,.3,25,.05,{hard:[.1,100],of:'w'})],
-  draw(x,A,q,o){const s=Math.max(1,q.size/100*o.W),w=Math.max(1,Math.ceil(o.W/s)),h=Math.max(1,Math.ceil(o.H/s)),P=sheet('blocks',w,h);P.ctx.drawImage(A,0,0,o.W,o.H,0,0,o.W/s,o.H/s);x.save();x.imageSmoothingEnabled=false;x.drawImage(P,0,0,w,h,0,0,w*s,h*s);x.restore()}},
+  draw(x,A,q,o){const s=Math.max(1,q.size/100*o.W),w=Math.max(1,Math.round(o.W/s)),h=Math.max(1,Math.round(o.H/s)),P=shrink(A,o.W,o.H,w,h);x.save();x.imageSmoothingEnabled=false;x.drawImage(P,0,0,o.W,o.H);x.restore()}},
 
- {id:'grain',label:'Film grain',group:'analog',find:'noise texture iso',seeded:true,at:.5,show:{strength:25},params:[N('strength','Strength','%',9,0,60,1,{hard:[0,100]}),N('size','Size','%',.15,.08,1,.01,{hard:[.05,5],of:'s'}),N('rate','Changes per second','',24,1,60,1,{hard:[0,120]})],
-  draw(x,A,q,o){x.drawImage(A,0,0);const k=Math.floor(o.t*q.rate),z=q.size/100*o.S,fill=x.createPattern(speckles(),'repeat');fill.setTransform(new DOMMatrix([z,0,0,z,-Math.floor(hash(k*2,o.seed)*256)*z,-Math.floor(hash(k*2+1,o.seed)*256)*z]));wash(x,o.W,o.H,fill,q.strength/100)}},
- {id:'vhs',label:'VHS',group:'analog',find:'tape scanlines retro tracking',at:.6,params:[N('saturation','Saturation','%',130,0,300,1,{hard:[0,800]}),N('contrast','Contrast','%',110,50,200,1,{hard:[0,800]}),N('lines','Line strength','%',20,0,100,1),N('gap','Line spacing','%',.55,.2,4,.05,{hard:[.1,50],of:'h'}),N('band','Band strength','%',12,0,100,1),N('roll','Band speed','/s',.35,-2,2,.05,{hard:[-30,30],off:q=>q.band?'':'The band is at 0%'}),N('tall','Band height','%',4,1,40,1,{hard:[.1,100],of:'h',off:q=>q.band?'':'The band is at 0%'})],
+ {id:'grain',label:'Film grain',group:'analog',find:'noise texture iso',seeded:true,at:.5,show:{strength:25},params:[N('strength','Strength','%',9,0,60,1,{hard:[0,100]}),N('size','Size','%',.15,.1,1,.01,{hard:[.1,5],of:'s',still:true}),N('rate','Changes per second','',24,1,60,1,{hard:[0,120]})],
+  draw(x,A,q,o){x.drawImage(A,0,0);const k=Math.floor(o.t*q.rate),z=Math.max(1,q.size/100*o.S),at=n=>-Math.round(Math.floor(hash(k*2+n,o.seed)*256)*z),fill=x.createPattern(speckles(),'repeat');fill.setTransform(new DOMMatrix([z,0,0,z,at(0),at(1)]));wash(x,o.W,o.H,fill,q.strength/100)}},
+ {id:'vhs',label:'VHS',group:'analog',find:'tape scanlines retro tracking',at:.6,params:[N('saturation','Saturation','%',130,0,300,1,{hard:[0,800]}),N('contrast','Contrast','%',110,50,200,1,{hard:[0,800]}),N('lines','Line strength','%',20,0,100,1),N('gap','Line spacing','%',.55,.2,4,.05,{hard:[.1,50],of:'h',still:true}),N('band','Band strength','%',12,0,100,1),N('roll','Band speed','/s',.35,-2,2,.05,{hard:[-30,30],off:q=>q.band?'':'The band is at 0%'}),N('tall','Band height','%',4,1,40,1,{hard:[.1,100],of:'h',still:true,off:q=>q.band?'':'The band is at 0%'})],
   draw(x,A,q,o){put(x,A,'saturate('+q.saturation/100+') contrast('+q.contrast/100+')');const g=Math.max(2,q.gap/100*o.H);x.save();x.globalCompositeOperation='source-atop';x.globalAlpha=q.lines/100;x.fillStyle='var(--bg)';if(q.lines)for(let y=0;y<o.H;y+=g)x.fillRect(0,y,o.W,g/2);
    if(q.band){const y=(((o.t*q.roll)%1)+1)%1*o.H,h=q.tall/100*o.H;x.globalAlpha=q.band/100;x.fillStyle='var(--fg-inverse)';x.fillRect(0,y,o.W,h);x.fillRect(0,y-o.H,o.W,h)}x.restore()}},
  {id:'letterbox',label:'Letterbox',group:'analog',find:'cinema bars widescreen black',at:.5,params:[N('size','Bar height','%',12.55,0,40,.05,{hard:[0,50],of:'h'}),K('color','Color','var(--bg)')],
@@ -131,8 +136,8 @@ const LIST=[
  {id:'glitch',label:'Glitch',group:'digital',find:'error broken signal slices',seeded:true,at:.05,show:{chance:100,shift:6,split:1},
   params:[N('bands','Bands','',6,1,30,1,{hard:[0,100]}),N('shift','Offset','%',1.2,0,20,.1,{hard:[0,100],of:'w'}),N('split','Color split','%',.2,0,3,.05,{hard:[0,50],of:'w'}),N('chance','How often','%',55,0,100,1),N('rate','Changes per second','',10,1,30,1,{hard:[.05,120]}),N('time','Stops after','s',0,0,5,.1,{hard:[0,600],tip:'0 keeps going'})],
   draw(x,A,q,o){const k=Math.floor(o.t*q.rate);if(q.time>0&&o.t>=q.time||hash(k,o.seed)>=q.chance/100){x.drawImage(A,0,0);return}
-   const B=sheet('bands',o.W,o.H),b=B.ctx;b.drawImage(A,0,0);for(let i=0;i<Math.round(q.bands);i++){const r=j=>hash(k*1009+i*3+j,o.seed+1),h=Math.max(1,(.02+.08*r(1))*o.H),y=r(0)*(o.H-h);b.clearRect(0,y,o.W,h);const d=(r(2)*2-1)*q.shift/100*o.W;for(const e of[d,d-Math.sign(d||1)*o.W])b.drawImage(A,0,y,o.W,h,e,y,o.W,h)}
-   if(q.split>0)split(x,B,o.W,o.H,q.split/100*o.W,0);else x.drawImage(B,0,0)}},
+   const B=sheet('bands',o.W,o.H),b=B.ctx;b.drawImage(A,0,0);for(let i=0;i<Math.round(q.bands);i++){const r=j=>hash(k*1009+i*3+j,o.seed+1),h=Math.max(1,Math.round((.02+.08*r(1))*o.H)),y=Math.floor(r(0)*(o.H-h)),d=Math.round((r(2)*2-1)*q.shift/100*o.W);b.clearRect(0,y,o.W,h);for(const e of[d,d-Math.sign(d||1)*o.W])b.drawImage(A,0,y,o.W,h,e,y,o.W,h)}
+   split(x,B,o.W,o.H,q.split/100*o.W,0)}},
  {id:'chroma',label:'RGB split',group:'digital',find:'chromatic aberration color fringe',at:.5,show:{shift:2},params:[N('shift','Offset','%',.55,0,5,.05,{hard:[0,50],of:'w'}),N('angle','Angle','°',0,-180,180,1,{hard:[-3600,3600],off:q=>q.shift?'':'The offset is 0'})],
   draw(x,A,q,o){const a=q.angle*Math.PI/180,d=q.shift/100*o.W;split(x,A,o.W,o.H,Math.cos(a)*d,Math.sin(a)*d)}},
  {id:'mirror',label:'Mirror',group:'digital',find:'reflect symmetry flip half',at:.5,params:[C('side','Keep','left',[['left','Left'],['right','Right'],['top','Top'],['bottom','Bottom']])],
@@ -147,7 +152,7 @@ function fromOld(name){const o=OLD[name],id=Array.isArray(o)?o[0]:name;if(!BY[id
 // ---- evaluating and drawing a stack ----
 const keyed=(e,key)=>(e.anim||[]).some(k=>typeof k[key]==='number');
 function at(e,key,p,def){return keyed(e,key)&&window.IMKAnim?window.IMKAnim.value(e.anim,key,p):def}
-function values(e,p){const d=BY[e.id],q={};if(!d)return q;for(const s of d.params){let v=e.params&&e.params[s.key]!==undefined?e.params[s.key]:s.def;if(s.kind==='num'){v=at(e,s.key,p,v);v=Number.isFinite(+v)?lim(+v,s.hard[0],s.hard[1]):s.def}else if(s.kind==='choice'&&!s.options.some(o=>o[0]===v))v=s.def;q[s.key]=v}return q}
+function values(e,p){const d=BY[e.id],q={};if(!d)return q;for(const s of d.params){let v=e.params&&e.params[s.key]!==undefined?e.params[s.key]:s.def;if(s.kind==='num'){if(!s.still)v=at(e,s.key,p,v);v=Number.isFinite(+v)?lim(+v,s.hard[0],s.hard[1]):s.def}else if(s.kind==='choice'&&!s.options.some(o=>o[0]===v))v=s.def;q[s.key]=v}return q}
 const mixAt=(e,p)=>lim(at(e,'mix',p,e.mix==null?1:+e.mix),0,1);
 function span(e,len){const a=lim(+e.start||0,0,len),b=e.end==null?len:lim(+e.end,a,len);return[a,b]}
 function active(e,p,len){if(!e||e.on===false||!BY[e.id])return false;const[a,b]=span(e,len);return p>=a&&p<b}

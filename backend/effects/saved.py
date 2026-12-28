@@ -3,13 +3,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 import hashlib
-import json
 import threading
+
+from . import stack
 
 PRESET = "effects.preset."
 FAVORITES = "effects.favorites"
-KEYS = {"id", "on", "mix", "params", "seed", "start", "end", "anim"}
-MAX_EFFECTS, MAX_PRESETS, MAX_BYTES = 16, 200, 65536
+MAX_PRESETS = 200
 
 
 def clean_name(name) -> str:
@@ -20,17 +20,9 @@ def clean_name(name) -> str:
 
 
 def check_stack(fx) -> list:
-    if not isinstance(fx, list) or not 0 < len(fx) <= MAX_EFFECTS:
-        raise ValueError("A preset holds 1 to %d effects." % MAX_EFFECTS)
-    for entry in fx:
-        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]:
-            raise ValueError("Every effect needs an id.")
-        unknown = set(entry) - KEYS
-        if unknown:
-            raise ValueError("Unknown effect field: " + ", ".join(sorted(map(str, unknown))))
-    if len(json.dumps(fx)) > MAX_BYTES:
-        raise ValueError("This stack is too large to save.")
-    return deepcopy(fx)
+    if not fx:
+        raise ValueError("A preset holds 1 to %d effects." % stack.MAX_EFFECTS)
+    return stack.check(fx, known=False)
 
 
 def preset_key(name: str) -> str:
