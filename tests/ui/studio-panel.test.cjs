@@ -17,19 +17,29 @@ const calls=[];const answers={
   imk_record_settings:()=>({ok:true,settings:{fps:60,max_seconds:0,replay_seconds:45,audio:'auto',countdown:0,folder:'',height:0,encoder:'auto',quality:'standard',cursor:true,split_minutes:7,split_mb:0,keep_days:30,keep_gb:50},choices:{encoder:['auto','h264_nvenc'],quality:['low','standard','high','max']}}),
   imk_capture_windows:()=>({ok:true,note:'',windows:[{id:'win:1',title:'Demo',app:'demo.exe',w:800,h:600,minimized:false,thumb:'data:image/jpeg;base64,AA',note:''},{id:'win:2',title:'Demo',app:'demo.exe',w:640,h:480,minimized:false,thumb:'',note:''},{id:'win:3',title:'Notes',app:'notes.exe',w:0,h:0,minimized:true,thumb:'',note:'Minimized. Open it to capture it.'}]}),
   imk_capture_levels:()=>({ok:true,sources:[{id:'app',kind:'app',label:'App',available:true,reason:'',peak_db:-12.2,rms_db:-20},{id:'desktop',kind:'desktop',label:'Desktop',available:true,reason:'',peak_db:-90,rms_db:-90},{id:'mic',kind:'mic',label:'Default microphone',available:true,reason:'',peak_db:null,rms_db:null},{id:'mic:h1',kind:'mic',label:'Headset',available:true,reason:'',peak_db:null,rms_db:null}]}),
-  imk_stream_targets:()=>({ok:true,targets:[{service:'youtube',label:'YouTube',enabled:false,server:'rtmps://a',has_key:true},{service:'twitch',label:'Twitch',enabled:false,server:'rtmps://b',has_key:false}]}),
+  imk_stream_targets:()=>({ok:true,targets:[{service:'youtube',label:'YouTube',enabled:false,server:'rtmps://a',has_key:true},{service:'twitch',label:'Twitch',enabled:false,server:'rtmps://b',has_key:false},{service:'kick',label:'Kick',enabled:false,server:'rtmps://c',has_key:true}]}),
   imk_limits_get:()=>({ok:true,limits:{stream:{max_s:43200,max_h:1080,fps:30,mb:0,jobs:1}}}),
   imk_stream_target_set:p=>({ok:true,target:{service:p.service,enabled:p.enabled}}),
-  imk_stream_status:()=>({ok:true,state:'live',health:'good',fps:30,bitrate_kbps:6160,dropped_frames:2,reconnects:1,uptime_s:9,targets:[{name:'youtube',state:'live'}]}),
+  imk_stream_status:()=>({ok:true,state:'offline',services:[],upload_kbps:0}),
+  imk_stream_options:p=>({ok:true,options:{share:p.share||'auto',max_kbps:p.max_kbps||{},audio:null,mic:null,game_gain_db:0},sound_choices:{app:true,desktop:true,mics:[{id:'h1',name:'Headset'}],note:''}}),
+  imk_stream_profiles:p=>{const fps=+p.preset.split('p')[1],most={youtube:12000,kick:8000,twitch:6000},rate=fps===60?9000:6000,services=p.services.map(x=>({service:x,width:1920,height:1080,fps,video_kbps:Math.min(rate,most[x]),audio_kbps:160,limit_kbps:most[x],limit_known:true,note:'',problems:[]}));
+    const up=services.reduce((n,r)=>n+r.video_kbps+160,0);return{ok:true,services,encodes:[],upload_kbps:up,upload_needed_kbps:Math.round(up*1.25)}},
+  imk_stream_preview:p=>p.on===false?{ok:true,running:false,live:false,picture:''}:{ok:true,running:true,live:!p.source,picture:'data:image/jpeg;base64,AA',program:program('Window')},
+  imk_stream_audio:p=>{Object.assign(voice,p.mic!=null?{mic:p.mic===true?'default':p.mic||''}:{},p.muted!=null?{muted:p.muted}:{},p.mic_gain_db!=null?{mic_gain_db:p.mic_gain_db}:{});return{ok:true,...voice,sounds:[]}},
+  imk_stream_level:p=>({ok:true,sound:p}),imk_stream_privacy:p=>({ok:true,program:{...program('Window'),privacy:p.on?'Hidden by you.':''}}),
+  imk_scene_list:()=>({ok:true,scenes:scenes}),imk_scene_switch:p=>({ok:true,scene:p.name,message:'Viewers see Break.'}),imk_scene_save:p=>({ok:true,scene:p.scene,scenes}),imk_scene_delete:()=>({ok:true,scenes}),
+  imk_scene_devices:()=>({ok:true,cameras:[{device:'Cam',label:'Cam'}],windows:[{id:'win:1',title:'Demo'}],sound:{}}),
   imk_stream_start:()=>({ok:true,message:'Live to youtube.'}),imk_stream_stop:()=>({ok:true,message:'Stream ended.'})};
-let jobs=[],timers=[];
+let jobs=[],timers=[];const heardKeys=[],voice={mic:'',muted:false,mic_gain_db:0,game_gain_db:0};
+const scenes=[{id:'live',name:'Live',kind:'live',sources:[{id:'screen',kind:'screen'}]},{id:'break',name:'Break',kind:'break',sources:[{id:'text',kind:'text',text:'Back in a moment',x:.5,y:.5}]},{id:'privacy',name:'Privacy',kind:'privacy',sources:[]}];
+const program=scene=>({scene,privacy:'',problem:'',sounds:[{id:'app',label:'App',kind:'app',mute:false,peak_db:-12,silent:false,clipping:false,error:''},...(voice.mic?[{id:'mic',label:'Mic',kind:'mic',mute:voice.muted,peak_db:-20,silent:false,clipping:false,error:''}]:[])],master:{id:'master',label:'master',kind:'',mute:false,peak_db:-10,silent:false,clipping:false,error:''}});
 const IMK={attach(){},detach(){},errorSummary:e=>({message:String(e&&e.message||e)}),hue:()=>'#333',alpha:()=>'#333',artwork:{ensureSoon(){}},hidden:false,
   projects:{put:async p=>p,variant:async()=>true,idle:async()=>{calls.push(['idle'])},refresh:async()=>{calls.push(['refresh'])}},
   voice:{voices:async()=>({voices:[],default:''})},host:async()=>{throw Error('unknown method')},
   rpc:async(m,p)=>{calls.push([m,p]);if(m==='imk_motion_frame_claim')return{ok:true,job:jobs.shift()||null};if(m==='imk_motion_frame_put')return{ok:true};
     if(!answers[m])throw Error('unexpected '+m);return answers[m](p||{})}};
 const ctx={console,setTimeout:fn=>timers.push(fn),clearTimeout(){},setInterval:()=>7,clearInterval(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance:{now:()=>Date.now()},URL:{createObjectURL:()=>'blob:x'},btoa:s=>Buffer.from(s,'binary').toString('base64'),
-  React:{Component:RC,createRef:()=>({current:null}),createElement:()=>null},ReactDOM:{createRoot:()=>({render(){}})},document:{getElementById:()=>({}),body:{getAttribute(){},setAttribute(){}}},IMKTemplate:{render:()=>null},IMK,addEventListener(){},removeEventListener(){}};
+  React:{Component:RC,createRef:()=>({current:null}),createElement:()=>null},ReactDOM:{createRoot:()=>({render(){}})},document:{getElementById:()=>({}),body:{getAttribute(){},setAttribute(){}}},IMKTemplate:{render:()=>null},IMK,addEventListener(type,fn){if(type==='keydown')heardKeys.push(fn)},removeEventListener(){}};
 ctx.window=ctx;vm.createContext(ctx);vm.runInContext(code,ctx);
 const tick=async()=>{for(let i=0;i<6;i++)await new Promise(r=>setImmediate(r))};
 const c=new ctx.window.IMKComponent({});c.draw=()=>{};c.queue=()=>{};c.zoomFit=()=>{};c.toast=m=>{c.toasted=m};
@@ -80,8 +90,8 @@ const did=m=>calls.filter(x=>x[0]===m);
   assert.equal(R().stHasOwn,false,'changes were for that take only');assert.equal(R().stRecs[0].replayLabel,'Save last 90 s');
   await R().stRecs[0].onReplay();assert.deepEqual(last('imk_record_save_replay'),{record_id:'r1',seconds:90,project_id:'p'});assert.match(c.toasted,/90 s added/);
   await R().stRecs[0].onStop();assert.deepEqual(last('imk_record_stop'),{record_id:'r1',project_id:'p'});
-  c.stStreamThis({id:'r1',target:'window'});assert.equal(c.state.stSourceWindow,'Demo');
-  c.stStreamThis({id:'other',target:'window'});assert.equal(c.state.stSourceKind,'window');assert.equal(c.state.stSourceWindow,'','an unknown title stays empty');c.setState({lTab:'record'});
+  c.stStreamThis({id:'r1',target:'window'});assert.deepEqual(c.state.stLiveWin,{id:'win:2',title:'Demo'},'the same window, not one with the same title');
+  c.stStreamThis({id:'other',target:'window'});assert.equal(c.state.stSourceKind,'window');assert.equal(c.state.stLiveWin,null,'an unknown window stays open');await tick();c.setState({lTab:'record'});
   const wins=answers.imk_capture_windows;answers.imk_capture_windows=()=>({ok:true,windows:[],note:''});await c.stWinLoad();assert.equal(c.state.stRecWin,null);assert.match(R().stWinNote,/was closed/);answers.imk_capture_windows=wins;
   // 3c. Sound: a level per source; app and desktop never together; a screen has no app sound; a lost microphone is said.
   await c.stWinLoad();R().stWins[0].onPick();c.stOpened='record';await c.stLevelPoll();assert.deepEqual(last('imk_capture_levels'),{window:'win:1',sound:'app'});
@@ -133,25 +143,61 @@ const did=m=>calls.filter(x=>x[0]===m);
     IMK.hidden=false;timers.pop()();await tick();assert.equal(did(rpc).length,n+1,tab+' polls again')}
   c.setState({lTab:'live'});timers=[];let heard=did('imk_capture_levels').length;c.stLevelPoll();await tick();assert.equal(did('imk_capture_levels').length,heard,'nobody listens after the tab was left');assert.equal(timers.length,0);
   answers.imk_record_list=oldList;c.stOpened=null;c.stStreamThis({id:'x',target:'uefn'});
-  // 4. Go Live: targets + limits load, key notes, toggle, the limit stops 1080p60, then live with source and overlay.
-  panel('live');await tick();bk=panel('live');
-  assert.equal(bk.stTargets.length,2);assert.equal(bk.stTargets[0].keyNote,'Key saved');assert.match(bk.stTargets[1].keyNote,/Settings/);
-  bk.stTargets[0].toggle();await tick();assert.deepEqual(did('imk_stream_target_set')[0][1],{service:'youtube',enabled:true});assert.equal(panel('live').stTargets[0].onLabel,'On');
-  assert.equal(panel('live').stHealth,'good · 30 fps · 6160 kbps');assert.deepEqual(panel('live').stStats.map(x=>x.v),['2','1','9 s']);
-  const stops=()=>panel('live').stPlanStops.map(x=>x.text).join(' | '),started=()=>did('imk_stream_start').length;
-  answers.imk_stream_status=()=>({ok:true,state:'offline'});c.stLivePoll();await tick();
-  panel('live').stPresets[2].onClick();panel('live').stGoLive();assert.match(stops(),/30 fps/);await panel('live').stStartLive();assert.equal(started(),0,'over the limit never starts');
-  panel('live').stCancelReview();panel('live').stPresets[1].onClick();panel('live').stOnOverlayPath({target:{value:'C:/o.webm'}});
-  await panel('live').stStartLive();assert.equal(started(),0,'nothing starts without the review');
-  // 4b. Go live only shows what will be sent; Start sends exactly that.
-  panel('live').stGoLive();assert.equal(started(),0);bk=panel('live');assert.equal(bk.stReview,true);assert.equal(bk.stAsk,false);
-  assert.deepEqual(Object.fromEntries(bk.stPlanLines.map(x=>[x.k,x.v])),{Picture:'Only the window “Unreal Editor for Fortnite”',Sound:'The sound of that app, and a microphone if one is set for streaming',Overlay:'C:/o.webm',Quality:'1080p30, 6,000 kbps','Sent to':'YouTube',Upload:'6.2 Mbps'});
-  bk.stOnSourceWindow({target:{value:''}});assert.match(stops(),/title of the window/);assert.equal(panel('live').stCantStart,true);await panel('live').stStartLive();assert.equal(started(),0,'an empty window never becomes the desktop');
-  panel('live').stOnSourceWindow({target:{value:'Unreal Editor for Fortnite'}});
-  c.setState(st=>({stTargets:[...st.stTargets,{service:'kick',label:'Kick',enabled:true,has_key:true}],stLimits:{},stPreset:'1080p60'}));assert.match(stops(),/Kick takes at most 8,000 kbps/);
-  c.setState({stPreset:'1080p30'});assert.equal(stops(),'');c.setState(st=>({stTargets:st.stTargets.map(t=>t.service==='twitch'?{...t,enabled:true}:t)}));assert.match(stops(),/Twitch has no stream key/);
-  c.setState(st=>({stTargets:st.stTargets.map(t=>t.service==='twitch'?{...t,enabled:false}:t)}));await panel('live').stStartLive();
-  assert.deepEqual(did('imk_stream_start')[0][1],{preset:'1080p30',source:{kind:'screen',window:'Unreal Editor for Fortnite'},overlay:{path:'C:/o.webm',x:0,y:0},services:['youtube','kick']});assert.equal(panel('live').stReview,false);
+  // 4. Go Live: services, settings per service, sound and scenes load; nothing is shown or listened to yet.
+  const L=()=>panel('live'),stops=()=>L().stPlanStops.map(x=>x.text).join(' | '),started=()=>did('imk_stream_start').length,look=async()=>{await c.stPrevPoll();await tick()};
+  L();await tick();bk=L();assert.equal(c.state.stSourceKind,'uefn');assert.equal(did('imk_stream_preview').length,0,'no picture is made before Go live');
+  assert.equal(bk.stTargets.length,3);assert.equal(bk.stTargets[0].keyNote,'Key saved');assert.match(bk.stTargets[1].keyNote,/Settings/);
+  await bk.stTargets[0].toggle();await L().stTargets[2].toggle();await tick();assert.deepEqual(did('imk_stream_target_set')[0][1],{service:'youtube',enabled:true});
+  assert.deepEqual(last('imk_stream_profiles'),{preset:'1080p30',services:['youtube','kick']});assert.equal(L().stTargets[2].gets,'Gets 1920×1080, 30 fps, 6,000 kbps (limit 8,000)');
+  // 4a. The limit of the settings and a missing pick stop it.
+  L().stPresets[2].onClick();await tick();L().stGoLive();assert.match(stops(),/30 fps/);await L().stStartLive();assert.equal(started(),0);c.setState({stLimits:{}});await tick();
+  assert.equal(L().stTargets[2].gets,'Gets 1920×1080, 60 fps, 8,000 kbps (limit 8,000)');await L().stCancelReview();assert.deepEqual(last('imk_stream_preview'),{on:false});
+  L().stSources[3].onClick();await tick();L().stGoLive();let looks=did('imk_stream_preview').length;await look();assert.match(stops(),/Pick the window/);assert.equal(did('imk_stream_preview').length,looks,'no pick, no picture');await L().stStartLive();assert.equal(started(),0,'an open window choice never becomes the desktop');
+  // 4b. Start waits for the picture of exactly this choice, then sends exactly this choice, never an empty source.
+  assert.deepEqual(L().stLiveWins.map(w=>w.title),['Demo','Demo','Notes']);let hold;const show=answers.imk_stream_preview;answers.imk_stream_preview=p=>p.on===false?show(p):new Promise(ok=>{hold=()=>ok(show(p))});
+  L().stLiveWins[1].onPick();L().stOnOverlayPath(pick('C:/o.webm'));const first=look();await tick();assert.equal(L().stPlanWait,'Making the picture…');assert.equal(L().stCantStart,true);await L().stStartLive();assert.equal(started(),0);
+  hold();await first;answers.imk_stream_preview=show;assert.deepEqual(last('imk_stream_preview'),{preset:'1080p60',source:{kind:'window',window:'win:2'},overlay:{path:'C:/o.webm',x:0,y:0}});
+  bk=L();assert.equal(bk.stHasPic,true);assert.equal(bk.stCantStart,false,stops()+bk.stPlanWait);
+  assert.deepEqual(Object.fromEntries(bk.stPlanLines.map(x=>[x.k,x.v])),{Picture:'Only the window “Demo”',Sound:'The sound of that app, no microphone',Overlay:'C:/o.webm',YouTube:'1080p60, 9,000 kbps',Kick:'1080p60, 8,000 kbps','Seen by':'Set at each service: check there who can watch',Upload:'17.3 Mbps. Have 21.6 Mbps free'});
+  bk.stOnOverlayPath(pick(''));assert.equal(L().stHasPic,false,'the old picture is not shown for a new choice');assert.equal(L().stCantStart,true);await look();assert.equal(L().stCantStart,false);
+  await L().stTargets[1].toggle();await tick();assert.match(stops(),/Twitch has no stream key/);await L().stTargets[1].toggle();await tick();
+  answers.imk_stream_preview=()=>{throw Error('That window is minimized.')};await look();assert.match(stops(),/minimized/);assert.equal(L().stCantStart,true);answers.imk_stream_preview=show;await look();
+  // 4c. The microphone: picked, muted and named in the review; every sound has a level.
+  assert.deepEqual(L().stMicOpts.map(o=>o.label),['No microphone','Default microphone','Headset']);await L().stOnMic(pick('h1'));assert.deepEqual(last('imk_stream_audio'),{mic:'h1'});assert.equal(L().stMic,'h1');assert.match(L().stPlanLines[1].v,/, your microphone$/);
+  await L().stMicMute();assert.deepEqual(last('imk_stream_audio'),{muted:true});assert.match(L().stPlanLines[1].v,/microphone \(muted\)/);await L().stOnMicGain(pick('6'));assert.deepEqual(last('imk_stream_audio'),{mic_gain_db:6});
+  assert.deepEqual(L().stLiveSounds.map(x=>[x.label,x.note,x.muteLabel]),[['App','-12 dB','Mute'],['Mic','Muted','Unmute'],['Everything','-10 dB','Mute']]);
+  await L().stLiveSounds[1].onMute();assert.deepEqual(last('imk_stream_audio'),{muted:false},'the microphone keeps its mute for the next stream');await L().stLiveSounds[0].onMute();assert.deepEqual(last('imk_stream_level'),{id:'app',mute:true});
+  // 4d. Start answers late; the state shows meanwhile and End works while it connects.
+  let up;const begin=answers.imk_stream_start;answers.imk_stream_start=()=>new Promise((_,bad)=>{up=()=>bad(Error('Not live. The stream ended.'))});answers.imk_stream_status=()=>({ok:true,state:'starting',services:[]});
+  const going=L().stStartLive();await tick();assert.equal(L().stHealth,'Connecting…');assert.equal(L().stLive,true);assert.equal(L().stCantEnd,false);await L().stStopLive();assert.equal(did('imk_stream_stop').length,1);up();await going;assert.equal(c.state.stError,'','ending it yourself is no error');
+  answers.imk_stream_start=begin;answers.imk_stream_status=()=>({ok:true,state:'offline',services:[]});await c.stLivePoll();L().stGoLive();await look();
+  answers.imk_stream_status=()=>({ok:true,state:'live',health:'degraded',fps:60,upload_kbps:7900,upload_needed_kbps:21650,dropped_frames:2,reconnects:1,uptime_s:69,program:program('Window'),services:[{name:'kick',state:'live',bitrate_kbps:7900,health:'good',reason:'',dropped:0,reconnects:0},{name:'youtube',state:'reconnecting',bitrate_kbps:0,health:'bad',reason:'No connection.',dropped:2,reconnects:1}]});
+  await L().stStartLive();assert.deepEqual(last('imk_stream_start'),{preset:'1080p60',source:{kind:'window',window:'win:2'},overlay:null,services:['youtube','kick']});
+  // 4e. Live: the sent picture, health per service, stats.
+  await look();bk=L();assert.deepEqual(last('imk_stream_preview'),{},'while live only the sent frame is asked for');assert.equal(bk.stPicNote,'What viewers get now');assert.equal(bk.stHealth,'A service is down · 60 fps · 7,900 kbps');
+  assert.deepEqual(bk.stServices.map(x=>[x.name,x.text,x.reason,x.color]),[['Kick','7,900 kbps, good','','var(--green)'],['YouTube','Reconnecting…','No connection.','var(--red)']]);assert.deepEqual(bk.stStats.map(x=>x.v),['1:09','2','1','21.6 Mbps']);
+  // 4f. Scenes: a button switches, by cut or fade; Privacy hides at once.
+  assert.deepEqual(bk.stSceneBtns.map(x=>x.label),['Live','Break','Privacy']);bk.stFades[1].onClick();await L().stSceneBtns[1].onClick();assert.deepEqual(last('imk_scene_switch'),{name:'break',transition:'fade',seconds:.5});
+  await L().stSceneBtns[2].onClick();assert.deepEqual(last('imk_stream_privacy'),{on:true});
+  // 4g. Ctrl+Shift+H hides from any tab, also while typing; it never shows again by itself.
+  c.setState({lTab:'media'});let stopped=0;const press=o=>heardKeys.forEach(f=>f({key:'H',ctrlKey:true,shiftKey:true,target:{tagName:'INPUT'},preventDefault(){stopped++},stopPropagation(){},...o}));let hides=did('imk_stream_privacy').length;
+  press({shiftKey:false});press({repeat:true});assert.equal(did('imk_stream_privacy').length,hides);press({});press({});await tick();assert.equal(did('imk_stream_privacy').length,hides+2);assert.ok(did('imk_stream_privacy').every(x=>x[1].on===true));assert.equal(stopped,2);
+  c.setState({lTab:'live',stLive:{...c.state.stLive,program:{...program('Window'),privacy:'Hidden by you.'}}});bk=L();assert.equal(bk.stHidden,true);assert.equal(bk.stCanHide,false);await bk.stShow();assert.deepEqual(last('imk_stream_privacy'),{on:false});
+  const priv=answers.imk_stream_privacy;answers.imk_stream_privacy=()=>{const e=Error('Nothing');e.code='not_running';throw e};await c.stPrivacy(true);assert.equal(c.toasted,'Nothing is being shown');answers.imk_stream_privacy=priv;
+  // 4h. A hidden picture before the start stops the start.
+  answers.imk_stream_status=()=>({ok:true,state:'offline',services:[]});await c.stLivePoll();answers.imk_stream_preview=()=>({ok:true,running:true,picture:'data:x',program:{...program('Window'),privacy:'The window was closed.'}});L().stGoLive();await look();assert.match(stops(),/hidden: The window was closed/);assert.equal(L().stCantStart,true);answers.imk_stream_preview=show;
+  // 4i. A scene is built, streamed as a scene and shown anew in the review after a change.
+  L().stSources[4].onClick();assert.match(stops(),/Pick a scene/);assert.ok(!L().stSceneBtns.some(x=>x.label==='Privacy'));L().stSceneBtns[0].onClick();await look();assert.deepEqual(last('imk_stream_preview').source,{kind:'scene',id:'live'});
+  L().stSceneChange();await tick();assert.equal(L().stDraftName,'Live');L().stAdds.find(a=>/Camera/.test(a.label)).onClick();bk=L();assert.equal(bk.stDraftParts[1].pick,'Cam');assert.equal(bk.stDraftParts[1].place,'br');bk.stDraftParts[1].onPlace(pick('tl'));
+  L().stAdds.find(a=>/Web/.test(a.label)).onClick();assert.equal(L().stDraftParts[2].netLabel,'No internet');L().stDraftParts[2].onRemove();L().stDraftParts[1].onDown();looks=did('imk_stream_preview').filter(x=>x[1].on===false).length;await L().stSceneSave();await tick();
+  assert.deepEqual(last('imk_scene_save').scene.sources,[{kind:'camera',on:true,x:.02,y:.02,w:.3,h:.3,device:'Cam'},{id:'screen',kind:'screen'}]);assert.equal(did('imk_stream_preview').filter(x=>x[1].on===false).length,looks+1,'the old picture of the scene is thrown away');
+  L().stSceneChange();await L().stSceneDelete();assert.equal(did('imk_scene_delete').length,0,'asks first');await L().stSceneDelete();assert.deepEqual(last('imk_scene_delete'),{name:'live'});
+  // 4j. Own limits and how many copies are made are saved and asked for again.
+  L().stTargets[0].onMax(pick('5000'));await L().stTargets[0].onMaxDone();assert.deepEqual(last('imk_stream_options'),{max_kbps:{youtube:5000}});await L().stShares[2].onClick();assert.deepEqual(last('imk_stream_options'),{share:'common'});
+  // 4k. Everything the Live markup reads exists.
+  L().stSceneNew();await tick();L().stAdds[0].onClick();c.setState({stLive:{ok:true,state:'live',health:'good',program:program('Window'),services:[{name:'kick',state:'live',health:'good',bitrate_kbps:1}]}});
+  const lp=src.slice(src.indexOf('bk.stIsLive')),lv=L();for(const [,k] of lp.matchAll(/\{\{ bk\.(\w+) \}\}/g))assert.ok(k in lv,'missing value '+k);
+  for(const [list,as] of [['stTargets','it'],['stLiveSounds','x'],['stLiveWins','w'],['stDraftParts','x'],['stServices','x'],['stSceneBtns','m']]){const body=lp.split('bk.'+list+' }}')[1].split('bk.')[0];for(const [,k] of body.matchAll(new RegExp('\\{\\{ '+as+'\\.(\\w+) \\}\\}','g')))assert.ok(k in lv[list][0],list+' misses '+k)}
   // 5. The markup splices into the template.
   const t={};vm.createContext(t);t.window=t;t.window.IMK_TEMPLATE='<sc-if value="{{ bk.isStudio }}">@@IMK_PART_STUDIO@@</sc-if>';
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','..','ui','template-studio.js'),'utf8'),t);
