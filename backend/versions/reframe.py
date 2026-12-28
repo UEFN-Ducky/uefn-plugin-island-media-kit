@@ -19,6 +19,7 @@ import math
 
 from ..edit import anim as motion
 from ..render import hooks
+from ..transform import shape
 
 LAYOUTS = ("crop", "split", "inset", "full")
 MARGIN = .012        # of the source, between a box and the edge
@@ -461,65 +462,77 @@ def aim_of(shot, start, seen):
     """The movement at each of the shot's samples; ``seen`` begins at source second ``start``."""
     line = steady(seen)
     return None if line is None else [line[min(len(line) - 1, max(0, int((at - start) * LOOK)))] for at in shot.at]
+# ---- the export: the parts of a clip become one picture as large as the frame, like in ui/versions.js ----
 
-
-# ---- the export ----
-
-def _px(value, whole):
-    return max(2, min(int(whole), int(round(value * whole))))
-
-
-def expand(request):
-    """A clip with a layout becomes its panes: plain clips on tracks of their own, drawn where the clip was."""
+def on_frame(request):
+    """A clip with a layout learns how large the frame is that its parts fill."""
     seq = request["sequence"]
-    if not any(c.get("layout") for c in seq.get("clips") or []):
+    shown = lambda c: bool((c.get("layout") or {}).get("panes")) and c.get("kind") != "text"
+    if not any(shown(c) for c in seq.get("clips") or []):
         return request
-    W, H = int(request["output"]["width"]), int(request["output"]["height"])
-    media = {m["id"]: m for m in request["media"]}
-    clips, extra = [], {}
-    for clip in seq["clips"]:
-        layout, m = clip.get("layout"), media.get(clip.get("mediaId"))
-        if not layout or not m or not m.get("w"):
-            clips.append(clip)
-            continue
-        plain = {k: v for k, v in clip.items() if k != "layout"}
-        plain["anim"] = [k for k in clip.get("anim") or [] if "opacity" in k]
-        ground = dict(plain, fit="cover", scale=1, x=0, y=0, _ground=True)
-        if not layout.get("ground"):
-            # The clip itself carries the sound; its panes cover the frame.
-            ground["opacity"] = 0
-        clips.append(ground)
-        sw, sh = float(m["w"]), float(m["h"])
-        fit = min(W / sw, H / sh)
-        for n, pane in enumerate(layout["panes"], 1):
-            x, y, w, h = pane["src"]
-            rw, rh = _px(w, sw), _px(h, sh)
-            wide = max(rw, int(math.ceil(rh * sw / sh)))
-            tall = max(rh, int(math.ceil(wide * sh / sw)))
-            dx, dy, dw, dh = pane["dst"]
-            track = "%s~%d" % (clip["track"], n)
-            extra.setdefault(clip["track"], set()).add(n)
-            # A key that moves nothing: the exporter then never cuts a big layer down by the source's own size.
-            clips.append(dict(plain, id="%s~%d" % (clip["id"], n), track=track, anim=plain["anim"] or [dict(t=0)], muted=True, volume=0, fit="contain", scale=wide * dw * W / rw / (sw * fit),
-                              x=(dx + dw / 2 - .5) * 100, y=(dy + dh / 2 - .5) * 100,
-                              _pane=dict(crop=[rw, rh, int(min(sw - rw, round(x * sw))), int(min(sh - rh, round(y * sh)))], pad=[wide, tall])))
-    lanes = []
-    for lane in seq.get("lanes") or []:
-        # The first track is on top.
-        lanes += [dict(lane, id="%s~%d" % (lane["id"], n), main=False) for n in sorted(extra.get(lane["id"], ()), reverse=True)] + [lane]
-    return dict(request, sequence=dict(seq, clips=clips, lanes=lanes))
+    frame = [int(request["output"]["width"]), int(request["output"]["height"])]
+    return dict(request, sequence=dict(seq, clips=[dict(c, _frame=frame) if shown(c) else c for c in seq["clips"]]))
 
 
-def pane_filters(clip, ctx):
-    rw, rh, x, y = clip["_pane"]["crop"]
-    wide, tall = clip["_pane"]["pad"]
-    return ["crop=%d:%d:%d:%d:exact=1" % (rw, rh, x, y), "format=rgba", "pad=%d:%d:%d:%d:color=black@0" % (wide, tall, (wide - rw) // 2, (tall - rh) // 2)]
+def in_parts(clip):
+    return bool(clip.get("_frame"))
 
 
-def ground_filters(clip, ctx):
-    return ["scale=160:90:flags=area", "gblur=sigma=4", "scale=%d:%d:flags=bicubic" % (int(ctx.media["w"]), int(ctx.media["h"])), "format=rgba", "colorchannelmixer=rr=.6:gg=.6:bb=.6"]
+def parts_size(clip, w, h):
+    W, H = clip["_frame"]
+    wide, high, across, down = shape.canvas(clip, W, H) if shape.changed(clip) else (W, H, 1., 1.)
+    fit = (max if clip.get("fit") == "cover" else min)(W / w, H / h)
+    return wide, high, across * W / (w * fit), down * H / (h * fit)
 
 
-hooks.prepare(expand, order=60)
-hooks.layer("source", pane_filters, match=lambda c: bool(c.get("_pane")))
-hooks.layer("source", ground_filters, match=lambda c: bool(c.get("_ground")))
+def _span(start, size, whole):
+    """(first pixel, pixels), rounded at both ends so parts that touch leave no line between them."""
+    a = max(0, min(whole - 1, round(start * whole)))
+    return a, max(1, min(whole, round((start + size) * whole)) - a)
+
+
+def ground_filters(W, H):
+    """The soft, darker copy behind: 160 x 90 with some more around it, blurred, over the whole frame."""
+    k = max(W / 160, H / 90)
+    # Only what the frame shows is made large; an even width and an odd height keep the middle in the middle.
+    wide, high = min(176, 2 * math.ceil(W / k / 2 + 2)), min(99, 2 * math.ceil(H / k / 2 + 2) + 1)
+    # Premultiplied, so what a mask or a green screen took away does not darken what is left.
+    return ("format=rgba,premultiply=inplace=1,scale=176:99:flags=area,gblur=sigma=4:steps=3:planes=15,crop=%d:%d:%d:%d:exact=1,scale=%d:%d:flags=bilinear,crop=%d:%d:exact=1,unpremultiply=inplace=1,colorchannelmixer=rr=.6:gg=.6:bb=.6"
+            % (wide, high, (176 - wide) // 2, (99 - high) // 2, max(W, round(wide * k)), max(H, round(high * k)), W, H))
+
+
+def parts(clip, ctx):
+    W, H = clip["_frame"]
+    sw, sh = int(ctx.media["w"]), int(ctx.media["h"])
+    layout = clip["layout"]
+    # What comes after this (a crop, moved corners) works on the new picture.
+    ctx.media = dict(ctx.media, w=W, h=H)
+
+    def wire(graph, src, dst):
+        panes, ground = layout["panes"], bool(layout.get("ground"))
+        feeds = [ctx.label() for _ in range(len(panes) + ground)]
+        graph.append("[%s]split=%d%s" % (src, len(feeds), "".join("[%s]" % f for f in feeds)))
+        below = None
+        if ground:
+            below = ctx.label()
+            graph.append("[%s]%s[%s]" % (feeds.pop(0), ground_filters(W, H), below))
+        for n, (feed, pane) in enumerate(zip(feeds, panes)):
+            (sx, cw), (sy, ch) = _span(pane["src"][0], pane["src"][2], sw), _span(pane["src"][1], pane["src"][3], sh)
+            (x, w), (y, h) = _span(pane["dst"][0], pane["dst"][2], W), _span(pane["dst"][1], pane["dst"][3], H)
+            drawn = "[%s]crop=%d:%d:%d:%d:exact=1,scale=%d:%d:flags=bilinear,format=rgba" % (feed, cw, ch, sx, sy, w, h)
+            end = dst if n == len(panes) - 1 else ctx.label()
+            if below is None:
+                graph.append("%s,pad=%d:%d:%d:%d:color=black@0[%s]" % (drawn, W, H, x, y, end))
+            else:
+                part = ctx.label()
+                graph.append("%s[%s]" % (drawn, part))
+                graph.append("[%s][%s]overlay=%d:%d:format=auto[%s]" % (below, part, x, y, end))
+            below = end
+    return [wire]
+
+
+hooks.prepare(on_frame, order=60)
+hooks.layer("source", parts, match=in_parts)
+hooks.size(parts_size, match=in_parts)
+# The first size that fits counts, and this one takes a crop of the finished picture into account.
+hooks._sizes.sort(key=lambda row: row[0] != hooks._key(parts_size))

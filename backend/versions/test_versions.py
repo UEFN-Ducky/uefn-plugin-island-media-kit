@@ -329,9 +329,60 @@ class Framing(unittest.TestCase):
             near(right, (0, 0, 255))
             self.assertTrue(100 < ground[1] < 190 and ground[0] < 90, ("a darker copy behind it", ground))
 
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_a_clip_in_parts_changes_as_one_picture(self):
+        graph = importlib.import_module("versions_checks.render.graph")
+        W, H = 180, 320
+        colors = {"bg": [0, 0, 0, 1], "fg-inverse": [255, 255, 255, 1]}
+        split = dict(kind="split", ground=False, panes=[dict(src=[.7, .2, .2, .2], dst=[0, 0, 1, .3]), dict(src=[.05, 0, .2, 1], dst=[0, .3, 1, .7])])
+        inset = dict(kind="inset", ground=False, panes=[dict(src=[.4, 0, .2, 1], dst=[0, 0, 1, 1]), dict(src=[.75, .2, .2, .2], dst=[.5, .1, .4, .2])])
+        with tempfile.TemporaryDirectory() as folder:
+            film, grey, out = Path(folder) / "film.webm", Path(folder) / "grey.png", Path(folder) / "out.mkv"
+            # Left third red, middle green, right third blue.
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=0x00FF00:s=960x540:r=10:d=3", "-vf", "drawbox=0:0:320:540:red:fill,drawbox=640:0:320:540:blue:fill,scale=out_color_matrix=bt709:out_range=tv",
+                            "-c:v", "libvpx-vp9", "-crf", "20", "-b:v", "0", "-cpu-used", "8", "-deadline", "realtime", "-colorspace", "bt709", "-color_range", "tv", str(film)], check=True, **QUIET)
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=0xC8C8C8:s=960x540", "-frames:v", "1", str(grey)], check=True, **QUIET)
+            media = [dict(id="m", kind="video", w=960, h=540, duration=3, video_codec="vp9", has_audio=False), dict(id="g", kind="image", w=960, h=540)]
+
+            def export(clips, seconds):
+                request = dict(output=dict(width=W, height=H, fps="10", container="mp4"), range=dict(start=0, duration=seconds), media=media, render_context=dict(colors=colors),
+                               sequence=dict(clips=clips, lanes=[dict(id="V2"), dict(id="V1", main=True)]))
+                plan = graph.compile_graph(request, dict(m=film, g=grey))
+                run = subprocess.run([FFMPEG, "-v", "error", "-y", *plan["input_arguments"], "-filter_complex", plan["filter_complex"], "-map", "[vout]", "-map", "[aout]", "-c:v", "ffv1", str(out)], capture_output=True, **QUIET)
+                self.assertEqual(run.returncode, 0, run.stderr[:900])
+                raw = subprocess.run([FFMPEG, "-v", "error", "-i", str(out), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True, **QUIET).stdout
+                self.assertEqual(len(raw), round(seconds * 10) * W * H * 3, "every frame is there")
+                return lambda frame, x, y: tuple(raw[((frame * H + int(y * H)) * W + int(x * W)) * 3:][:3])
+
+            def near(got, want, why=""):
+                self.assertTrue(all(abs(a - b) < 26 for a, b in zip(got, want)), (why, got, want))
+            pair = lambda layout, trans: [dict(clip("a", "g", 0, 0, 1), kind="image", fit="cover"), dict(clip("b", "m", 1, 0, 1.5), layout=layout, trans=trans, transDur=1)]
+            seen = export(pair(split, "cross"), 2.5)
+            near(seen(5, .5, .15), (200, 200, 200))
+            near(seen(15, .5, .15), (100, 100, 228), "halfway, the upper part")
+            near(seen(15, .5, .6), (228, 100, 100), "halfway, the lower part")
+            near(seen(23, .5, .15), (0, 0, 255))
+            near(seen(23, .5, .295), (0, 0, 255), "the parts touch")
+            near(seen(23, .5, .31), (255, 0, 0), "the parts touch")
+            seen = export(pair(inset, "dipBlack"), 2.5)
+            behind, above = seen(15, .2, .8)[1], seen(15, .7, .2)[2]
+            self.assertTrue(100 < behind < 155, behind)
+            self.assertLess(abs(behind - above), 12, "both are equally dark")
+            # Leaving with a fade: the part on top never lets the one behind it through.
+            seen = export([dict(clip("b", "m", 0, 0, 1), layout=inset, transOut="cross", transOutDur=.8)], 1)
+            self.assertLess(seen(6, .7, .2)[1], 26)
+            # The last frame of a clip in parts stays while the next one fades in; a crop cuts the finished picture.
+            seen = export([dict(clip("b", "m", 0, 0, 1), layout=split), dict(clip("a", "g", 1, 0, 1), kind="image", fit="cover", trans="cross", transDur=1)], 2)
+            near(seen(15, .5, .6), (228, 100, 100), "the held frame")
+            seen = export([dict(clip("b", "m", 0, 0, 1), layout=split, crop=dict(l=.5, t=0, r=0, b=.5))], 1)
+            near(seen(5, .25, .15), (0, 0, 0))
+            near(seen(5, .75, .15), (0, 0, 255))
+            near(seen(5, .75, .45), (255, 0, 0))
+            near(seen(5, .75, .6), (0, 0, 0))
+
     def test_no_layout_leaves_an_export_as_it_was(self):
         request = dict(sequence=dict(clips=[clip("a", "m", 0, 0, 1)], lanes=[]), output={}, media=[])
-        self.assertIs(reframe.expand(request), request)
+        self.assertIs(reframe.on_frame(request), request)
 
 
 class FramingTools(unittest.TestCase):

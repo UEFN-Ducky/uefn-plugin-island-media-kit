@@ -153,7 +153,7 @@ function upVals(c,s){const up=s.vrUp;if(!up)return{vrUpOpen:false};const items=u
 
 // A layout (split, inset, whole picture on a soft copy) drawn as one picture; backend/versions/reframe.py draws the same panes in the export.
 X.draw({stage:'source',match:c=>!!c.layout?.panes,run({src,sw,sh},clip,{W,H},c){const cv=c.vrLay&&c.vrLay.width===W&&c.vrLay.height===H?c.vrLay:(c.vrLay=mk(W,H)),x=cv.getContext('2d');x.clearRect(0,0,W,H);
- if(clip.layout.ground){const s=c.vrSoft||(c.vrSoft=mk(160,90)),y=s.getContext('2d'),k=Math.max(W/160,H/90);y.filter='blur(4px)';y.drawImage(src,-8,-4.5,176,99);y.filter='none';x.filter='brightness(.6)';x.drawImage(s,(W-160*k)/2,(H-90*k)/2,160*k,90*k);x.filter='none'}
+ if(clip.layout.ground){const s=c.vrSoft||(c.vrSoft=mk(160,90)),y=s.getContext('2d'),k=Math.max(W/160,H/90);y.clearRect(0,0,160,90);y.filter='blur(4px)';y.drawImage(src,-8,-4.5,176,99);y.filter='none';x.filter='brightness(.6)';x.drawImage(s,(W-160*k)/2,(H-90*k)/2,160*k,90*k);x.filter='none'}
  for(const{src:a,dst:b}of clip.layout.panes)x.drawImage(src,a[0]*sw,a[1]*sh,a[2]*sw,a[3]*sh,b[0]*W,b[1]*H,b[2]*W,b[3]*H);return{src:cv,sw:W,sh:H}}});
 
 // What must stay in the picture: boxes dragged on the main video, kept on the clip in shares of its source.
