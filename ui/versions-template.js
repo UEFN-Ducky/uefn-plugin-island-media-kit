@@ -6,6 +6,7 @@ window.IMKExt.part('dialogs',String.raw`<sc-if value="{{ vrOpen }}" leave="">
   <div role="dialog" aria-modal="true" aria-label="{{ vrTitle }}" sc-camel-on-click="{{ vrStop }}" style="width:min(1500px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:4px;padding:16px;display:flex;flex-direction:column;gap:14px">
     <div style="display:flex;align-items:center;gap:12px">
       <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:16px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ vrTitle }}</span><span style="font-size:12px;color:var(--muted)">{{ vrInfo }}</span></div>
+      <sc-if value="{{ vrCanUp }}"><button sc-camel-on-click="{{ vrUp }}" title="See what changed in the main video and bring it to the versions on show" style="border:1px solid var(--border);background:transparent;color:var(--fg);font:inherit;font-size:12px;font-weight:600;height:30px;padding:0 12px;border-radius:3px;cursor:pointer;white-space:nowrap" style-hover="background:var(--bg-hover)">Update versions</button></sc-if>
       <button sc-camel-on-click="{{ vrClose }}" title="Close (Esc)" aria-label="Close" style="border:0;background:transparent;color:var(--muted);font:inherit;font-size:20px;line-height:1;width:32px;height:32px;border-radius:3px;cursor:pointer;padding:0" style-hover="background:var(--bg-hover);color:var(--fg)">×</button>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -19,6 +20,16 @@ window.IMKExt.part('dialogs',String.raw`<sc-if value="{{ vrOpen }}" leave="">
         </div>
       </div>
     </div>
+    <sc-if value="{{ vrUpOpen }}" leave=""><div data-anim="bar" role="region" aria-label="Update versions" style="display:flex;flex-direction:column;gap:10px;background:var(--bg-panel);border-radius:4px;padding:12px 14px">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="flex:1;min-width:160px;font-size:13px;font-weight:700">{{ vrUpTitle }}</span>
+        <sc-if value="{{ vrUpAsk }}"><div style="display:flex;align-items:center;gap:8px"><span style="font-size:12px;color:var(--muted)">Changed on both sides</span><div style="display:flex;gap:2px"><sc-for list="{{ vrUpChoices }}" as="o" hint-placeholder-count="0"><button sc-camel-on-click="{{ o.onClick }}" style="border:0;cursor:pointer;font:inherit;font-size:11px;font-weight:600;height:26px;padding:0 9px;border-radius:2px;background:{{ o.bg }};color:{{ o.color }};white-space:nowrap">{{ o.label }}</button></sc-for></div></div></sc-if>
+        <sc-if value="{{ vrUpCan }}"><button sc-camel-on-click="{{ vrUpTake }}" style="border:0;background:var(--accent);color:var(--fg-inverse);font:inherit;font-size:12px;font-weight:700;height:30px;padding:0 14px;border-radius:3px;cursor:pointer;white-space:nowrap">Update the ones on show</button></sc-if>
+        <button sc-camel-on-click="{{ vrUpHide }}" style="border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;font-weight:600;height:30px;padding:0 8px;border-radius:3px;cursor:pointer" style-hover="background:var(--bg-hover);color:var(--fg)">Hide</button>
+      </div>
+      <sc-if value="{{ vrUpHasError }}"><span role="alert" style="font-size:12px;color:var(--red)">{{ vrUpError }}</span></sc-if>
+      <div style="display:flex;gap:24px;flex-wrap:wrap;max-height:180px;overflow:auto"><sc-for list="{{ vrUpRows }}" as="u" hint-placeholder-count="0"><div style="display:flex;flex-direction:column;gap:3px;min-width:180px"><span style="font-size:12px;font-weight:700">{{ u.format }}</span>
+        <sc-for list="{{ u.lines }}" as="l" hint-placeholder-count="0"><span style="font-size:12px">{{ l.name }} <span style="color:{{ l.color }}">{{ l.what }}</span></span></sc-for><span style="font-size:11px;color:var(--muted)">{{ u.more }}</span></div></sc-for></div>
+    </div></sc-if>
     <div style="display:flex;align-items:flex-start;gap:14px;width:{{ vrWidth }};margin:0 auto">
       <sc-for list="{{ vrCards }}" as="v" hint-placeholder-count="0"><div data-version="{{ v.format }}" style="flex:{{ v.grow }} 1 0;min-width:0;display:flex;flex-direction:column;gap:8px">
         <div style="position:relative;background:var(--bg);aspect-ratio:{{ v.ar }};overflow:hidden">

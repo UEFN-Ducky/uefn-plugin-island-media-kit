@@ -28,7 +28,7 @@ const press=(c,key,o={})=>c.onKey({key,preventDefault(){},target:{tagName:'BODY'
 // A new format: the main video, filling its frame; that crop is its own from the start and the main video is untouched.
 {const c=app();for(const f of ['4:5','9:16','1:1'])V.add(c,f);const all=V.family(c);
  assert.deepEqual(plain(all.map(q=>q.aspect)),['16:9','9:16','1:1','4:5']);assert.equal(c.state.seqCur,'s1');assert.equal(c.state.seqs[0].clips,main.clips);assert.equal(main.version,undefined);
- const tall=all[1];assert.deepEqual(plain(tall.version),{of:'s1',states:{crop:'override'}});assert.equal(tall.clips[0].fit,'cover');assert.equal(tall.clips[2].fit,'contain');assert.equal(tall.clips[0].id,'a');
+ const tall=all[1];{const{base,...v}=plain(tall.version);assert.deepEqual(v,{of:'s1',states:{crop:'override'}});assert.deepEqual(Object.keys(base),['a','b','t','lane:V1','video'])}assert.equal(tall.clips[0].fit,'cover');assert.equal(tall.clips[2].fit,'contain');assert.equal(tall.clips[0].id,'a');
  // From inside a version it is the same family.
  c.state.seqCur=tall.id;assert.equal(V.family(c)[0].id,'s1');
  // A version whose main video was deleted stands on its own.
@@ -78,7 +78,7 @@ const press=(c,key,o={})=>c.onKey({key,preventDefault(){},target:{tagName:'BODY'
 // Follow, own, locked and back; "follow" is not stored.
 {const c=app();V.add(c,'9:16');V.open(c);const part=()=>vals(c).vrCards[1].parts.find(p=>p.key==='titles'),states=()=>plain(c.state.seqs[1].version.states||null);
  assert.equal(part().icon,'↳');part().onClick();assert.deepEqual(states(),{crop:'override',titles:'override'});part().onClick();assert.equal(part().icon,'🔒');assert.match(part().title,/locked/);part().onClick();assert.deepEqual(states(),{crop:'override'});
- V.setState(c,c.state.seqs[1].id,'crop','follow');assert.deepEqual(plain(c.state.seqs[1].version),{of:'s1'});assert.equal(vals(c).vrCards[0].parts.length,0);V.close(c)}
+ V.setState(c,c.state.seqs[1].id,'crop','follow');assert.equal(c.state.seqs[1].version.states,undefined);assert.equal(vals(c).vrCards[0].parts.length,0);V.close(c)}
 
 // Safe areas: only where the app shows that format, always inside the frame.
 {assert.equal(V.zones('tiktok','9:16',9/16).length,3);assert.equal(V.zones('tiktok','16:9',16/9).length,0);assert.equal(V.zones('off','9:16',9/16).length,0);
@@ -86,10 +86,22 @@ const press=(c,key,o={})=>c.onKey({key,preventDefault(){},target:{tagName:'BODY'
  const cut=V.zones('grid','9:16',9/16);assert.ok(Math.abs(cut[0][4]-.125)<1e-9,'a 3:4 grid hides an eighth above and below a tall video');
  const c=app();V.add(c,'9:16');V.open(c);vals(c).vrFeeds.find(f=>f.label==='Reels').onClick();const v=vals(c);assert.equal(v.vrCards[0].zones.length,0);assert.equal(v.vrCards[1].zones.length,3);assert.match(v.vrFeedNote,/Estimated/);V.close(c)}
 
+// The same number as backend/versions/test_versions.py: both sides must agree what changed.
+assert.equal(V.fingerprint({b:[1,.5,-2.25],a:'Ü',c:null,d:{on:true}}),'39ae8789');
+
 // Another project or tab closes it; a project without versions pays for nothing.
 {const c=app();V.open(c);step(16);c.state.pid='other';step(16);assert.equal(c.vrPlayers,null);assert.equal(vals(c).vrOpen,false);const v=vals(app());assert.equal(v.vrCards,undefined);assert.equal(v.vrMany,false)}
 
 // The markup reads only values that exist.
-{const c=app();V.add(c,'9:16');V.open(c);const v=vals(c),html=X.assemble('@@IMK_SLOT_stageBar@@@@IMK_SLOT_dialogs@@'),rows={v:{...v.vrCards[1],...v.vrStrip[0]},a:v.vrAdd[0],o:v.vrFeeds[0],p:v.vrCards[1].parts[0],z:{label:'',l:'',t:'',w:'',h:''}};
+{const c=app();V.add(c,'9:16');V.open(c);c.state.vrUp={items:[{format:'9:16',changes:1,conflicts:1,own:0,rows:[{kind:'conflict',part:'look',name:'car'}]}],revision:3};const v=vals(c),html=X.assemble('@@IMK_SLOT_stageBar@@@@IMK_SLOT_dialogs@@'),rows={v:{...v.vrCards[1],...v.vrStrip[0]},a:v.vrAdd[0],o:v.vrFeeds[0],p:v.vrCards[1].parts[0],u:v.vrUpRows[0],l:v.vrUpRows[0].lines[0],z:{label:'',l:'',t:'',w:'',h:''}};
  for(const[,p]of html.matchAll(/{{ ([\w.]+) }}/g)){const[a,b]=p.split('.');assert.ok(b?b in rows[a]:a in v,'no value for '+p)}V.close(c)}
-console.log('PASS versions: four formats on one clock, own playheads, follow and lock per part, differences, safe areas, keys kept inside');
+// Update: saved first, looked up, conflicts decided, then taken for the versions on show at that revision.
+(async()=>{const c=app();for(const f of ['9:16','1:1'])V.add(c,f);V.open(c);const calls=[],said=[];c.save=async()=>{calls.push('save');return true};c.toast=m=>said.push(m);
+ const items=[{format:'9:16',changes:2,conflicts:1,own:0,rows:[{kind:'update',part:'cuts',name:'car'},{kind:'conflict',part:'look',name:'map',why:'Changed in the main video and here'}]}];
+ ctx.IMK={rpc:async(m,p)=>{calls.push([m,p]);return{ok:true,revision:7,items}},projects:{refresh:async()=>calls.push('refresh')}};
+ vals(c).vrStrip[2].onClick();await V.look(c);let v=vals(c);assert.equal(calls[0],'save');assert.equal(calls[1][0],'imk_version_preview');assert.deepEqual(plain(calls[1][1].version_ids),[c.state.seqs[1].id]);
+ assert.equal(v.vrUpTitle,'2 changes to bring over · 1 to decide');assert.equal(v.vrUpRows[0].lines[0].name,'map','what has to be decided is on top');assert.equal(v.vrCanUp,false);
+ v.vrUpChoices[1].onClick();await V.take(c);const p=calls.find(x=>x[0]==='imk_version_apply')[1];assert.equal(p.resolve,'main');assert.equal(p.expected_revision,7);assert.equal(calls.at(-1),'refresh');assert.equal(c.state.vrUp,null);assert.match(said[0],/2 changes/);
+ ctx.IMK.rpc=async()=>({ok:false,error:'The project changed.'});await V.look(c);v=vals(c);assert.equal(v.vrUpError,'The project changed.');assert.equal(v.vrUpBusy,false);V.close(c)
+console.log('PASS versions: four formats on one clock, own playheads, follow and lock per part, differences, safe areas, keys kept inside, updates from the main video');
+})().catch(e=>{console.error(e);process.exit(1)});

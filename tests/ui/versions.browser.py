@@ -28,6 +28,7 @@ const P=%s;window.saved=[];addEventListener('message',e=>{const m=e.data;if(!m?.
  if(method==='imk_project_list')return say({ok:true,items:[{id:P.id,name:P.name,updated:1,revision:4,summary:{}}]});
  if(method==='imk_project_open')return say({ok:true,item:P,links:{},missing:[],later:[],ingest:{}});
  if(method==='imk_project_save'){saved.push(params.fields.video.seqs);P.video=params.fields.video;P.revision++;return say({ok:true,item:P,revision:P.revision})}
+ if(method==='imk_version_preview')return say({ok:true,revision:P.revision,items:[{format:'9:16',changes:2,conflicts:1,own:1,rows:[{kind:'update',part:'cuts',name:'Run'},{kind:'add',part:'cuts',name:'Jump'},{kind:'conflict',part:'look',name:'Run',why:'Changed in the main video and here'},{kind:'own',part:'titles',name:'SKY RUSH'}]},{format:'1:1',changes:2,conflicts:0,own:0,rows:[{kind:'update',part:'cuts',name:'Run'},{kind:'add',part:'cuts',name:'Jump'}]}]});
  if(method==='imk_project_get')return say({ok:true,item:P});
  say({ok:true,items:[],item:P,revision:P.revision})});</script>""" % json.dumps(project)
 FIND = """() => { const r=document.getElementById('imk-root'),k=Object.keys(r).find(k=>k.startsWith('__reactContainer$'));
@@ -98,7 +99,10 @@ with sync_playwright() as p:
     frame.get_by_role("button", name="TikTok").click()
     frame.get_by_role("button", name="Titles follows the main video").nth(0).click()
     assert frame.locator("[data-version='9:16'] [data-zone]").count() == 3 and frame.locator("[data-version='16:9'] [data-zone]").count() == 0
+    frame.get_by_role("button", name="Update versions").click()
+    frame.wait_for_function("document.body.innerText.includes('4 changes to bring over · 1 to decide')", timeout=15000)
     if len(sys.argv) > 1:
+        page.wait_for_timeout(300)
         page.screenshot(path=sys.argv[1])
     page.wait_for_function("saved.length&&saved.at(-1).length===4&&saved.at(-1)[1].version.states.titles==='override'", timeout=10000)
     page.keyboard.press("Escape")
