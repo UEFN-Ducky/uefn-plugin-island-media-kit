@@ -4,6 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from . import platforms, presets
+from .rows import clean
 
 
 def build(api, core, actions) -> dict:
@@ -31,5 +32,17 @@ def build(api, core, actions) -> dict:
         """Estimated video bitrate that keeps a file under max_bytes, with the longest cut that still looks good when it does not fit."""
         return guard(lambda: presets.size_budget(max_bytes, seconds, audio_bitrate, width, height, fps))
 
-    return dict(imk_delivery_places=imk_delivery_places, imk_delivery_presets=imk_delivery_presets,
+    def imk_delivery_rows(project_id: str = "", rows: list | None = None, jobs: dict | None = None) -> dict:
+        """The deliveries chosen for a project: rows = [{place, sequence_id, kind: mp4|prores|webm, resolution}]. Leave rows out to read them, pass them to replace the list. jobs is kept by the panel."""
+        def run():
+            if not project_id:
+                raise ValueError("project_id is needed.")
+            key = "delivery." + core.safe_id(project_id)
+            if rows is not None:
+                core.data.put(key, clean(rows, jobs))
+            stored = core.data.get(key) or {}
+            return dict(ok=True, rows=stored.get("rows", []), jobs=stored.get("jobs", {}))
+        return guard(run)
+
+    return dict(imk_delivery_rows=imk_delivery_rows, imk_delivery_places=imk_delivery_places, imk_delivery_presets=imk_delivery_presets,
                 imk_delivery_check=imk_delivery_check, imk_delivery_size=imk_delivery_size)

@@ -12,7 +12,9 @@ pkg.__path__ = [str(Path(__file__).resolve().parents[1])]
 sys.modules["delivery_checks"] = pkg
 delivery = importlib.import_module("delivery_checks.delivery")
 platforms, presets = delivery.platforms, delivery.presets
-TOOLS = delivery.build(None, None, {})
+STORE = {}
+CORE = types.SimpleNamespace(safe_id=lambda v: v, data=types.SimpleNamespace(get=STORE.get, put=STORE.__setitem__))
+TOOLS = delivery.build(None, CORE, {})
 
 MASTER = dict(width=1920, height=1080, duration=24, fps=60, container="mov", video_codec="prores",
               audio_codec="pcm_s16le", channels=2, overlays=False, hud=False)
@@ -133,6 +135,17 @@ class Tools(unittest.TestCase):
         self.assertEqual(TOOLS["imk_delivery_check"]("nowhere")["code"], "invalid_arguments")
         self.assertEqual(TOOLS["imk_delivery_presets"]("nope")["code"], "invalid_arguments")
         self.assertFalse(TOOLS["imk_delivery_size"](0, 10)["ok"])
+
+    def test_rows_are_kept_and_bad_ones_refused(self):
+        rows = TOOLS["imk_delivery_rows"]
+        good = dict(place="tiktok", sequence_id="s", kind="mp4", resolution=1080)
+        self.assertEqual(rows("p")["rows"], [])
+        self.assertTrue(rows("p", [dict(good, extra=1)], {"k": dict(id="j", sig="x", size=5, path="y")})["ok"])
+        self.assertEqual(rows("p"), dict(ok=True, rows=[good], jobs={"k": dict(id="j", sig="x", size=5)}))
+        for bad in ([dict(good, place="nowhere")], [dict(good, kind="gif")], [dict(good, resolution=999)], [good, good], [1], "x"):
+            self.assertFalse(rows("p", bad)["ok"], bad)
+        self.assertEqual(rows("p")["rows"], [good])
+        self.assertFalse(rows("")["ok"])
 
     def test_answers_are_copies(self):
         TOOLS["imk_delivery_places"]("steam")["places"][0]["rules"].clear()

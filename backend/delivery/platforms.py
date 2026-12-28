@@ -254,7 +254,7 @@ def check(place_id, facts):
     findings = []
     for rule in place["rules"]:
         label = LABELS.get(rule["field"], "")
-        base = dict(rule=rule["id"], field=rule["field"], source=rule["source"], checked=rule["checked"],
+        base = dict(rule=rule["id"], field=rule["field"], value=rule["value"], source=rule["source"], checked=rule["checked"],
                     confirmed=rule["confirmed"])
         if rule["op"] == "look":
             findings.append(dict(base, severity="review", message=rule["note"]))
