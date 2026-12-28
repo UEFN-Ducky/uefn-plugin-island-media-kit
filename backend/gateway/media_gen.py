@@ -15,7 +15,7 @@ from pathlib import Path
 from .. import media
 
 KINDS = ("video", "music")
-MIME_PREFIX = {"video": "video/", "music": "audio/"}
+MIME_PREFIX = {"video": "video/", "music": "audio/", "image": "image/"}
 
 
 def _registry(kind):
@@ -136,6 +136,9 @@ async def generate(kind, prompt, gateway_id, confirm, options, project_id, core,
         raw, mime, name = result_bytes(made, kind)
         mid = store(actions, core, project_id, raw, mime, name, {})
     except Exception as exc:
-        return dict(ok=False, code="gateway_generation_failed", error=str(exc)[:300] or "The provider failed.", **base)
+        error = str(exc)[:300] or "The provider failed."
+        if _paid(row) and getattr(exc, "charged", None) is not False:
+            error += " It may have been billed: check the provider's history before trying again."
+        return dict(ok=False, code="gateway_generation_failed", error=error, may_have_paid=_paid(row), **base)
     core.emit("imk_gateway_result", dict(project_id=project_id, gateway_id=row["plugin_id"], media_id=mid, kind=kind))
     return dict(ok=True, state="media_added", media_id=mid, mime=mime, **base)
