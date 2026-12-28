@@ -1,4 +1,5 @@
 const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('assert');
+const {setTimeout,clearTimeout,settled}=require('./settled.cjs')();
 // A save at a revision the panel already knows is a couple of small writes: no project read before or
 // after it and no artwork render inside it. Change events only reload the open project, only when
 // someone else moved it past what the panel has, and the change is merged in place (no reopen).
@@ -15,25 +16,24 @@ const ctx={parent:{postMessage:m=>{if(!m.method)return;setTimeout(()=>{let resul
   addEventListener(t,f){listeners[t]=f},removeEventListener(){},IMKBoot:{uuid:()=>'00000000-0000-4000-8000-000000000000',mark(){},failure(){}}};
 ctx.CanvasRenderingContext2D.prototype={};ctx.CanvasGradient.prototype={addColorStop(){}};
 ctx.window=ctx;ctx.self=ctx;vm.createContext(ctx);vm.runInContext(fs.readFileSync(path.join(root,'ui/bridge.js'),'utf8'),ctx,{filename:'ui/bridge.js'});
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const app={state:{pid:'p',projects:[],vCur:'A',clips:[]},loading:false,inflight:null,pool:{},setState(u,cb){this.state={...this.state,...(typeof u==='function'?u(this.state):u)};cb&&cb()},
   toast(){},forceUpdate(){},queue(){},draw(){},md(){},mergeServer(p){merged.push(p.revision)}};
 const event=e=>listeners.message({data:{channel:'uefn-plugin-ui',event:{type:'imk_project_changed',...e}}});
 (async()=>{
-  ctx.IMK.attach(app);await wait(20);
-  await ctx.IMK.projects.get('p',true);calls.length=0;
+  ctx.IMK.attach(app);await settled();
+  await ctx.IMK.projects.get('p',true);await settled();calls.length=0;
   const rec={id:'p',name:'Island',thumbs:{vCur:'A',variants:{},policy:{0:true}},video:{seqs:project().video.seqs,seqCur:'s1',media:[]}};
   await ctx.IMK.projects.put(rec);
   assert.deepEqual(calls,['imk_policy_attest','imk_project_save'],'a known revision needs no read before or after: '+calls.join(','));
   assert.ok(!calls.some(c=>/artwork/.test(c)),'no artwork render inside a save');
-  calls.length=0;
-  event({project_id:'q',revision:2,origin_id:'someone'});await wait(450);
+  await settled();calls.length=0;
+  event({project_id:'q',revision:2,origin_id:'someone'});await settled();
   assert.ok(!calls.includes('imk_project_get'),'another project changing does not reload the open one');assert.ok(calls.includes('imk_project_list'),'the list row updates');
-  calls.length=0;event({project_id:'p',revision:revision,origin_id:'someone'});await wait(450);
+  calls.length=0;event({project_id:'p',revision:revision,origin_id:'someone'});await settled();
   assert.ok(!calls.includes('imk_project_get'),'an event the panel is already past is ignored');
-  event({project_id:'p',revision:revision+1,origin_id:'00000000-0000-4000-8000-000000000000'});await wait(450);
+  event({project_id:'p',revision:revision+1,origin_id:'00000000-0000-4000-8000-000000000000'});await settled();
   assert.ok(!calls.includes('imk_project_get'),'its own saves are ignored');
-  revision++;event({project_id:'p',revision,origin_id:'agent'});await wait(450);
+  revision++;event({project_id:'p',revision,origin_id:'agent'});await settled();
   assert.deepEqual(merged,[revision],'an agent change is merged in place, once');
   console.log('PASS save is two small writes at a known revision; refresh only for the open project, only when moved on, merged in place');
   process.exit(0);

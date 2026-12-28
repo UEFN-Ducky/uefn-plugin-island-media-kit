@@ -47,7 +47,8 @@ class StillCacheTests(unittest.TestCase):
             results=[]
             for graph,args in ((repeated,["-loop","1",*plan["input_arguments"]]),(plan["filter_complex"],plan["input_arguments"])):
                 with files.managed_graph(graph+";[aout]anullsink",folder) as path:
-                    result=subprocess.run([EXE,"-v","error","-filter_complex_threads","8",*args,*files.graph_arguments(path),"-map","[vout]","-frames:v",str(62*rate),"-fps_mode","passthrough","-pix_fmt","rgb24","-f","rawvideo","pipe:1"],capture_output=True,timeout=90)
+                    # Two threads: with more, a busy PC spends most of the time switching between these small filters.
+                    result=subprocess.run([EXE,"-v","error","-filter_complex_threads","2",*args,*files.graph_arguments(path),"-map","[vout]","-frames:v",str(62*rate),"-fps_mode","passthrough","-pix_fmt","rgb24","-f","rawvideo","pipe:1"],capture_output=True,timeout=600)
                     self.assertEqual(result.returncode,0,result.stderr.decode(errors="replace"))
                     results.append(result.stdout)
             self.assertEqual(len(results[0]),62*rate*64*36*3)

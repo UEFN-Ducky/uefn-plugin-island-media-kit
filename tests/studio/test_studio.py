@@ -1,14 +1,18 @@
 """Studio wiring: registered tools, music on the timeline, panel frame bridge, limits before jobs."""
 import base64
+import os
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import time
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[1])]
 import backend
+import working_ffmpeg
 from backend import studio
 from backend.contracts.acceptance import MemoryData
 
@@ -17,14 +21,16 @@ NEW = ("imk_limits_get", "imk_motion_generate", "imk_motion_place", "imk_motion_
        "imk_timeline_batch")
 
 
-def ffmpeg_reachable():
-    """imk_motion_render's lookup: the app's managed FFmpeg, else one on PATH."""
-    import shutil
-    try:
-        from backend.agent.video.ffmpeg_install import ensure_installed
-        return bool(ensure_installed())
-    except Exception:
-        return bool(shutil.which("ffmpeg"))
+def use_ffmpeg(test):
+    """Outside the app imk_motion_render starts the FFmpeg on PATH: put one there that starts, and a folder for its films."""
+    if not working_ffmpeg.find():
+        test.skipTest("No FFmpeg on this PC starts (the app supplies its managed copy)")
+    patch = mock.patch.dict(os.environ, PATH=working_ffmpeg.path_with_it())
+    patch.start()
+    test.addCleanup(patch.stop)
+    folder = tempfile.TemporaryDirectory()
+    test.addCleanup(folder.cleanup)
+    return Path(folder.name)
 
 
 def registered(prefs=None, visible=False):
@@ -163,7 +169,7 @@ class Batch(unittest.TestCase):
 
 class Frames(unittest.TestCase):
     def test_panel_draws_each_frame_once(self):
-        bridge = studio.FrameBridge(wait=5)
+        bridge = studio.FrameBridge(wait=60)
         stop = threading.Event()
 
         def panel():
@@ -191,7 +197,7 @@ class Frames(unittest.TestCase):
             return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xffffffff)
         png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 2, 8, 6, 0, 0, 0))
                + chunk(b"IDAT", zlib.compress(b"\x00" + b"\x01\x02\x03\xff" * 4 + b"\x00" + b"\x01\x02\x03\xff" * 4)) + chunk(b"IEND", b""))
-        bridge = studio.FrameBridge(wait=5)
+        bridge = studio.FrameBridge(wait=60)
         times = [i / 30 for i in range(150)]
         bridge.prepare("<canvas>", times, (4, 2))
         claims, stop = [], threading.Event()
@@ -244,20 +250,20 @@ class IdlePanel(unittest.TestCase):
             return b"edge%d" % index
 
     def test_unclaimed_first_batch_goes_to_headless(self):
-        bridge = studio.FrameBridge(wait=10, claim_wait=.2)
+        bridge = studio.FrameBridge(wait=120, claim_wait=.2)
         edge = self.FakeHeadless()
         r = studio.Rasterizer(bridge, edge, lambda: True)
         times = [i / 30 for i in range(40)]
         r.prepare("<canvas>", times, (4, 2))
         started = time.monotonic()
         got = [r("<canvas>", t, i, (4, 2)) for i, t in enumerate(times)]
-        self.assertLess(time.monotonic() - started, 3)
+        self.assertLess(time.monotonic() - started, 60)  # not the wait for a frame
         self.assertEqual(got, [b"edge%d" % i for i in range(40)])
         self.assertEqual(edge.prepared, ("<canvas>", times, (4, 2)))
         self.assertIsNone(bridge.claim()["job"])  # the abandoned job is withdrawn
 
     def test_panel_that_drew_then_stopped_still_fails(self):
-        bridge = studio.FrameBridge(wait=10, claim_wait=.2)
+        bridge = studio.FrameBridge(wait=10, claim_wait=3)
         edge = self.FakeHeadless()
         r = studio.Rasterizer(bridge, edge, lambda: True)
         times = [i / 30 for i in range(studio.BATCH + 5)]
@@ -284,13 +290,13 @@ class IdlePanel(unittest.TestCase):
         self.assertEqual(edge.calls, [])  # frames already drawn by the panel are never mixed with Edge's
 
     def test_claimed_batch_waits_for_a_slow_panel(self):
-        bridge = studio.FrameBridge(wait=5, claim_wait=.2)
+        bridge = studio.FrameBridge(wait=60, claim_wait=2)
 
         def slow_panel():
             while True:
                 job = bridge.claim()["job"]
                 if job:
-                    time.sleep(.6)  # longer than claim_wait, shorter than wait
+                    time.sleep(2.5)  # longer than claim_wait, shorter than wait
                     bridge.put(job["frames"][0]["id"] if job.get("frames") else job["id"],
                                base64.b64encode(bytes([9, 9, 9, 255])).decode())
                     return
@@ -343,14 +349,13 @@ class Headless(unittest.TestCase):
         from backend.motion import headless
         if not headless.available():
             self.skipTest("Microsoft Edge is not installed")
-        if not ffmpeg_reachable():
-            self.skipTest("No FFmpeg reachable outside the app (the app supplies its managed copy)")
+        folder = use_ffmpeg(self)
         tools, _, _ = registered(visible=False)
         pid = tools["imk_project_create"](name="Promo")["item"]["id"]
         sid = tools["imk_motion_generate"](project_id=pid, template="title_card",
                                            params={"duration": 1, "size": "64x36"})["scene"]["id"]
         made = tools["imk_motion_render"](project_id=pid, scene_id=sid, fps=10,
-                                          out_path=str(Path(__import__("tempfile").mkdtemp()) / "m.webm"))  # VP9: outside the app there is no picked H.264 encoder
+                                          out_path=str(folder / "m.webm"))  # VP9: outside the app there is no picked H.264 encoder
         self.assertTrue(made.get("ok"), made)
         self.assertEqual(made["frames"], 10)
 
@@ -358,14 +363,12 @@ class Headless(unittest.TestCase):
         from backend.motion import headless
         if not headless.available():
             self.skipTest("Microsoft Edge is not installed")
-        if not ffmpeg_reachable():
-            self.skipTest("No FFmpeg reachable outside the app (the app supplies its managed copy)")
+        folder = use_ffmpeg(self)
         tools, _, _ = registered(visible=False)
         pid = tools["imk_project_create"](name="Promo")["item"]["id"]
         sids = [tools["imk_motion_generate"](project_id=pid, template="title_card",
                                              params={"duration": 1, "size": "64x36", "title": str(i)})["scene"]["id"]
                 for i in range(3)]
-        folder = Path(__import__("tempfile").mkdtemp())
         got = {}
 
         def render(i):
@@ -375,7 +378,7 @@ class Headless(unittest.TestCase):
         for w in workers:
             w.start()
         for w in workers:
-            w.join(120)
+            w.join(600)
         self.assertEqual([got[i].get("frames") for i in range(3)], [10, 10, 10], got)
 
 

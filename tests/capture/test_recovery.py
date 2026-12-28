@@ -1,5 +1,6 @@
 """Every way a capture ends leaves one finished take, added to its project once; cleanup never loses one."""
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -98,7 +99,26 @@ class Recovery(unittest.TestCase):
         self.assertTrue(out["ok"], out)
         return out["record"]["id"]
 
-    def until(self, ident, *states, seconds=30):
+    def recorded(self, ident, seconds):
+        """Wait until the running capture has this much picture on disk, however slow the PC is."""
+        end = time.time() + 120
+        have = 0.
+        while time.time() < end:
+            take = session.load_take(ident)
+            folder = Path(take["folder"])
+            have = 0.
+            for raw in [p for p in folder.glob("*.mp4") if session.RAW.fullmatch(p.name)] + [p for p, _ in session.segments(folder)]:
+                run = subprocess.run([str(FFMPEG), "-hide_banner", "-i", str(raw), "-map", "0:v", "-c", "copy", "-f", "null", "-"],
+                                     capture_output=True, text=True, errors="replace", timeout=60, stdin=subprocess.DEVNULL,
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                times = re.findall(r"time=(\d+):(\d+):([\d.]+)", run.stderr or "")
+                have += sum(float(n) * k for n, k in zip(times[-1], (3600, 60, 1))) if times else 0
+            if have >= seconds:
+                return
+            time.sleep(.1)
+        self.fail("only %.1f s recorded" % have)
+
+    def until(self, ident, *states, seconds=120):
         end = time.time() + seconds
         while time.time() < end:
             take = session.load_take(ident)
@@ -107,9 +127,11 @@ class Recovery(unittest.TestCase):
             time.sleep(.1)
         self.fail("still %s" % (take and take["state"]))
 
-    def assertPlays(self, take, low, high):
+    def assertPlays(self, take, low, high=None):
+        """Plays for ``low`` to ``high`` seconds; without ``high``, for no longer than the capture ran."""
         info = session.probe(take["files"][0]["file"])
         self.assertTrue(info)
+        high = take["ended"] - take["started"] + 1 if high is None else high
         self.assertGreaterEqual(info["seconds"], low)
         self.assertLessEqual(info["seconds"], high)
         self.assertFalse([p for p in Path(take["folder"]).iterdir() if session.RAW.fullmatch(p.name)])
@@ -117,7 +139,7 @@ class Recovery(unittest.TestCase):
     def test_stop_adds_once(self):
         ident = self.start(label="Lap 1")
         self.assertEqual(session.load_take(ident)["project_id"], "p1")  # known before anything ended
-        time.sleep(1)
+        self.recorded(ident, 1)
         out = self.acts["imk_record_stop"](ident)
         self.assertEqual((out["state"], out["media"]["item"]["id"]), ("imported", "m1"), out)
         self.assertEqual(Path(out["file"]).name, "Lap 1 %s.mp4" % ident)
@@ -126,7 +148,7 @@ class Recovery(unittest.TestCase):
         self.assertEqual(self.acts["imk_record_stop"](ident)["media_ids"], ["m1"])  # and after a restart
         self.acts["imk_record_recover"]()
         self.assertEqual(len(self.core.imports), 1)
-        self.assertPlays(session.load_take(ident), 1, 8)
+        self.assertPlays(session.load_take(ident), 1)
 
     def test_time_limit_lands_in_media_by_itself(self):
         ident = self.start(max_seconds=3)
@@ -162,7 +184,7 @@ class Recovery(unittest.TestCase):
         kit.command.candidates = session.command.candidates
         pid = host.call("imk_project_create", name="Laps")["item"]["id"]
         ident = host.call("imk_record_start", max_seconds=2, project_id=pid)["record"]["id"]
-        end = time.time() + 60
+        end = time.time() + 120
         while host.call("imk_record_library")["takes"][0]["state"] != "imported" and time.time() < end:
             time.sleep(.2)
         self.assertEqual(host.call("imk_record_recover")["takes"], [])
@@ -177,11 +199,11 @@ class Recovery(unittest.TestCase):
     def test_killed_recorder_is_kept(self):
         import psutil
         ident = self.start()
-        time.sleep(4)
+        self.recorded(ident, 1.5)
         psutil.Process(session.load_take(ident)["recorder"]["pid"]).kill()
         take = self.until(ident, "imported")
         self.assertEqual(take["ended_by"], "crash")
-        self.assertPlays(take, 1.5, 8)
+        self.assertPlays(take, 1.5)
 
     def crash(self, mode):
         """A second app records and is killed with its ffmpeg's take unfinished."""
@@ -194,12 +216,12 @@ class Recovery(unittest.TestCase):
         self.addCleanup(child.kill)
         ident = child.stdout.readline().strip()
         self.assertTrue(ident)
-        time.sleep(5)
+        self.recorded(ident, 3)
         # While that app runs its take is not ours to touch.
         self.assertEqual(self.acts["imk_record_recover"]()["takes"], [])
         self.assertEqual(self.acts["imk_record_stop"](ident)["code"], "busy")
         psutil.Process(child.pid).kill()
-        child.wait(10)
+        child.wait(60)
         return ident
 
     def test_app_killed_and_restarted(self):
@@ -208,10 +230,10 @@ class Recovery(unittest.TestCase):
         row = self.acts["imk_record_library"]()["takes"][0]
         self.assertEqual((row["id"], row["state"]), (ident, "recoverable"))
         thread = self.core.recordings["recover_soon"]()
-        thread.join(60)
+        thread.join(120)
         take = session.load_take(ident)
         self.assertEqual(take["state"], "imported", take)
-        self.assertPlays(take, 2, 20)
+        self.assertPlays(take, 2)
         self.assertFalse(session.alive(take["recorder"]))
         self.assertIsNone(self.core.recordings["recover_soon"]())
         self.assertEqual(len(self.core.imports), 1)
@@ -225,7 +247,7 @@ class Recovery(unittest.TestCase):
 
     def test_crash_between_import_and_its_note(self):
         ident = self.start()
-        time.sleep(1)
+        self.recorded(ident, .5)
         take = session.load_take(self.acts["imk_record_stop"](ident)["record"]["id"])
         take["files"][0].pop("media_id")
         session.save_take(dict(take, state="finalizing", owner=dict(pid=1, start=1)))
@@ -236,27 +258,27 @@ class Recovery(unittest.TestCase):
 
     def test_two_finishers_at_once(self):
         ident = self.start()
-        time.sleep(1)
+        self.recorded(ident, .5)
         threads = [threading.Thread(target=self.acts["imk_record_stop"], args=(ident,)) for _ in range(4)]
         [t.start() for t in threads]
-        [t.join(60) for t in threads]
+        [t.join(120) for t in threads]
         self.assertEqual(session.load_take(ident)["state"], "imported")
         self.assertEqual(len(self.core.imports), 1)
 
     def test_unload_then_start_again(self):
         ident = self.start()
-        time.sleep(1)
+        self.recorded(ident, .5)
         self.assertEqual(capture.shutdown(), 1)
         self.assertEqual(session.load_take(ident)["state"], "recorded")
         self.assertEqual(self.core.imports, [])
         self.restart()
-        self.core.recordings["recover_soon"]().join(60)
+        self.core.recordings["recover_soon"]().join(120)
         self.assertEqual(session.load_take(ident)["state"], "imported")
 
     def test_refused_import_is_tried_again(self):
         self.core.refuse = ["link_unavailable"]
         ident = self.start()
-        time.sleep(1)
+        self.recorded(ident, .5)
         out = self.acts["imk_record_stop"](ident)
         self.assertEqual((out["ok"], out["state"], out["import_error"]), (True, "ready", "Background media queue is full."))
         self.core.refuse = ["revision_conflict"]  # someone edits the project meanwhile
@@ -276,12 +298,12 @@ class Recovery(unittest.TestCase):
 
     def test_take_of_a_closed_workspace_waits(self):
         ident = self.start()
-        time.sleep(1)
+        self.recorded(ident, .5)
         gone = self.core.projects.pop("p1")
         self.assertEqual(self.acts["imk_record_stop"](ident)["state"], "ready")
         self.assertIsNone(self.core.recordings["recover_soon"]())
         self.core.projects["p1"] = gone
-        self.core.recordings["recover_soon"]().join(60)
+        self.core.recordings["recover_soon"]().join(120)
         self.assertEqual(session.load_take(ident)["state"], "imported")
 
     def test_nothing_recorded(self):

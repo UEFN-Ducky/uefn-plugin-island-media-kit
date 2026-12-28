@@ -42,6 +42,7 @@ class TeamMediaTests(unittest.TestCase):
             return str(root / name)
         linked._LOCAL_DIR[0] = local_dir
         self.addCleanup(lambda: linked._LOCAL_DIR.__setitem__(0, None))
+        self.addCleanup(self.rebuilt)  # before the folder goes: the rebuild may still write in it
         self.data = Data()
         self.parts = [b"a" * linked.CHUNK, b"tail bytes"]
         whole = b"".join(self.parts)
@@ -56,13 +57,17 @@ class TeamMediaTests(unittest.TestCase):
                           source_stat=dict(size=len(whole), mtime_ns=1, device=2, inode=3))
         self.whole = whole
 
+    def rebuilt(self):
+        """Wait for the rebuild in the background."""
+        end = time.monotonic() + 60
+        while linked._ASSEMBLING:
+            self.assertLess(time.monotonic(), end, "the original is still being rebuilt")
+            time.sleep(.02)
+
     def test_a_teammate_rebuilds_the_original_once_and_reads_it_like_the_linker(self):
         with self.assertRaisesRegex(ValueError, "on its way"):
             linked.resolve_linked_source(self.data, self.asset)  # rebuilt in the background
-        for _ in range(100):
-            if not linked._ASSEMBLING:
-                break
-            time.sleep(0.02)
+        self.rebuilt()
         path = linked.resolve_linked_source(self.data, self.asset)
         self.assertEqual(path.read_bytes(), self.whole)
         self.assertEqual(path.suffix, ".mp4")

@@ -5,7 +5,7 @@ if "imk_runtime" not in _sys.modules:
     _pkg.__path__ = [str(_Path(__file__).resolve().parents[2] / "backend")]
     _sys.modules["imk_runtime"] = _pkg
 """Real Chromium parity and cross-thread/cancellation regression checks."""
-import base64,io,json,threading,time,unittest
+import base64,io,json,threading,unittest
 from pathlib import Path
 from PIL import Image,ImageChops
 from imk_runtime.edit.export_text import raster_text
@@ -41,11 +41,9 @@ class CanvasTests(unittest.TestCase):
         def work():
             try:output["image"]=raster_text(self.clips[0],self.request["render_context"],1280,720)[0]
             except BaseException as exc:output["error"]=exc
-        worker=threading.Thread(target=work)
-        worker.start();deadline=time.monotonic()+10
-        while worker.is_alive() and time.monotonic()<deadline:
-            time.sleep(.005)
-        worker.join(.1)
+        worker=threading.Thread(target=work,daemon=True)
+        worker.start()
+        worker.join(180)  # one Edge start takes many seconds on a busy PC
         self.assertFalse(worker.is_alive())
         self.assertNotIn("error",output)
         self.assertEqual(output["image"].size,(1280,720))

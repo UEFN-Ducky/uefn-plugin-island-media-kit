@@ -10,6 +10,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -209,12 +210,17 @@ class WithFake(unittest.TestCase):
     def test_stop_and_failure_keep_the_old_transcript(self):
         self.f.call("transcribe", "clip")
 
+        begun = threading.Event()
+
         def slow(engine, path, seconds, on_row, stop, **kw):
-            stop.wait(20)
+            begun.set()
+            stop.wait(120)
             raise engines.Stopped()
 
         with mock.patch.object(engines, "recognize", slow):
-            self.assertEqual(self.f.call("transcribe", "clip", again=True, wait=.1)["state"], "running")
+            self.assertIn(self.f.call("transcribe", "clip", again=True, wait=.1)["state"], ("waiting", "running"))
+            self.assertTrue(begun.wait(60))
+            self.assertEqual(self.f.call("transcribe_status", "clip")["state"], "running")
             self.assertTrue(self.f.call("transcribe_stop", "clip")["stopped"])
 
         def broken(*args, **kw):
@@ -467,6 +473,10 @@ class Captions(unittest.TestCase):
         self.assertTrue(colors(6.1)[0])
 
 
+# What Whisper's libraries, Python and Windows (error 1455) say when an allocation is refused.
+NO_MEMORY = re.compile(r"failed to allocate|bad alloc|out of memory|not enough memory|MemoryError|WinError 1455|paging file", re.I)
+
+
 @unittest.skipUnless(sys.platform == "win32" and FFMPEG, "needs Windows and Ducky's FFmpeg")
 class SpokenLine(unittest.TestCase):
     """A line said by a Windows voice, two seconds into a video, is found at its time."""
@@ -488,7 +498,13 @@ class SpokenLine(unittest.TestCase):
     def hear(self, engine):
         f = Fixture()
         f.add("clip", self.video, "video/mp4", "video", 8.)
-        made = f.call("transcribe", "clip", engine=engine, language="en", wait=120)
+        for _ in range(5):  # one call answers after two minutes at the latest; asking again goes on waiting
+            made = f.call("transcribe", "clip", engine=engine, language="en", wait=120)
+            if made.get("state") not in ("waiting", "running"):
+                break
+        # The model needs over a gigabyte: a capped or full PC can't show whether it hears right.
+        if made.get("state") == "failed" and NO_MEMORY.search(made.get("error") or ""):
+            self.skipTest("not enough memory to load the model: " + made["error"])
         self.assertEqual(made.get("state"), "done", made)
         self.assertEqual(made["item"]["times"], "measured")
         words = f.call("transcript_get", "clip")["words"]
