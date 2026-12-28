@@ -44,6 +44,8 @@ def transition(clip, local, width, height):
         pixel_block=(pixel_block(width,height) if k < .6 else max(2,pixel_block(width,height)//3)) if name=="pixelate" else 0)
 
 def previous_hold(sequence, clip, local):
+    if clip.get("_real"):
+        return None  # the clip before is still playing under it (transitions/plan.py)
     tr=transition(clip,local,1,1)
     if tr["name"] in ("none","dipBlack","dipWhite"):
         return None
@@ -74,6 +76,23 @@ def frame_layers(sequence,time,width,height):
             transition=transition(clip,p,width,height),hold=False))
     return result
 
+def masked(graph,layer,output,tag,sw,sh,flags,alpha,w,h,fps,extent,start,dur):
+    """Multiply the layer's alpha with a plane of sw x sh drawn from an expression (0..1) and scaled up."""
+    def n(v):
+        return format(float(v),".12g")
+    mask,up,keep,base,plane,mixed_alpha=(tag+x for x in "mukbax")
+    # The mask expression only runs across the transition window (plus two frames so the
+    # last evaluated frame is already at e=1); outside it the white source passes through
+    # untouched, which is the fully-revealed mask the layer needs after the transition.
+    window="between(t,"+n(max(0,start))+","+n(start+dur+2/fps)+")"
+    graph.append("color=c=white:s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+n(extent)+",format=gray,geq=lum='255*("+alpha+")':enable='"+window+"'["+mask+"]")
+    graph.append("["+mask+"]scale="+str(w)+":"+str(h)+":flags="+flags+"["+up+"]")
+    graph.append("["+layer+"]split=2["+base+"]["+keep+"]")
+    graph.append("["+keep+"]alphaextract["+plane+"]")
+    graph.append("["+plane+"]["+up+"]blend=all_mode=multiply:shortest=1["+mixed_alpha+"]")
+    graph.append("["+base+"]["+mixed_alpha+"]alphamerge["+output+"]")
+    return output
+
 def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,extent,origin,previous_layer=None):
     """Inputs have GLOBAL output timestamps, canvas RGBA; source alpha not clip alpha.
     previous_layer is an already transformed frozen predecessor canvas stream;
@@ -82,6 +101,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     from ..render.composition import composite
     from ..render.theme import color_literal
     from .export_timing import length
+    from ..transitions import look
     def n(v):
         return format(float(v),".12g")
     name=clip.get("trans") or "none"
@@ -91,13 +111,17 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     dur=float(clip.get("transDur",.5))
     clock="(T-"+n(start)+")"
     k="min(1,max(0,"+clock+"/"+n(dur)+"))" if dur>0 else "1"
-    e="(1-pow(1-("+k+"),3))"
+    way=clip.get("transDir") or ""; curve=clip.get("transEase") or ""; soft=float(clip.get("transSoft") or 0)
+    e=look.eased(k,curve) if curve else "(1-pow(1-("+k+"),3))"
     enable="gte(t,"+n(max(0,start))+")*lt(t,"+n(start+span)+")"
     if previous_layer is not None and name not in ("none","dipBlack","dipWhite") and dur>0:
         held=prefix+"held"
         # A push carries the frozen predecessor out to the left as the incoming layer slides in.
         held_x=("-(1-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),3))*"+n(w) if name=="push" else
                 "-(1-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),5))*"+n(w) if name=="whip" else "0")
+        held_y="0"
+        if (way or curve) and name in ("push","whip"):
+            held_x,held_y=look.departure(name,way,look.eased(k.replace("T","t"),curve,5 if name=="whip" else 3),w,h)
         if name=="pixelate":
             # The outgoing frame breaks into the same blocks while the incoming one dissolves in.
             block=pixel_block(w,h); split=start+dur*.6
@@ -105,7 +129,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
             graph.append("["+previous_layer+"]pixelize=w="+str(block)+":h="+str(block)+":enable='between(t,"+n(max(0,start))+","+n(split)+")',"
                 "pixelize=w="+str(max(2,block//3))+":h="+str(max(2,block//3))+":enable='between(t,"+n(split)+","+n(start+dur)+")'["+pixel_prev+"]")
             previous_layer=pixel_prev
-        graph.append("["+current+"]["+previous_layer+"]overlay=x='"+held_x+"':y=0:format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,start))+")*lt(t,"+n(min(start+dur,start+span))+")'["+held+"]")
+        graph.append("["+current+"]["+previous_layer+"]overlay=x='"+held_x+"':y="+("0" if held_y=="0" else "'"+held_y+"'")+":format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,start))+")*lt(t,"+n(min(start+dur,start+span))+")'["+held+"]")
         current=held
     opacity_value=float(clip.get("opacity",1))
     fi=float(clip.get("fadeIn",0)); fo=float(clip.get("fadeOut",0))
@@ -124,7 +148,10 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(fi)+":alpha=1")
     if fo>0:
         alpha_chain.append("fade=t=out:st="+n(start+span-fo)+":d="+n(fo)+":alpha=1")
-    if name in FADING and dur>0:
+    if name in FADING and dur>0 and curve:
+        # The fade filter is a straight line: another curve comes from a plane of one grey.
+        full_layer=masked(graph,full_layer,prefix+"fe",prefix+"f",2,2,"neighbor",e,w,h,fps,extent,start,dur)
+    elif name in FADING and dur>0:
         alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(dur)+":alpha=1")
     if name=="blurDissolve" and dur>0:
         # Out of focus while it fades in: a strong, then a light box blur over the first two thirds.
@@ -132,13 +159,22 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         alpha_chain.append("avgblur=sizeX=6:sizeY=6:planes=15:enable='between(t,"+n(start+dur/3)+","+n(start+dur*2/3)+")'")
     if name=="whip" and dur>0:
         # Motion blur along the pan for its fast first 70 %.
-        alpha_chain.append("avgblur=sizeX=28:sizeY=1:planes=15:enable='between(t,"+n(max(0,start))+","+n(start+dur*.7)+")'")
+        across=look.direction(name,way) in ("left","right")
+        alpha_chain.append("avgblur=sizeX="+("28:sizeY=1" if across else "1:sizeY=28")+":planes=15:enable='between(t,"+n(max(0,start))+","+n(start+dur*.7)+")'")
     if name=="pixelate" and dur>0:
         block=pixel_block(w,h); split=start+dur*.6
         alpha_chain.append("pixelize=w="+str(block)+":h="+str(block)+":enable='between(t,"+n(max(0,start))+","+n(split)+")'")
         alpha_chain.append("pixelize=w="+str(max(2,block//3))+":h="+str(max(2,block//3))+":enable='between(t,"+n(split)+","+n(start+dur)+")'")
     # Outro: how the clip leaves over its last transOutDur seconds.
     outro=clip.get("transOut") or "none"
+    leaving=clip.get("_exit") if outro=="exit" else None  # pushed out by the clip after it (transitions/plan.py)
+    if leaving:
+        outro="none"
+        leave_at=start+float(leaving["at"]); leave_for=float(leaving["d"])
+        if leaving["name"]=="pixelate":
+            block=pixel_block(w,h); split=leave_at+leave_for*.6
+            for size,a,b in ((block,leave_at,split),(max(2,block//3),split,leave_at+leave_for)):
+                alpha_chain.append("pixelize=w="+str(size)+":h="+str(size)+":enable='between(t,"+n(max(0,a))+","+n(max(0,b))+")'")
     if outro not in OUTROS:
         raise ValueError("Unknown outro.")
     out_dur=min(float(clip.get("transOutDur",.5)),span) if outro!="none" else 0.
@@ -177,21 +213,13 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
             sw,sh,flags,alpha=quarter_w,quarter_h,"bilinear","lt("+angle+","+e+")"
         else:
             sw,sh,flags,alpha=quarter_w,quarter_h,"bilinear","lt(hypot(((X+0.5)/W-0.5)*"+n(w)+",((Y+0.5)/H-0.5)*"+n(h)+"),"+e+"*"+n((w*w+h*h)**.5/2)+")"
-        mask=prefix+"wm"; up=prefix+"wu"; keep=prefix+"wk"; base=prefix+"wb"; plane=prefix+"wa"; mixed_alpha=prefix+"wx"
+        if way or soft:
+            sw,sh,flags,alpha=look.mask(name,way,soft,e,w,h)
         if chain:
             pre=prefix+"wpre"
             graph.append("["+full_layer+"]"+",".join(chain)+"["+pre+"]")
             full_layer=pre
-        # The mask expression only runs across the transition window (plus two frames so the
-        # last evaluated frame is already at e=1); outside it the white source passes through
-        # untouched, which is the fully-revealed mask the layer needs after the transition.
-        window="between(t,"+n(max(0,start))+","+n(start+dur+2/fps)+")"
-        graph.append("color=c=white:s="+str(sw)+"x"+str(sh)+":r="+str(fps)+":d="+n(extent)+",format=gray,geq=lum='255*("+alpha+")':enable='"+window+"'["+mask+"]")
-        graph.append("["+mask+"]scale="+str(w)+":"+str(h)+":flags="+flags+"["+up+"]")
-        graph.append("["+full_layer+"]split=2["+base+"]["+keep+"]")
-        graph.append("["+keep+"]alphaextract["+plane+"]")
-        graph.append("["+plane+"]["+up+"]blend=all_mode=multiply:shortest=1["+mixed_alpha+"]")
-        graph.append("["+base+"]["+mixed_alpha+"]alphamerge["+layer+"]")
+        masked(graph,full_layer,layer,prefix+"w",sw,sh,flags,alpha,w,h,fps,extent,start,dur)
     elif geometric and name in MOVING:
         et=e.replace("T","t"); fast="(1-pow(1-("+k.replace("T","t")+"),5))"
         if name in ("slide","push"):
@@ -204,6 +232,8 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
             position_y="-(1-"+et+")*"+n(h)
         else:
             position_x="(1-"+fast+")*"+n(w)
+        if way or curve:
+            position_x,position_y=look.arrival(name,way,look.eased(k.replace("T","t"),curve,5 if name=="whip" else 3),w,h)
         graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
     elif geometric and name in ZOOMING:
         # Content shrinks to 60% at the start and grows to 100%: pad to 1/0.6 of the frame,
@@ -211,7 +241,11 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         # transition window goes through the resampler; the rest of the clip is concatenated
         # untouched so frames after the zoom stay pixel-exact.
         window_end=start+min(dur,span)
-        eased="(1-pow(1-min(1,max(0,(in/"+str(fps)+")/"+n(dur)+")),3))"
+        # An export range may begin inside the transition: count the part before it too.
+        seen="(in/"+str(fps)+("+"+n(-start) if start<0 else "")+")"
+        eased="(1-pow(1-min(1,max(0,"+seen+"/"+n(dur)+")),3))"
+        if curve:
+            eased=look.eased("min(1,max(0,"+seen+"/"+n(dur)+"))",curve)
         pre=prefix+"zpre"; head=prefix+"zhead"; tail=prefix+"ztail"; zoomed=prefix+"zz"; rest=prefix+"zr"
         graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+pre+"]")
         graph.append("["+pre+"]split=2["+head+"]["+tail+"]")
@@ -226,11 +260,18 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         if name=="spin":
             # A quarter turn in about the frame centre while it grows and fades in.
             spin=",rotate=a='-(1-pow(1-min(1,max(0,(t-"+n(max(0,start))+")/"+n(dur)+")),3))*PI/2':c=black@0"
-        graph.append("["+head+"]trim=end="+n(window_end)+","+framing+",setpts=PTS+"+n(max(0,start))+"/TB"+spin+"["+zoomed+"]")
-        graph.append("["+tail+"]trim=start="+n(window_end)+"["+rest+"]")
-        graph.append("["+zoomed+"]["+rest+"]concat=n=2:v=1:a=0["+layer+"]")
+            if curve:
+                spin=",rotate=a='-(1-"+e.replace("T","t")+")*PI/2':c=black@0"
+        graph.append("["+head+"]trim=end="+n(window_end)+","+framing+",setpts=PTS+"+n(max(0,start))+"/TB"+spin+",setpts=PTS-STARTPTS["+zoomed+"]")
+        # concat only joins without a gap when both parts start at 0; the clip's own start comes after.
+        graph.append("["+tail+"]trim=start="+n(window_end)+",setpts=PTS-STARTPTS["+rest+"]")
+        graph.append("["+zoomed+"]["+rest+"]concat=n=2:v=1:a=0,setpts=PTS+"+n(max(0,start))+"/TB["+layer+"]")
     else:
         graph.append("["+full_layer+"]"+(",".join(chain) if chain else "null")+"["+layer+"]")
+    if leaving and leaving["name"] in ("push","whip"):
+        gone="min(1,max(0,(t-"+n(leave_at)+")/"+n(leave_for)+"))"
+        away=look.departure(leaving["name"],leaving.get("transDir") or "",look.eased(gone,leaving.get("transEase") or "",5 if leaving["name"]=="whip" else 3),w,h)
+        position_x,position_y=(own if move=="0" else move if own=="0" else own+"+"+move for own,move in zip((position_x,position_y),away))
     outro_dip=outro in ("dipBlack","dipWhite") and out_dur>0
     after_in=prefix+"outpre" if outro_dip else output
     mixed=prefix+"mixed" if name in ("dipBlack","dipWhite") else after_in
