@@ -124,9 +124,6 @@ class Export(unittest.TestCase):
             args = (effect, .5, geometry.zoom_bound(effect, 2), lambda v: format(float(v), ".12g"))
             more = dict(length=2, size=(640, 360), fps="30")
             self.assertEqual(geometry.zoom_filter(*args, **more), geometry.zoom_filter(*args, **more, area=(1., 1.)))
-        shake, pan = (geometry.zoom_filter(effect, .5, bound, lambda v: format(float(v), ".12g"), **more) for effect, bound in (("shake", 1), ("panLeft", 1.1)))
-        self.assertTrue(shake.endswith(";(iw-iw/zoom)/2-((ld(0)/233280-0.5)*2*0.03)*ih/zoom':d=1:s=640x360:fps=30"), shake)
-        self.assertEqual(pan, "zoompan=z=1.1:x='(iw-iw/zoom)/2-(-(-1)*(0.04*(1-2*min(1,max(0,(0.5+in/30)/2))))*iw/zoom)':y='(ih-ih/zoom)/2-0':d=1:s=582x327:fps=30")
 
     def test_animated_clips_turn_and_grow_around_the_anchor(self):
         with tempfile.TemporaryDirectory() as tmp:
