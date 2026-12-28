@@ -36,6 +36,11 @@ SERVICES = {
 }
 
 
+# What the person calls a field a service does not take.
+NAMES = {"title": "The title", "description": "The description", "tags": "The tags", "cover": "The cover frame", "paid": "Paid promotion",
+         "synthetic": "The AI label", "made_for_kids": "Made for kids"}
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None  # a token never follows a redirect to another host
@@ -283,7 +288,7 @@ class Connector(HandOff):
         for name in skipped:
             if name == "title" and words(row) == str(text["title"]).strip():
                 continue  # the title is the text
-            add("review", name, f"“{name}” is not sent to {self.label}. Add it there yourself if you need it.", left_out=True)
+            add("review", name, f"{NAMES.get(name, name)}: not sent to {self.label}. Set it there yourself.", left_out=True)
         return found + self.more_checks(row, text, options)
 
     def more_checks(self, row, text, options):

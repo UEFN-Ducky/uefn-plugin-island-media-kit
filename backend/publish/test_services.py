@@ -39,6 +39,7 @@ class Fake:
         if path == "/me/accounts":
             return 200, dict(data=[dict(), dict(instagram_business_account=dict(id="ig1", username="island"))])
         if path == "/ig1/media" and method == "POST":
+            self.container = data
             return 200, dict(id="c1", uri=self.base + "/ig-upload/c1")
         if path in ("/ig-upload/c1", "/fb-upload/v1"):
             assert headers["Authorization"].startswith("OAuth ") and headers["file_size"] == str(len(body))
@@ -255,6 +256,11 @@ def test_tiktok_is_finished_in_the_app(world):
         world.queue.cancel(rid)
     world.fake.tiktok = "PUBLISH_COMPLETE"
     assert world.queue.check(rid)["state"] == "published" and len(world.fake.made) == 1
+
+
+def test_instagram_gets_the_chosen_cover_frame(world):
+    got = world.queue.send(world.ready("instagram", options=dict(cover=2.5)))
+    assert world.fake.container["thumb_offset"] == 2500 and not got["receipt"]["left_out"]
 
 
 def test_tiktok_pieces():

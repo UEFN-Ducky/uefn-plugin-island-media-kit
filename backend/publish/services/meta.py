@@ -33,6 +33,7 @@ class _Meta(Connector):
 
 class Instagram(_Meta):
     name = "instagram"
+    options = ("cover",)
     scopes = ("instagram_basic", "instagram_content_publish", "pages_show_list", "pages_read_engagement")
     docs = "https://developers.facebook.com/docs/instagram-platform/content-publishing"
     metrics, limit = True, 2200
@@ -55,7 +56,9 @@ class Instagram(_Meta):
 
     def send(self, row, job):
         user = row["account"]["id"]
-        got = self.call("POST", f"/{user}/media", dict(media_type="REELS", upload_type="resumable", caption=words(row)))[0]
+        cover = (row.get("options") or {}).get("cover")
+        got = self.call("POST", f"/{user}/media", dict(media_type="REELS", upload_type="resumable", caption=words(row),
+                                                      **(dict(thumb_offset=int(float(cover) * 1000)) if cover is not None else {})))[0]
         cid = job.note("container", str(got.get("id") or ""))
         if not cid:
             raise Refused("Instagram gave no place for the video.", "no_container")

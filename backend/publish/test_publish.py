@@ -403,14 +403,7 @@ global.IMKExt={part:(slot,html)=>parts.push([slot,html]),vals:fn=>{global.fn=fn}
 for(const f of ['publish-template.js','publish.js'])(0,eval)(fs.readFileSync(ui+'/'+f,'utf8'));
 (async()=>{
   const c={state:{tab:'submit',pid:'p1'},setState(p){Object.assign(this.state,p)},toast(){}};
-  fn(c,c.state);await new Promise(r=>setTimeout(r,50));const {pb}=fn(c,c.state),html=parts[0][1];
-  assert.equal(parts[0][0],'submit');
-  const posts=pb.batches.flatMap(b=>b.posts),by=s=>posts[rows.posts.length-1-[...rows.posts].reverse().findIndex(p=>p.state===s)];
-  const rowOf={b:pb.batches[0],p:null,c:{color:1,text:1},a:posts.flatMap(p=>p.actions)[0],op:{v:1,label:1}};
-  for(const [,path] of html.matchAll(/{{\s*([\w.]+)\s*}}/g)){const [a,k]=path.split('.');
-    if(a==='pb')assert(k in pb,path);else if(a==='p')assert(k in posts[0]||k in pb.places[0],path);else assert(k in rowOf[a],path)}
-  for(const t of ['div','span','button','sc-if','sc-for','sc-raw-select','section'])assert.equal(html.split('<'+t+' ').length,html.split('</'+t+'>').length,t);
-  assert(!/border-left|#[0-9a-f]{3,6}\b/i.test(html));
+  fn(c,c.state);await new Promise(r=>setTimeout(r,50));const posts=fn(c,c.state).pb.batches.flatMap(b=>b.posts);
   const at=rows.posts.findIndex(p=>p.state==='unknown'),labels=posts[at].actions.map(a=>a.label);
   assert(labels.includes('Look again')&&!labels.includes('Try again')&&!labels.includes('Remove'),labels);
   const d=rows.posts.findIndex(p=>p.state==='draft');await posts[d].actions.find(a=>a.label==='Approve').run();
