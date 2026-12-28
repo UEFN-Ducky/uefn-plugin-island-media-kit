@@ -4,11 +4,11 @@
 // Which kinds of clip a setting is for. One that is not listed goes to clips of the same kind as the first selected one.
 const PICTURE=['video','image'],SEEN=['video','image','text'],HEARD=['video','audio'],FOR={};
 for(const[kinds,keys]of [[['text'],'text font weight size color outline outlineColor bg align ty glow tanim gradient tracking leading shadows'],[HEARD,'speed volume muted gainDb pan inserts fadeInCurve fadeOutCurve'],
-  [['video','image','text','audio'],'fadeIn fadeOut'],[PICTURE,'fit flip crop corners masks key'],[SEEN,'exp con sat temp opacity blend effect fx trans transDur transOut transOutDur anim scale x y rot sx sy ax ay skx sky']])for(const k of keys.split(' '))FOR[k]=kinds;
+  [['video','image','text','audio'],'fadeIn fadeOut'],[PICTURE,'fit flip crop corners masks key sx sy ax ay skx sky'],[SEEN,'exp con sat temp opacity blend effect fx trans transDur transOut transOutDur anim scale x y rot']])for(const k of keys.split(' '))FOR[k]=kinds;
 // Copied from clip to clip: how it looks and sounds. What it shows and when (words, media, place, trim, speed) stays.
 const COPIED=Object.keys(FOR).filter(k=>k!=='text'&&k!=='speed');
 // What the Before button takes away; on the Transform tab also where the clip sits.
-const BEFORE={exp:1,con:1,sat:1,temp:0,effect:'none',fx:undefined,masks:undefined,key:undefined},BEFORE_PLACE={scale:1,x:0,y:0,rot:0,flip:false,crop:undefined,sx:undefined,sy:undefined,ax:undefined,ay:undefined,skx:undefined,sky:undefined,corners:undefined};
+const BEFORE={exp:1,con:1,sat:1,temp:0,effect:'none',fx:undefined,masks:undefined,key:undefined},UNSHAPED={crop:undefined,sx:undefined,sy:undefined,ax:undefined,ay:undefined,skx:undefined,sky:undefined,corners:undefined},BEFORE_PLACE={scale:1,x:0,y:0,rot:0,flip:false,...UNSHAPED};
 // Every clip has always stored these; any other setting is only stored when it is not at its default.
 const STORED=new Set([...Object.keys(CLIP0),'size','outline','ty']);
 const MIXED='Mixed',tidyNum=v=>Math.round(v*1e5)/1e5;
@@ -19,16 +19,21 @@ window.IMKInspectorMixin=Base=>class extends Base{
   patched(c,patch){const n={...c,...patch};for(const k in patch)if(patch[k]===undefined)delete n[k];return n}
   unlocked(ids){const all=this.state.clips.filter(c=>ids.includes(c.id)),open=all.filter(c=>!this.laneOf(c).lock);if(all.length&&!open.length)this.toast('This track is locked');return open}
   // One press of the mouse is one undo step, however long it takes; without one, changes in quick succession are.
-  oneStep(){const press=this.ptrDown||0;if(press){if(this.press!==press)this.commitHistory();this.press=press;return}
+  oneStep(){const pull=this.gzDrag;if(pull){if(!pull.stepped)this.commitHistory();pull.stepped=true;return}
+    const press=this.ptrDown||0;if(press){if(this.press!==press)this.commitHistory();this.press=press;return}
     if(!this.burst)this.commitHistory();clearTimeout(this.burst);this.burst=setTimeout(()=>{this.burst=null},600)}
   // patch: values, or clip => values. Every selected clip takes the settings that suit it; locked tracks keep theirs.
   setPicked(patch,ids=this.state.sel){const first=this.state.clips.find(c=>c.id===ids[0]),next=new Map();
     for(const c of this.unlocked(ids)){const mine=Object.entries(typeof patch==='function'?patch(c):patch).filter(([k])=>this.suits(c,k,first));if(mine.length)next.set(c.id,Object.fromEntries(mine))}
     if(!next.size)return 0;this.oneStep();this.setState(st=>({clips:this.resolve(st.clips.map(c=>next.has(c.id)?this.patched(c,next.get(c.id)):c))}));return next.size}
-  // ---------- numbers: f = {ids, key, mult, unit, step, def, flip, limits}; flip: the field shows the opposite of what is stored (transparency is 1 - opacity) ----------
-  limitOf(c,key,own){let[lo,hi]=own||LIMITS[key]||[-1e6,1e6];if(key==='speed')hi=Math.min(hi,Math.max(1,(c.out-c.in)*30));if(key==='fadeIn'||key==='fadeOut')hi=Math.min(hi,clen(c));return[lo,hi]}
-  numOf(c,f){return c[f.key]!=null?c[f.key]:f.def}
-  numPatch(c,f,want,held){const[lo,hi]=this.limitOf(c,f.key,f.limits),v=tidyNum(clamp(want,lo,hi));if(held&&Math.abs(v-want)>1e-4)held.push([lo,hi]);return{[f.key]:v===f.def&&!STORED.has(f.key)?undefined:v}}
+  // ---------- numbers: f = {ids, key, mult, unit, step, def, flip, limits, part, also} ----------
+  // flip: the field shows the opposite of what is stored (transparency is 1 - opacity). limits: [lo, hi] or clip => [lo, hi].
+  // part: one number inside an object (crop.l). also(clip, value): what has to change along with it.
+  limitOf(c,key,own){let[lo,hi]=(typeof own==='function'?own(c):own)||LIMITS[key]||[-1e6,1e6];if(key==='speed')hi=Math.min(hi,Math.max(1,(c.out-c.in)*30));if(key==='fadeIn'||key==='fadeOut')hi=Math.min(hi,clen(c));return[lo,hi]}
+  numOf(c,f){const v=f.part?c[f.key]?.[f.part]:c[f.key];return v!=null?v:f.def}
+  numPatch(c,f,want,held){const[lo,hi]=this.limitOf(c,f.key,f.limits),v=tidyNum(clamp(want,lo,hi));if(held&&Math.abs(v-want)>1e-4)held.push([lo,hi]);
+    if(f.part){const all={l:0,t:0,r:0,b:0,...c[f.key],[f.part]:v};return{[f.key]:Object.values(all).some(Boolean)?all:undefined}}
+    return{...f.also?.(c,v),[f.key]:v===f.def&&!STORED.has(f.key)?undefined:v}}
   // next: the value now -> the value wanted, for each clip.
   setNum(f,next){const held=[],n=this.setPicked(c=>this.suits(c,f.key,this.state.clips.find(q=>q.id===f.ids[0]))?this.numPatch(c,f,next(this.numOf(c,f)),held):{},f.ids);
     if(held.length){const r=v=>Math.round((f.flip?1-v:v)*f.mult*100)/100+f.unit,[lo,hi]=held[0],ends=[r(lo),r(hi)];if(f.flip)ends.reverse();this.toast('Goes from '+ends[0]+' to '+ends[1])}return n}
@@ -39,7 +44,7 @@ window.IMKInspectorMixin=Base=>class extends Base{
     return f.flip?1-v:v}
   numCommit=()=>{const q=this.state.numEdit,skip=this.numSkip;this.numSkip=false;if(!q)return;this.setState({numEdit:null});if(skip||q.text===q.from||!q.text.trim())return;
     const v=this.numValue(q.text,q.f);if(Number.isFinite(v))this.setNum(q.f,()=>v);else this.toast('Type a number, like '+(q.from||'100')+q.f.unit)};
-  numField(c,f){const id=c.id+'.'+f.key,q=this.state.numEdit,mixed=this.isMixed(f.key,f.def),v=this.numOf(c,f),text=n=>String(+((f.flip?1-n:n)*f.mult).toFixed(2)),raw=mixed?'':text(v),sign=f.flip?-1:1,edit=t=>({id,f,from:raw,text:t});
+  numField(c,f){const id=c.id+'.'+f.key+(f.part||''),q=this.state.numEdit,mixed=this.isMixed(f.key,f.def,f.part),v=this.numOf(c,f),text=n=>String(+((f.flip?1-n:n)*f.mult).toFixed(2)),raw=mixed?'':text(v),sign=f.flip?-1:1,edit=t=>({id,f,from:raw,text:t});
     return{num:q&&q.id===id?q.text:mixed?MIXED:(Math.round((f.flip?1-v:v)*f.mult*10)/10)+f.unit,numHint:mixed?MIXED:'',numTitle:'Drag to change, Shift for fine steps. Click to type any value, ↑ ↓ to step, double-click to reset.',
       onNumDown:e=>this.numDown(e,f),onNumReset:e=>{const el=e.currentTarget,q=this.state.numEdit;if(q&&q.text!==q.from)return;if(document.activeElement===el){this.numSkip=true;el.blur()}this.setNum(f,()=>f.def)},
       onNumFocus:e=>{const el=e.currentTarget;this.setState({numEdit:edit(raw)});setTimeout(()=>{if(document.activeElement===el)el.select()},0)},onNum:e=>{const t=e.target.value;this.setState(s=>({numEdit:s.numEdit&&s.numEdit.id===id?{...s.numEdit,text:t}:edit(t)}))},onNumBlur:this.numCommit,
@@ -57,7 +62,7 @@ window.IMKInspectorMixin=Base=>class extends Base{
       last=ev.clientX;way+=dx*(ev.shiftKey?.1:1);const d=tidyNum(way*step);
       put(b=>this.numPatch(b,f,this.numOf(b,f)+d))};
     const put=make=>this.setState(st=>({clips:this.resolve(st.clips.map(c=>{const b=from.get(c.id),start=starts.has(c.id)?starts.get(c.id):c.start;return b?this.patched({...c,start},make(b)):start===c.start?c:{...c,start}}))}));
-    const key=ev=>{if(ev.key==='Shift')return;if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();if(from)put(b=>({[f.key]:b[f.key]}));stop()}else stop()};
+    const key=ev=>{if(ev.key==='Shift')return;if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();if(from)put(b=>Object.fromEntries(Object.keys(this.numPatch(b,f,this.numOf(b,f))).map(k=>[k,b[k]])));stop()}else stop()};
     const stop=()=>{window.removeEventListener('mousemove',move);window.removeEventListener('mouseup',end);window.removeEventListener('blur',stop);window.removeEventListener('keydown',key,true);this.scrubEnd=null;if(!from)return;
       this.scrubbing=false;this.setState({},()=>this.commitHistory())};
     const end=()=>{const click=!from;stop();if(click)el.focus()};
@@ -66,7 +71,7 @@ window.IMKInspectorMixin=Base=>class extends Base{
   commitHistory(source){return this.scrubbing&&source!=='ai'?null:super.commitHistory(source)}
   mergeServer(p){this.scrubEnd?.();return super.mergeServer(p)}
   // ---------- several clips with different values ----------
-  isMixed(key,def){const s=this.state,ids=s.sel;if(ids.length<2)return false;const first=this.selClip();if(!first)return false;const of=c=>c[key]!=null?c[key]:def,v=of(first);return s.clips.some(c=>c!==first&&ids.includes(c.id)&&this.suits(c,key,first)&&of(c)!==v)}
+  isMixed(key,def,part){const s=this.state,ids=s.sel;if(ids.length<2)return false;const first=this.selClip();if(!first)return false;const of=c=>this.numOf(c,{key,def,part}),v=of(first);return s.clips.some(c=>c!==first&&ids.includes(c.id)&&this.suits(c,key,first)&&of(c)!==v)}
   // ---------- copy and paste settings, before and after ----------
   copySettings=()=>{const c=this.selClip();if(!c){this.toast('Select a clip first');return}const values={};for(const k of COPIED)if(this.suits(c,k)&&c[k]!==undefined)values[k]=c[k];
     this.copiedLook={kind:this.kindOf(c),values:JSON.parse(JSON.stringify(values))};this.toast('Settings copied');this.setState({lookCopied:true})};
@@ -78,6 +83,30 @@ window.IMKInspectorMixin=Base=>class extends Base{
   compare(on){const ids=on?new Set(this.state.sel):null;if(!on&&!this.beforeIds)return;this.beforeIds=ids;this.dirty=true;this.setState({comparing:!!on});
     if(on){const off=()=>{window.removeEventListener('pointerup',off);window.removeEventListener('blur',off);this.compare(false)};window.addEventListener('pointerup',off);window.addEventListener('blur',off)}}
   composite(x,c,...rest){return super.composite(x,this.beforeIds?.has(c.id)?this.patched(c,{...BEFORE,...(this.state.rTab==='transform'?BEFORE_PLACE:{})}):c,...rest)}
+  // ---------- where clips sit on the frame ----------
+  frameSize(){return ASPECTS[this.state.aspect||'16:9']||ASPECTS['16:9']}
+  // The clip where it stands without its animation.
+  boxOf(c){const[W,H]=this.frameSize();return this.gzBox({...c,anim:null},W,H)}
+  // to: left center right top middle bottom, or spread_x / spread_y (equal distances, the outer two stay). Same as imk_clip_align.
+  lineUp(to){const[W,H]=this.frameSize(),rows=[];for(const c of this.unlocked(this.state.sel)){const b=this.kindOf(c)==='audio'?null:this.boxOf(c);if(!b)continue;const xs=b.corners.map(p=>p[0]/W),ys=b.corners.map(p=>p[1]/H);rows.push({c,l:Math.min(...xs),r:Math.max(...xs),t:Math.min(...ys),b:Math.max(...ys)})}
+    const go=new Map(),spread=to.startsWith('spread'),across=to==='spread_x',mid=q=>across?(q.l+q.r)/2:(q.t+q.b)/2;if(!rows.length)return;
+    if(spread){if(rows.length<3){this.toast('Select three clips or more');return}rows.sort((a,b)=>mid(a)-mid(b));const a=mid(rows[0]),z=mid(rows[rows.length-1]);rows.forEach((q,i)=>{const d=a+(z-a)*i/(rows.length-1)-mid(q);go.set(q.c.id,across?[d,0]:[0,d])})}
+    else for(const q of rows)go.set(q.c.id,{left:[-q.l,0],center:[.5-(q.l+q.r)/2,0],right:[1-q.r,0],top:[0,-q.t],middle:[0,.5-(q.t+q.b)/2],bottom:[0,1-q.b]}[to]);
+    this.setPicked(c=>{const d=go.get(c.id);return d?{x:Math.round(((c.x||0)+d[0]*100)*1e4)/1e4,y:Math.round(((c.y||0)+d[1]*100)*1e4)/1e4}:{}})}
+  transformBlocks(s,sc,{S,SG,set,cur1,anTiles}){
+    const text=this.kindOf(sc)==='text',mode=text?'place':['crop','shape'].includes(s.xfMode)?s.xfMode:'place',shape=window.IMKShape;
+    const head=text?[]:[Bk('seg',{label:'',opts:seg([['place','Place'],['crop','Crop'],['shape','Shape']],mode,k=>this.setState({xfMode:k}))})];
+    if(mode==='crop'){const edge=(label,part,other)=>S(label,'crop',0,90,1,100,'%',0,null,{part,limits:c=>[0,Math.round((.99-(c.crop?.[other]||0))*1e4)/1e4]});
+      return[...head,edge('Left','l','r'),edge('Top','t','b'),edge('Right','r','l'),edge('Bottom','b','t'),Bk('button',{text:'↺  Reset crop',onClick:()=>set({crop:undefined})}),Bk('note',{text:'Or drag the square handles in the preview.'})]}
+    if(mode==='shape'){const skew={limits:[-75,75]};
+      return[...head,S('Skew X','skx',-45,45,1,1,'°',0,null,skew),S('Skew Y','sky',-45,45,1,1,'°',0,null,skew),Bk('note',{text:'Drag the round corners in the preview to fit the picture onto a sign or a screen.'}),Bk('button',{text:'↺  Reset shape',onClick:()=>set({skx:undefined,sky:undefined,corners:undefined})})]}
+    // The picture stays where it is while its anchor moves.
+    const pivot=(label,key)=>S(label,key,0,100,1,100,'%',.5,null,{limits:[0,1],also:(c,v)=>{const[W,H]=this.frameSize(),b=this.boxOf(c);if(!b||!b.w)return{};const to=shape.anchorTo(c,key==='ax'?v:c.ax??.5,key==='ay'?v:c.ay??.5,b.w,b.h,W,H);return{x:to.x,y:to.y}}});
+    const lines=[[['left','Left'],['center','Center'],['right','Right']],[['top','Top'],['middle','Middle'],['bottom','Bottom']],...(s.sel.length>2?[[['spread_x','Spread ↔'],['spread_y','Spread ↕']]]:[])];
+    return[...head,S('Scale','scale',25,300,1,100,'%',1),...(text?[]:[S('Width','sx',10,300,1,100,'%',1,null,{limits:[.01,10]}),S('Height','sy',10,300,1,100,'%',1,null,{limits:[.01,10]})]),S('Position X','x',-50,50,.5,1,'%',0),S('Position Y','y',-50,50,.5,1,'%',0),S('Rotation','rot',-180,180,1,1,'°',0),
+      ...(text?[]:[pivot('Anchor X','ax'),pivot('Anchor Y','ay'),SG('Fit',[['contain','Fit'],['cover','Fill']],cur1('fit','contain'),k=>set({fit:k})),SG('Flip',[[false,'Normal'],[true,'Mirrored']],cur1('flip',false),k=>set({flip:k}))]),
+      ...lines.map((row,i)=>Bk('seg',{label:i?'':'Line up',opts:seg(row,null,k=>this.lineUp(k))})),Bk('button',{text:'↺  Reset transform',onClick:()=>set({scale:1,x:0,y:0,rot:0,flip:false,...UNSHAPED})}),
+      Bk('note',{text:'Animation: how it moves while on screen. Drag it in the preview to place it; the animation plays around that spot.'}),Bk('tiles',{min:'86px',items:anTiles})]}
   applyEffect(id){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a video, image or text clip first');return}this.setPicked({effect:id});this.setState({rOpen:true})}
   applyAnim(id){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a clip first');return}
     this.setPicked(q=>({anim:id==='none'?[]:(window.IMKAnim&&window.IMKAnim.preset(id,clen(q)))||[]}))}
@@ -89,8 +118,8 @@ window.IMKInspectorMixin=Base=>class extends Base{
     const GR={exp:'linear-gradient(90deg,var(--bg-hover),var(--fg))',con:'linear-gradient(90deg,var(--fg-dim),var(--fg))',sat:'linear-gradient(90deg,var(--blue),var(--green))',temp:'linear-gradient(90deg,var(--amber),var(--blue),var(--amber))'};
     let rightBlocks=[],rTabs=[],rightTitle='Properties',rightKey='none';
     if(sc){
-      // S(label, key, slider from, to, step, shown = stored x mult, unit, default, track colour, {limits: [lo, hi] in stored units, flip})
-      const ids=s.sel,set=patch=>this.setPicked(patch),S=(label,key,min,max,step,mult,unit,def,track,{limits,flip=false}={})=>{const f={ids,key,mult,unit,step,def,flip,limits},v=this.numOf(sc,f),n=this.numField(sc,f);
+      // S(label, key, slider from, to, step, shown = stored x mult, unit, default, track colour, {limits, flip, part, also}: see numOf)
+      const ids=s.sel,set=patch=>this.setPicked(patch),S=(label,key,min,max,step,mult,unit,def,track,{limits,flip=false,part,also}={})=>{const f={ids,key,mult,unit,step,def,flip,limits,part,also},v=this.numOf(sc,f),n=this.numField(sc,f);
         return Bk('slider',{label,value:+((flip?1-v:v)*mult).toFixed(2),val:n.num,...n,min,max,step,track:track||'var(--border-light)',onChange:e=>{const to=+e.target.value/mult;this.setNum(f,()=>flip?1-to:to)},onReset:()=>this.setNum(f,()=>def)})};
       // The value for a group of buttons; clips that differ light up none of them.
       const cur1=(key,def)=>this.isMixed(key,def)?MIXED:sc[key]!=null?sc[key]:def;
@@ -106,7 +135,7 @@ window.IMKInspectorMixin=Base=>class extends Base{
             :[Bk('tiles',{min:'68px',items:trTiles}),S('Blend length','transDur',.1,2,.05,1,'s',.5),Bk('note',{text:'Blends from the clip before. On the first clip it is the intro, from black. A longer blend mixes the two shots for longer.'})])]],
         speed:['Speed',[S('Speed','speed',25,400,5,100,'%',1),SG('Presets',[[.25,'0.25×'],[.5,'0.5×'],[1,'1×'],[1.5,'1.5×'],[2,'2×'],[4,'4×'],[8,'8×'],[16,'16×']],cur1('speed',1),k=>this.setNum({ids,key:'speed',mult:100,unit:'%',step:5,def:1},()=>k)),Bk('note',{text:'Clip length on timeline: '+clen(sc).toFixed(2)+'s. Type a speed for anything from 5% to 10000%.'})]],
         audio:['Audio',[S('Volume','volume',0,100,1,100,'%',1),SG('Mute',[[false,'Off'],[true,'On']],cur1('muted',false),k=>set({muted:k})),S('Fade in','fadeIn',0,3,.1,1,'s',0),S('Fade out','fadeOut',0,3,.1,1,'s',0)]],
-        transform:['Transform',[S('Scale','scale',25,300,1,100,'%',1),S('Position X','x',-50,50,.5,1,'%',0),S('Position Y','y',-50,50,.5,1,'%',0),S('Rotation','rot',-180,180,1,1,'°',0),...(scKind==='text'?[]:[SG('Fit',[['contain','Fit'],['cover','Fill']],cur1('fit','contain'),k=>set({fit:k})),SG('Flip',[[false,'Normal'],[true,'Mirrored']],cur1('flip',false),k=>set({flip:k}))]),Bk('button',{text:'↺  Reset transform',onClick:()=>set({scale:1,x:0,y:0,rot:0,flip:false})}),Bk('note',{text:'Animation: how it moves while on screen. Drag it in the preview to place it; the animation plays around that spot.'}),Bk('tiles',{min:'86px',items:anTiles})]],
+        transform:['Transform',scKind==='audio'?[]:this.transformBlocks(s,sc,{S,SG,set,cur1,anTiles})],
         text:['Text',[Bk('text',{label:'Content',value:sc.text||'',onChange:e=>this.setClip(sc.id,{text:e.target.value})}),SG('Font',FONTS,cur1('font','Geist'),k=>set({font:k})),S('Size','size',16,220,1,1,'px',56),swatch('Color','color',COLORS,false),S('Outline','outline',0,16,1,1,'px',0),swatch('Outline color','outlineColor',COLORS,false),swatch('Background','bg',['color-mix(in srgb, var(--bg) 75%, transparent)',...COLORS],true),SG('Align',[['left','Left'],['center','Center'],['right','Right']],cur1('align','center'),k=>set({align:k})),S('Vertical position','ty',5,95,1,100,'%',.5),SG('Glow',[[false,'Off'],[true,'On']],cur1('glow',false),k=>set({glow:k}))]]};
       rTabs=scKind==='text'?['text','effects','fade','transition','transform','adjust']:scKind==='audio'?['audio','speed','fade']:scKind==='image'?['adjust','effects','fade','transition','transform']:['adjust','effects','fade','transition','speed','audio','transform'];
       // Tabs other features bring: a known key takes that tab over, a new one goes behind `after` or to the end.
@@ -121,6 +150,17 @@ window.IMKInspectorMixin=Base=>class extends Base{
 };
 EXT.vals((c,s)=>({copyLook:c.copySettings,pasteLook:c.pasteSettings,noLook:!s.lookCopied,pasteLookFg:s.lookCopied?'var(--fg)':'var(--muted)',compareBg:s.comparing?ACC:'transparent',compareFg:s.comparing?INK:'var(--fg)',
   compareOn:()=>c.compare(true),compareKey:e=>{if(e.key!==' '&&e.key!=='Enter')return;e.preventDefault();e.stopPropagation();if(!e.repeat)c.compare(true)},compareOff:()=>c.compare(false)}));
+// Preview only: safe areas (90 % and 80 % of the frame) and thirds, on the overlay that is never recorded.
+const GUIDES=[[undefined,'Guides off'],['safe','Safe areas'],['grid','Thirds'],['both','Safe areas and thirds']];
+EXT.tool({key:'guides',side:'right',glyph:'⌗',title:'Guides over the preview: safe areas, thirds, both, off',on:(c,s)=>!!s.guides,
+  run:(c,s)=>{const[k,name]=GUIDES[(GUIDES.findIndex(q=>q[0]===s.guides)+1)%GUIDES.length];c.setState({guides:k});c.toast(name)}});
+// Registered when the component is put together, after every feature's file: keying and masks get the picture as it was
+// filmed and the shape comes last, like in the export (backend/transform).
+const make=window.IMKInspectorMixin;
+window.IMKInspectorMixin=Base=>{const shape=window.IMKShape,mine=c=>c.kind!=='text'&&shape.isShaped(c);
+  if(shape){EXT.draw({stage:'source',match:c=>mine(c)&&!!c.corners,run:({src,sw,sh},c,info,panel)=>shape.warp(panel.warpCv||(panel.warpCv=mk(2,2)),src,sw,sh,c)});
+    EXT.draw({stage:'place',match:mine,run:(x,c,{w,h})=>shape.place(x,c,w,h)})}
+  return make(Base)};
 const withClip=(c,s)=>s.tab==='video'&&!!s.sel.length;
 EXT.key('Ctrl+Alt+C',c=>c.copySettings(),withClip);EXT.key('Ctrl+Alt+V',c=>c.pasteSettings(),withClip);
 }
