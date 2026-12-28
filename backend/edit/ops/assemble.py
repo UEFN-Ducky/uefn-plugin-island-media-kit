@@ -3,6 +3,7 @@ paste attributes and freeze. Where footage goes in, ``sequence_id`` puts another
 from __future__ import annotations
 
 from copy import deepcopy
+import math
 
 from .. import anim as motion, fields, timeline as tl
 from ..presets import CLIP0, PROPERTY_LIMITS
@@ -237,11 +238,15 @@ def freeze(s, p, ctx, make_id):
     still.pop('link', None)
     c.update(fadeIn=0, trans='none')
     frame = min(float(c['speed'] / fps_of(p, ctx)), c['out'] - c['in'])
+    stands = math.ceil((hold - frame / c['speed']) * 1e4) / 1e4  # a freeze is kept to four digits; the one frame plays for the rest
+    if stands >= .01:
+        frame = (hold - stands) * c['speed']
     still.update({'id': make_id(), 'out': still['in'] + frame, 'fadeOut': 0, 'transOut': 'none', 'muted': True})
     if still.get('anim'):
         now = {prop: motion.value(still['anim'], prop, 0) for prop in motion.PROPS if any(prop in k for k in still['anim'])}
         still['anim'] = [dict(t=0, **now)]
-    fields.apply('clip', still, dict(hold=hold))
+    if stands >= .01:
+        fields.apply('clip', still, dict(hold=[dict(t=still['in'], d=stands)]))
     grown = tl.length(still)
     tl.shift(s, {c['track']} | tl.synced(s), at, grown)
     s['clips'].append(still)

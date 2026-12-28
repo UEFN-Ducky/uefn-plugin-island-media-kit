@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from backend import contracts, edit, effects, media, render  # noqa: F401  (effects registers clip.fx)
+from backend import contracts, edit, effects, media, render, retime  # noqa: F401  (effects registers clip.fx, retime clip.hold)
 from backend.contracts.acceptance import Fixture
 from backend.edit import anim, fields, ops, timeline as tl
 from backend.edit.ops import align, common
@@ -215,20 +215,23 @@ class AssembleTests(Ops):
             self.do("paste_attributes", from_id="a", clip_ids=["b"], fields=["speed"])
 
     def test_freeze_holds_the_frame(self):
-        keep, table = list(hooks._clocks), dict(fields.TABLES["clip"])
-        if "hold" not in table:
-            fields.TABLES["clip"]["hold"] = ("test", fields.Field(0, 0, 600))
-        hooks.timing(lambda c: bool(c.get("hold")), length=lambda c: c["hold"], source=lambda c, p: c["in"])
-        try:
-            self.s["clips"][1]["anim"] = [dict(t=0, x=0), dict(t=4, x=40)]
-            s = self.do("freeze", clip_id="b", at=5, length=2)
-            self.assertEqual([r[1:] for r in spans(s)], [(0, 4), (4, 5), (5, 7), (7, 10), (10, 14)])
-            still = next(c for c in s["clips"] if c.get("hold"))
-            self.assertEqual((still["in"], still["muted"], still["anim"]), (11, True, [dict(t=0, x=10)]))
-        finally:
-            hooks._clocks[:] = keep
-            fields.TABLES["clip"].clear()
-            fields.TABLES["clip"].update(table)
+        self.s["clips"][1]["anim"] = [dict(t=0, x=0), dict(t=4, x=40)]
+        s = self.do("freeze", clip_id="b", at=5, length=2)
+        self.assertEqual([r[1:] for r in spans(s)], [(0, 4), (4, 5), (5, 7), (7, 10), (10, 14)])
+        still = next(c for c in s["clips"] if c.get("hold"))
+        self.assertEqual((still["in"], still["muted"], still["anim"]), (11, True, [dict(t=0, x=10)]))
+        self.assertAlmostEqual(tl.length(still), 2, 9)
+        self.assertEqual({hooks.source_at(still, n / 30) for n in range(60)}, {11}, "one picture the whole time")
+
+    def test_a_freeze_as_short_as_a_frame_and_of_a_fast_clip(self):
+        s = self.do("freeze", clip_id="b", at=5, length=.03)
+        self.assertEqual(spans(s)[2][1], 5)
+        self.assertFalse([c for c in s["clips"] if c.get("hold")], "one frame needs no freeze")
+        self.s["clips"][2].update(speed=2)
+        s = self.do("freeze", clip_id="c", at=9, length=1.5)
+        still = next(c for c in s["clips"] if c.get("hold"))
+        self.assertAlmostEqual(tl.length(still), 1.5, 9)
+        self.assertEqual({hooks.source_at(still, n / 30) for n in range(45)}, {12})
 
 
 class LinkTests(Ops):

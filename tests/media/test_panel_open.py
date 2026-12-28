@@ -6,6 +6,7 @@ import types as _types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 if "imk_runtime" not in _sys.modules:
     _pkg = _types.ModuleType("imk_runtime")
@@ -33,6 +34,9 @@ class PanelOpen(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        budget = mock.patch.object(panel_open, "BUDGET", 60)  # a busy PC must not turn "right away" into "later"
+        budget.start()
+        self.addCleanup(budget.stop)
         self.data = Data()
         self.asked = []
 

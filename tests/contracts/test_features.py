@@ -20,6 +20,10 @@ from imk_runtime.render import graph as graphmod, hooks, readiness
 
 
 class Features(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        features.modules()  # a feature adds its fields once, when it is first imported: before tearDown puts back what was there
+
     def setUp(self):
         self.keep = {k: list(v) for k, v in hooks._layers.items()}, list(hooks._overlays), {k: list(v) for k, v in hooks._audio.items()}, list(hooks._clocks), copy.copy(fields.TABLES["clip"])
         self.prepares, self.sizes, self.last = list(hooks._prepares), list(hooks._sizes), set(hooks._last)
@@ -168,9 +172,9 @@ class Features(unittest.TestCase):
 
     def test_another_clock(self):
         def frozen(c):
-            return bool(c.get("hold"))
-        hooks.timing(frozen, length=lambda c: c["hold"], source=lambda c, p: c["in"], audio=lambda c, ctx: ["volume=0"])
-        clip = {"id": "a", "mediaId": "m", "track": "V", "start": 0, "in": 1, "out": 2, "speed": 1, "hold": 5}
+            return bool(c.get("demo_hold"))
+        hooks.timing(frozen, length=lambda c: c["demo_hold"], source=lambda c, p: c["in"], audio=lambda c, ctx: ["volume=0"])
+        clip = {"id": "a", "mediaId": "m", "track": "V", "start": 0, "in": 1, "out": 2, "speed": 1, "demo_hold": 5}
         self.assertEqual((hooks.clip_length(clip), hooks.source_at(clip, 3)), (5, 1))
         request = dict(range=dict(start=0), media=[dict(id="m", kind="video", has_audio=True)], sequence=dict(lanes=[dict(id="V")], clips=[clip]))
         plan = export_audio.compile_audio(request, {"m": 0}, 48000 * 5, 5)
