@@ -4,10 +4,18 @@ from __future__ import annotations
 from copy import deepcopy
 
 from . import platforms, presets
+from .fit import Fits, managed_tools
 from .rows import clean
+
+_LIVE = []
 
 
 def build(api, core, actions) -> dict:
+    while _LIVE:  # a reload leaves no encode of the old copy running
+        _LIVE.pop().stop()
+    fits = Fits(core.data, actions, managed_tools)
+    _LIVE.append(fits)
+
     def guard(fn):
         try:
             return fn()
@@ -33,7 +41,7 @@ def build(api, core, actions) -> dict:
         return guard(lambda: presets.size_budget(max_bytes, seconds, audio_bitrate, width, height, fps))
 
     def imk_delivery_rows(project_id: str = "", rows: list | None = None, jobs: dict | None = None) -> dict:
-        """The deliveries chosen for a project: rows = [{place, sequence_id, kind: mp4|prores|webm, resolution}]. Leave rows out to read them, pass them to replace the list. jobs is kept by the panel."""
+        """The deliveries chosen for a project: rows = [{place, sequence_id, kind: mp4|prores|webm, resolution, fps?, video_bitrate?}]; fps and video_bitrate are for mp4. Leave rows out to read them, pass them to replace the list. jobs is kept by the panel."""
         def run():
             if not project_id:
                 raise ValueError("project_id is needed.")
@@ -44,5 +52,15 @@ def build(api, core, actions) -> dict:
             return dict(ok=True, rows=stored.get("rows", []), jobs=stored.get("jobs", {}))
         return guard(run)
 
-    return dict(imk_delivery_rows=imk_delivery_rows, imk_delivery_places=imk_delivery_places, imk_delivery_presets=imk_delivery_presets,
+    def imk_delivery_fit(job_id: str = "", fps: int = 0, video_bitrate: int = 0, filename: str = "") -> dict:
+        """Write a finished MP4 export again at fps (24, 25, 30, 50, 60) and/or video_bitrate (bits a second) into the export folder; 0 keeps the export's own. Runs in the background: read it with imk_delivery_fit_get."""
+        return guard(lambda: dict(ok=True, item=fits.start(core.safe_id(job_id), fps, video_bitrate, filename)))
+
+    def imk_delivery_fit_get(fit_id: str = "", cancel: bool = False) -> dict:
+        """State, progress, path and measured size of a file made by imk_delivery_fit; cancel=true stops it."""
+        item = fits.cancel(fit_id) if cancel else fits.show(fit_id)
+        return dict(ok=True, item=item) if item else dict(ok=False, code="not_found", error="This file is not being made.")
+
+    return dict(imk_delivery_fit=imk_delivery_fit, imk_delivery_fit_get=imk_delivery_fit_get,
+                imk_delivery_rows=imk_delivery_rows, imk_delivery_places=imk_delivery_places, imk_delivery_presets=imk_delivery_presets,
                 imk_delivery_check=imk_delivery_check, imk_delivery_size=imk_delivery_size)

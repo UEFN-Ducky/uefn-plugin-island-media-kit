@@ -5,6 +5,7 @@
 'use strict';
 const SIZES={'16:9':[1920,1080],'9:16':[1080,1920],'1:1':[1080,1080],'4:5':[1080,1350]};
 const KINDS={mp4:{label:'MP4',container:'mp4',video_codec:'h264',audio_codec:'aac'},prores:{label:'MOV · ProRes',container:'mov',video_codec:'prores',audio_codec:'pcm_s16le'},webm:{label:'WebM',container:'webm',video_codec:'vp9',audio_codec:'opus'}};
+const RATES=[24,25,30,50,60],MBITS=[4,6,8,12,16,25,40];
 const LINES=[480,720,1080,1440,2160],GROUPS=[['social','Social'],['epic','Fortnite'],['store','Stores']];
 const EPIC_LINE='not sponsored, endorsed, or administered by epic games';
 const said=e=>{try{return IMK.errorSummary(e).message}catch(_){return String(e&&e.message||e||'Something went wrong.')}};
@@ -59,19 +60,22 @@ class Panel{
     seq=seq||(mode&&videos.find(q=>q.vMode===mode))||videos.find(q=>q.id===this.c.state.seqCur)||videos[0];preset=preset||wants[0];
     return seq?{place:p.id,sequence_id:seq.id,kind:preset?.kind||'mp4',resolution:preset?Math.min(preset.width,preset.height):1080}:null}
   toggle(id){const had=this.rows.some(r=>r.place===id);if(had)this.rows=this.rows.filter(r=>r.place!==id);else{const row=this.suggest(this.spot(id));if(!row){this.error='Make a video first.';return this.show()}this.rows=[...this.rows,row]}this.error='';this.store();this.show()}
-  change(id,patch){this.rows=this.rows.map(r=>r.place===id?{...r,...patch}:r);this.store();this.show()}
-  // Rows that need the same picture in the same format share one file.
-  key(row){return row.sequence_id+'|'+row.kind+'|'+row.resolution}
+  change(id,patch){this.rows=this.rows.map(r=>{if(r.place!==id)return r;const next={...r,...patch};if(next.kind!=='mp4')next.fps=next.video_bitrate=0;for(const k of ['fps','video_bitrate'])if(!next[k])delete next[k];return next});this.store();this.show()}
+  // Rows that need the same picture in the same format share one file. A frame rate or bitrate of its own is a second
+  // pass over the same export, so rows that differ only in that share the export.
+  key(row){return row.sequence_id+'|'+row.kind+'|'+row.resolution+(row.fps||row.video_bitrate?'|'+(row.fps||0)+'|'+(row.video_bitrate||0):'')}
+  own(key){const[,,,fps,bits]=key.split('|');return fps===undefined?null:{fps:+fps,video_bitrate:+bits}}
+  shared(key,sig){const base=key.split('|').slice(0,3).join('|');return Object.entries(this.jobs).find(([k,j])=>k.split('|').slice(0,3).join('|')===base&&j.id&&j.sig===sig&&!j.lost&&(j.made||active(j)))?.[1]}
   sig(seq){return hash(JSON.stringify([seq.clips,seq.lanes,seq.inPt,seq.outPt,seq.aspect,seq.audio,seq.captions]))}
   read(row){const seq=this.video(row),p=this.spot(row.place);if(!seq)return{p,seq:null,findings:[{severity:'block',message:'This video is gone. Choose another one.'}],loading:false};
     const m=measure(seq,this.c.state.media||[],row.kind,row.resolution),job=this.jobs[this.key(row)],stale=!!job&&!!job.sig&&job.sig!==this.sig(seq);
-    if(job&&job.size&&!stale)m.facts.bytes=job.size;const own=[];
+    const rate=m.facts.fps;if(row.fps)m.facts.fps=row.fps;if(row.video_bitrate)m.facts.video_bitrate=row.video_bitrate;if(job&&job.size&&!stale)m.facts.bytes=job.size;const own=[];
     if(m.empty)own.push({severity:'block',message:'This video has no clips yet.'});
     const wants=[...new Set(this.fits(p).map(x=>x.aspect))],aspect=seq.aspect||'16:9';
     if(wants.length&&!wants.includes(aspect))own.push({severity:'suggestion',message:'This video is '+aspect+'. '+p.label+' looks best in '+wants.join(' or ')+'.'});
     const ask=row.place+'|'+JSON.stringify(m.facts),known=this.checks[ask];if(!known)this.ask(ask,row.place,m.facts);
     const findings=[...own,...(known?.findings||[]).filter(f=>!(own.length&&!m.empty&&f.field==='aspect'&&f.severity==='suggestion'))];
-    return{p,seq,m,job,stale,findings,loading:!known||!!known.loading,failed:known?.error||'',blocked:findings.some(f=>f.severity==='block')}}
+    return{p,seq,m,rate,job,stale,findings,loading:!known||!!known.loading,failed:known?.error||'',blocked:findings.some(f=>f.severity==='block')}}
   ask(key,id,facts){this.checks[key]={loading:true};const all=this.checks;Promise.resolve().then(()=>IMK.rpc('imk_delivery_check',{place:id,facts})).then(r=>{all[key]={findings:r.findings||[]}}).catch(e=>{all[key]={error:said(e)}}).then(()=>{if(all===this.checks)this.show()})}
   // A warning opens the video at the frame it is about, with the clip selected.
   go(seq,spot){const c=this.c,then=()=>{c.pause?.();c.setState({tab:'video',sel:spot.clip?[spot.clip]:[]},()=>c.seek(spot.t))};if(c.state.seqCur!==seq.id){c.switchSeq(seq.id);setTimeout(then,0)}else then()}
@@ -86,6 +90,7 @@ class Panel{
       item=(await IMK.rpc('imk_project_get',{project_id:pid})).item;
       for(const[key,row]of todo){if(this.pid!==pid)return;const live=this.video(row),sig=live?this.sig(live):'gone';
         // One file that cannot start leaves the others alone.
+        const ready=this.shared(key,sig);if(ready){this.jobs[key]={id:ready.id,sig,status:'queued',progress:0,made:ready.made};this.show();continue}
         try{const seq=item.video.seqs.find(q=>q.id===row.sequence_id);if(!seq)throw Error('This video is not saved yet.');
           const render_context=await IMKRenderContext.capture(seq);
           const made=(await IMK.rpc('imk_render_create',{project_id:pid,sequence_id:row.sequence_id,kind:row.kind,expected_revision:item.revision,origin_id:'delivery',render_context,resolution:row.resolution})).item;
@@ -95,29 +100,39 @@ class Panel{
         this.show()}
     }catch(e){if(this.pid===pid)this.error=said(e)}
     finally{this.working=false;if(this.pid===pid){this.store();this.show();this.poll()}}}
-  async stop(row){const job=this.jobs[this.key(row)];if(!active(job))return;try{await IMK.rpc('imk_render_cancel',{job_id:job.id})}catch(e){this.fail(e)}return this.poll()}
+  async stop(row){const job=this.jobs[this.key(row)];if(!active(job))return;
+    try{if(job.fit)await IMK.rpc('imk_delivery_fit_get',{fit_id:job.fit,cancel:true});
+      else if(Object.values(this.jobs).some(j=>j!==job&&j.id===job.id&&active(j))){job.status='cancelled';this.show()}  // another row still waits for this export
+      else await IMK.rpc('imk_render_cancel',{job_id:job.id})}catch(e){this.fail(e)}return this.poll()}
+  take(j,item){Object.assign(j,{fit:item.id,status:item.status,progress:item.progress||0,error:item.error||'',path:item.path||'',size:item.size||0})}
+  // The export is there: write this row's own rate or bitrate from it.
+  async fit(j,key){try{this.take(j,(await IMK.rpc('imk_delivery_fit',{job_id:j.id,...this.own(key),filename:this.fileName(key)})).item)}catch(e){j.status='failed';j.error=said(e);j.lost=true}}
   // Looks at the exports only while one is on its way, and copies each finished file to the export folder once.
   async poll(){clearTimeout(this.timer);const pid=this.pid;if(!pid)return;
     if(!IMK.hidden)try{const got=await IMK.rpc('imk_render_list',{project_id:pid,limit:200});if(this.pid!==pid)return;const by=new Map((got.items||[]).map(j=>[j.id,j]));let changed=false;
-      for(const[key,j]of Object.entries(this.jobs)){if(!j.id||!(active(j)||j.kept))continue;const now=by.get(j.id);if(!now){delete this.jobs[key];changed=true;continue}
+      for(const[key,j]of Object.entries(this.jobs)){if(!j.id||!(active(j)||j.kept))continue;
+        if(j.fit){const was=j.status+j.progress;try{this.take(j,(await IMK.rpc('imk_delivery_fit_get',{fit_id:j.fit})).item)}catch(e){j.status='failed';j.error='Ducky was closed before this file was done.'}if(j.status+j.progress!==was)changed=true;if(!active(j))delete j.fit;continue}
+        const now=by.get(j.id);if(!now){delete this.jobs[key];changed=true;continue}
         const before=j.status+j.progress,kept=j.kept;delete j.kept;j.status=now.status==='interrupted'?'failed':now.status;j.progress=now.progress||0;j.error=now.status==='interrupted'?'Ducky was closed before this file was done.':now.error?.message||'';
-        if(j.status==='succeeded'&&!kept)await this.copy(j,this.fileName(key));if(j.status+j.progress!==before)changed=true}
+        if(j.status==='succeeded'){j.made=true;if(!(kept&&j.size))await(this.own(key)?this.fit(j,key):this.copy(j,this.fileName(key)))}if(j.status+j.progress!==before)changed=true}
       if(this.pid!==pid)return;if(changed){if(!Object.values(this.jobs).some(active))this.store();this.show()}}
     catch(e){if(this.pid===pid&&said(e)!==this.error)this.fail(e)}
     clearTimeout(this.timer);if(this.pid===pid&&Object.values(this.jobs).some(active))this.timer=setTimeout(()=>this.poll(),IMK.hidden?4000:1500)}
   // driving_shortA_1080x1920
   fileName(key){const[id,,lines]=key.split('|'),seq=this.videos().find(q=>q.id===id)||{},word=t=>String(t||'').trim().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'');return[word(this.c.state.projName),word(seq.name),dims(seq.aspect,+lines).join('x')].filter(Boolean).join('_').slice(0,120)}
   async copy(j,filename){try{const r=await IMK.rpc('imk_export_save',{job_id:j.id,filename});j.path=r.path;j.size=r.size||0;j.copyError=''}catch(e){j.copyError=said(e)}}
-  async reveal(row){const key=this.key(row),j=this.jobs[key];if(!j)return;await this.copy(j,this.fileName(key));if(j.copyError)return this.fail(Error(j.copyError));try{await IMK.rpc('imk_export_reveal',{path:j.path})}catch(e){this.fail(e)}}
-  state(r){const j=r.job;if(active(j))return j.status==='running'?['Rendering '+Math.round(j.progress||0)+'%','var(--blue)']:['Waiting','var(--blue)'];
+  async reveal(row){const key=this.key(row),j=this.jobs[key];if(!j)return;if(this.own(key)){await this.fit(j,key);if(active(j)){this.show();return this.poll()}if(j.status!=='succeeded')return this.show();delete j.fit}else await this.copy(j,this.fileName(key));if(j.copyError)return this.fail(Error(j.copyError));try{await IMK.rpc('imk_export_reveal',{path:j.path})}catch(e){this.fail(e)}}
+  state(r){const j=r.job;if(active(j))return j.status==='running'?[(j.fit?'Finishing ':'Rendering ')+Math.round(j.progress||0)+'%','var(--blue)']:['Waiting','var(--blue)'];
     if(j&&j.status==='failed'&&!r.stale)return['Failed','var(--red)'];if(r.blocked)return['Fix first','var(--red)'];if(r.failed)return['Not checked','var(--amber)'];if(r.loading)return['Checking','var(--muted)'];
     if(j&&j.status==='succeeded')return r.stale?['Changed since the export','var(--amber)']:j.copyError?['Not copied','var(--amber)']:['Done','var(--green)'];if(j&&j.status==='cancelled')return['Stopped','var(--muted)'];return['Ready','var(--fg-dim)']}
   row(row){const r=this.read(row),c=this.c,out=c.state.out||{},[label,color]=this.state(r),tall=r.seq&&['9:16','4:5'].includes(r.seq.aspect),clean=row.place==='epic_discover',cover=out[(tall?'port':'land')+(clean?'Art':'Logo')],id=row.place;
     const line=f=>{const spot=r.m&&place(f,r.m),text=f.message+(f.confirmed===false&&f.severity!=='review'?' Check the source, this limit is not confirmed.':'');return{text,time:spot?clock(spot.t):'',jump:!!spot,still:!spot,color:f.severity==='block'?'var(--red)':f.severity==='suggestion'?'var(--amber)':'var(--fg-dim)',go:spot?()=>this.go(r.seq,spot):undefined,source:f.source||'',linked:!!f.source}};
     const loud=r.findings.filter(f=>f.severity!=='review').map(line),quiet=r.findings.filter(f=>f.severity==='review').map(line),j=r.job,error=j&&j.status==='failed'&&!r.stale?j.error||'The export failed.':j&&j.copyError&&!r.stale?j.copyError:r.failed;
     const alone=this.waiting([row]).size>0&&!this.working;
-    return{label:r.p.label,state:label,color,video:row.sequence_id,onVideo:e=>this.change(id,{sequence_id:e.target.value}),videos:[...(r.seq?[]:[{v:row.sequence_id,label:'Choose a video'}]),...this.videos().map(q=>({v:q.id,label:(q.name||'Video')+' · '+(q.aspect||'16:9')}))],
+    return{label:r.p.label,state:label,color,video:row.sequence_id,onVideo:e=>this.change(id,{sequence_id:e.target.value,fps:0}),videos:[...(r.seq?[]:[{v:row.sequence_id,label:'Choose a video'}]),...this.videos().map(q=>({v:q.id,label:(q.name||'Video')+' · '+(q.aspect||'16:9')}))],
       kind:row.kind,onKind:e=>this.change(id,{kind:e.target.value}),kinds:Object.entries(KINDS).map(([v,k])=>({v,label:k.label})),lines:String(row.resolution),onLines:e=>this.change(id,{resolution:Number(e.target.value)}),sizes:LINES.map(v=>({v:String(v),label:r.seq?dims(r.seq.aspect,v).join('×'):v+'p'})),
+      own:row.kind==='mp4',fps:String(row.fps||0),onFps:e=>this.change(id,{fps:Number(e.target.value)}),rates:[{v:'0',label:'Recorded frame rate'},...RATES.filter(v=>v===row.fps||!r.rate||v<r.rate-.01).map(v=>({v:String(v),label:v+' fps'}))],
+      bits:String(row.video_bitrate||0),onBits:e=>this.change(id,{video_bitrate:Number(e.target.value)}),bitrates:[{v:'0',label:'Best quality'},...[...new Set([...MBITS.map(v=>v*1e6),...(row.video_bitrate?[row.video_bitrate]:[])])].sort((a,b)=>a-b).map(v=>({v:String(v),label:v/1e6+' Mbps'}))],
       meta:r.m?[clock(r.m.length)+' long',r.m.facts.fps?Math.round(r.m.facts.fps*100)/100+' fps':'mixed frame rates',j?.size&&!r.stale?(j.size/1e6).toFixed(1)+' MB':''].filter(Boolean).join(' · '):'',cover:cover?'Cover ready':'Make a cover',onCover:()=>c.setState({tab:'thumbs'}),
       loud,quiet,hasQuiet:!!quiet.length,quietLabel:(this.open[id]?'Hide ':'')+quiet.length+(quiet.length===1?' thing to look at':' things to look at'),quietOpen:!!this.open[id],toggleQuiet:()=>{this.open[id]=!this.open[id];this.show()},
       error,hasError:!!error,canExport:alone,exportLabel:j&&j.status==='failed'?'Try again':j&&r.stale?'Export again':'Export',exportOne:()=>this.export([row]),canStop:active(j),stop:()=>this.stop(row),canShow:!!j&&j.status==='succeeded'&&!r.stale,reveal:()=>this.reveal(row),remove:()=>this.toggle(id),removeTitle:'Remove '+r.p.label}}

@@ -2,8 +2,13 @@
 import datetime
 import importlib
 import json
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
+import time
 import types
 import unittest
 
@@ -18,6 +23,13 @@ TOOLS = delivery.build(None, CORE, {})
 
 MASTER = dict(width=1920, height=1080, duration=24, fps=60, container="mov", video_codec="prores",
               audio_codec="pcm_s16le", channels=2, overlays=False, hud=False)
+
+
+def find_ffmpeg():
+    """(ffmpeg, ffprobe) of the installed app, or of this PC."""
+    tools, end = Path(os.environ.get("LOCALAPPDATA") or "") / "Programs/UEFN Ducky/_internal/tools/ffmpeg", ".exe" if os.name == "nt" else ""
+    pair = [str(tools / (n + end)) if (tools / (n + end)).is_file() else shutil.which(n) for n in ("ffmpeg", "ffprobe")]
+    return pair if all(pair) else None
 
 
 def severities(place, facts):
@@ -142,7 +154,10 @@ class Tools(unittest.TestCase):
         self.assertEqual(rows("p")["rows"], [])
         self.assertTrue(rows("p", [dict(good, extra=1)], {"k": dict(id="j", sig="x", size=5, path="y")})["ok"])
         self.assertEqual(rows("p"), dict(ok=True, rows=[good], jobs={"k": dict(id="j", sig="x", size=5)}))
-        for bad in ([dict(good, place="nowhere")], [dict(good, kind="gif")], [dict(good, resolution=999)], [good, good], [1], "x"):
+        chosen = dict(good, fps=30, video_bitrate=8000000)
+        self.assertEqual(rows("q", [chosen])["rows"], [chosen])
+        self.assertEqual(rows("q", [dict(good, fps=0, video_bitrate=0)])["rows"], [good])
+        for bad in ([dict(good, fps=29)], [dict(good, video_bitrate=5)], [dict(chosen, kind="prores")], [dict(good, place="nowhere")], [dict(good, kind="gif")], [dict(good, resolution=999)], [good, good], [1], "x"):
             self.assertFalse(rows("p", bad)["ok"], bad)
         self.assertEqual(rows("p")["rows"], [good])
         self.assertFalse(rows("")["ok"])
@@ -151,6 +166,71 @@ class Tools(unittest.TestCase):
         TOOLS["imk_delivery_places"]("steam")["places"][0]["rules"].clear()
         TOOLS["imk_delivery_places"]()["places"][0]["rules"].clear()
         self.assertTrue(platforms.PLACES["steam"]["rules"] and platforms.PLACES["youtube"]["rules"])
+
+
+class Fit(unittest.TestCase):
+    def test_every_encoder_gets_the_bitrate(self):
+        runtime = importlib.import_module("delivery_checks.render.runtime")
+        for name in runtime.H264_ENCODERS:
+            got = delivery.fit.arguments(name, 8000000)
+            self.assertEqual((got[1], got[got.index("-b:v") + 1]), (name, "8000000"))
+            self.assertEqual(delivery.fit.arguments(name, 0), runtime.h264_arguments(name))
+
+    @unittest.skipUnless(find_ffmpeg(), "no FFmpeg on this PC")
+    def test_a_real_export_at_another_rate_and_bitrate(self):
+        pair = find_ffmpeg()
+        listed = subprocess.run([pair[0], "-hide_banner", "-encoders"], capture_output=True, text=True, creationflags=delivery.fit._NO_WINDOW).stdout
+        encoders = [n for n in importlib.import_module("delivery_checks.render.runtime").H264_ENCODERS if " " + n + " " in listed]
+        with tempfile.TemporaryDirectory() as folder:
+            folder, source = Path(folder), Path(folder) / "cache.mp4"
+            for name in encoders:
+                done = subprocess.run([pair[0], "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=60:d=4,noise=alls=20:allf=t",
+                    "-f", "lavfi", "-i", "sine=d=4", *delivery.fit.arguments(name, 20000000), "-c:a", "aac", str(source)], capture_output=True, creationflags=delivery.fit._NO_WINDOW)
+                if done.returncode == 0:
+                    break
+            else:
+                self.skipTest("no H.264 encoder works here")
+            original = source.read_bytes()
+            docs = {"asset.a": dict(local_output_path=str(source))}
+            data = types.SimpleNamespace(get=docs.get, put=docs.__setitem__)
+            job = dict(kind="mp4", status="succeeded", outputs=[dict(asset_ref="a")])
+            actions = dict(imk_render_get=lambda i: dict(ok=True, item=job), imk_export_folder=lambda: dict(ok=True, folder=str(folder / "out")))
+            fits = delivery.fit.Fits(data, actions, lambda: (pair, encoders))
+
+            def finish(row):
+                end = time.time() + 120
+                while row["status"] in ("queued", "running") and time.time() < end:
+                    time.sleep(.05)
+                    row = fits.show(row["id"])
+                return row
+            made = finish(fits.start("j", 30, 3000000, "driving_wide"))
+            self.assertEqual((made["status"], made["error"]), ("succeeded", ""))
+            self.assertEqual(Path(made["path"]).name, "driving_wide_30fps_3Mbps.mp4")
+            real = delivery.fit.measure(pair[1], made["path"])
+            self.assertEqual((real["width"], real["height"], round(real["fps"]), real["frames"]), (1280, 720, 30, 120))
+            self.assertLess(real["video_bitrate"], 3000000 * 1.25)
+            self.assertGreater(real["video_bitrate"], 3000000 * .5)
+            self.assertEqual(source.read_bytes(), original, "the export stays as it is")
+            # Asked again, also after a restart: the same file, not a second one.
+            again = delivery.fit.Fits(data, actions, None)
+            self.assertEqual(again.start("j", 30, 3000000, "driving_wide")["path"], made["path"])
+            job["status"] = "running"
+            with self.assertRaises(ValueError):
+                fits.start("other", 30, 0, "x")
+            job["status"] = "succeeded"
+            with self.assertRaises(ValueError):
+                fits.start("j", 0, 0, "x")
+            # A stopped one leaves nothing behind.
+            with fits.slot:
+                waiting = fits.start("j", 24, 0, "stopped")
+                fits.cancel(waiting["id"])
+            self.assertEqual(finish(waiting)["status"], "cancelled")
+            self.assertEqual([p.name for p in (folder / "out").iterdir()], ["driving_wide_30fps_3Mbps.mp4"])
+            # More frames than the recording has are refused with the reason.
+            subprocess.run([pair[0], "-v", "error", "-y", "-i", made["path"], "-c", "copy", str(source)], check=True, creationflags=delivery.fit._NO_WINDOW)
+            failed = finish(fits.start("j", 60, 0, "up"))
+            self.assertEqual(failed["status"], "failed")
+            self.assertIn("only repeat", failed["error"])
 
 
 if __name__ == "__main__":

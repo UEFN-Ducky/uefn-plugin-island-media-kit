@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from ..render.spec import RESOLUTIONS
 from . import platforms
+from .fit import check_choice
 
 KINDS = ("mp4", "prores", "webm")
 MOST = 60
@@ -25,8 +26,12 @@ def clean(rows, jobs=None):
         platforms.get(row.get("place"))
         if row.get("kind") not in KINDS or row.get("resolution") not in RESOLUTIONS:
             raise ValueError("A delivery needs a kind (mp4, prores, webm) and a resolution of 480 to 2160 lines.")
+        fps, bitrate = check_choice(row.get("fps", 0), row.get("video_bitrate", 0))
+        if (fps or bitrate) and row["kind"] != "mp4":
+            raise ValueError("Only an MP4 can have its own frame rate or bitrate.")
         out.append(dict(place=row["place"], sequence_id=_text(row.get("sequence_id")), kind=row["kind"],
-                        resolution=row["resolution"]))
+                        resolution=row["resolution"], **({"fps": fps} if fps else {}),
+                        **({"video_bitrate": bitrate} if bitrate else {})))
     if len({r["place"] for r in out}) != len(out):
         raise ValueError("Each place can be in the list once.")
     kept = {}
