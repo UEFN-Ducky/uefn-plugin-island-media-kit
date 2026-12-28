@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import os
+import re
+import subprocess
+import time
 import uuid
 
 from . import engine, program
@@ -102,5 +105,21 @@ def _open(ffmpeg, row) -> dict:
     raise ValueError("This PC offers no %s sound here." % kind)
 
 
+_mics: dict = {}
+
+
+def parse_microphones(text) -> list[dict]:
+    return [dict(device=n, label=n) for n in dict.fromkeys(re.findall(r'"([^"]+)" \(audio\)', text))]
+
+
 def sound_choices() -> dict:
-    return {}
+    """The microphones of this PC (asked again after 10 seconds, so a new one shows up)."""
+    if os.name == "nt" and time.monotonic() - _mics.get("at", -99) > 10:
+        try:
+            text = subprocess.run([engine.find_ffmpeg(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
+                                  creationflags=engine.NO_WINDOW).stderr
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            text = ""
+        _mics.update(at=time.monotonic(), rows=parse_microphones(text))
+    return dict(mic=_mics.get("rows", []))

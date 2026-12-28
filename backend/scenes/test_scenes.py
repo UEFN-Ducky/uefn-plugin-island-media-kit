@@ -13,7 +13,7 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "stream", "tests")]
 import scenes  # noqa: E402
-from scenes import compose, obs  # noqa: E402
+from scenes import compose, obs, windows  # noqa: E402
 from stream import engine, program  # noqa: E402
 from test_stream import FFMPEG, FakeApi, FakeData, Listener, build_actions, pixel, wait_for  # noqa: E402
 
@@ -223,11 +223,21 @@ def test_privacy_scene_hides_at_once_and_only_a_choice_ends_it(studio):
 
 def test_a_lost_window_means_privacy(studio, monkeypatch):
     here = {"yes": True}
-    monkeypatch.setattr(compose, "window_args", lambda target, fps: (
-        ["-re", "-f", "lavfi", "-i", "color=red:s=320x180:r=%d" % fps], lambda: here["yes"]))
+
+    def resolve(target):
+        if not here["yes"]:
+            raise ValueError("The chosen window is gone. Pick it again.")
+        return dict(target, hwnd=1)
+    # a window that never changes: one picture, then nothing more
+    still = ["-f", "lavfi", "-i", "color=red:s=320x180:r=1000000:d=0.000001,tpad=stop=-1:stop_mode=clone,realtime=speed=0.0000001"]
+    monkeypatch.setattr(windows, "_sources", lambda: types.SimpleNamespace(
+        resolve=resolve, still_there=lambda b: b["hwnd"] == 1 and here["yes"], video_args=lambda b, fps: still))
     save(studio, "Win", dict(kind="window", window={"title": "Demo"}))
-    assert studio.imk_scene_switch(name="Win")["ok"]
+    assert shown(studio, "Win")
     assert wait_for(lambda: near(rgb(studio.show), RED), 3)
+    before = studio.show.feed.frames
+    time.sleep(1.5)
+    assert studio.show.feed.frames > before + 20 and not studio.show.privacy  # the scene runs on
     here["yes"] = False
     assert wait_for(lambda: studio.show.privacy, 1), "the picture must be hidden within a second"
     assert not near(rgb(studio.show), RED)

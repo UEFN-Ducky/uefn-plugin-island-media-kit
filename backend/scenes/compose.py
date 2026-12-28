@@ -203,12 +203,6 @@ def camera_args(device) -> list[str]:
     return ["-f", "v4l2", "-i", device]
 
 
-def window_args(target, fps):
-    """(input args, a function that tells whether the same window is still there)."""
-    from . import windows
-    return windows.open(target, fps)
-
-
 def spec(scene, width, height, fps) -> dict:
     """What the program needs to run this scene. Raises ValueError when a source can't be used."""
     folder = tempfile.mkdtemp(prefix="imk-scene-")
@@ -256,9 +250,12 @@ def _spec(scene, width, height, fps, folder, closers):
         elif kind == "screen":
             more, lead = screen_args(fps, s["monitor"]), 2.5 / fps
         elif kind == "window":
-            more, watch = window_args(s["window"], fps)
-            lead = 2.5 / fps
-            watches.append(watch)
+            from . import windows
+            relay = windows.Relay(s["window"], max(16, round(s["w"] * width) // 2 * 2),
+                                  max(16, round(s["h"] * height) // 2 * 2), fps, s["fit"], clear=last != "p0" or s["w"] < 1)
+            closers.append(relay.close)
+            watches.append(relay.ok)
+            more, lead = relay.args(), 2.5 / fps
         else:
             from . import browser
             page = browser.Page(s, max(16, round(s["w"] * width)), max(16, round(s["h"] * height)), folder)
