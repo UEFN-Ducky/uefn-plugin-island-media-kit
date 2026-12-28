@@ -36,13 +36,11 @@ def run(state, action, payload, context, make_id=tl.uid):
 
 
 def build(api, core, actions):
-    from .. import migrate
-
     def imk_edit_ops(project_id: str = '', sequence_id: str = '', action: str = '', payload: dict = None,
                      context: dict = None, expected_revision: int = None, origin_id: str = '', dry_run: bool = False):
         """Precise edits: ripple, ripple_to, roll, slip, slide, insert, overwrite, append, replace, fit, lift,
         extract, paste_attributes, freeze, group, ungroup, link, unlink, detach_sound, resync, nest, adjustment,
-        add_take, take, multicam. Linked picture and sound change together unless alone is true. Without an action it lists what each one takes. Amounts are seconds
+        add_take, take, multicam, track_patch. Linked picture and sound change together unless alone is true. Without an action it lists what each one takes. Amounts are seconds
         (delta) or whole frames with fps. Returns the changed ranges, the length before and after, and limited
         when the footage ended first. dry_run shows that without saving. Undo with imk_timeline_undo."""
         if not action:
@@ -81,4 +79,4 @@ def build(api, core, actions):
             return dict(ok=False, code='invalid_edit', error=str(exc))
     imk_edit_resolved.panel_only = True
 
-    return dict(imk_edit_ops=imk_edit_ops, imk_edit_resolved=imk_edit_resolved, **align.build(api, core), **migrate.build(api, core, actions))
+    return dict(imk_edit_ops=imk_edit_ops, imk_edit_resolved=imk_edit_resolved, **align.build(api, core))

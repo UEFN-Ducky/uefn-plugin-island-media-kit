@@ -236,5 +236,19 @@ def multicam(s, p, ctx, make_id):
     return [c['id'] for c in made], dict(cuts=len(made), sound=sound['id'])
 
 
+def track_patch(s, p, ctx, make_id):
+    """track, and name, color (blue, purple, green, amber, yellow or red), height (28 to 240), solo or sync: the
+    switches of a track's header. An empty text or 0 takes a setting off. solo is for listening, not for exports."""
+    lane = tl.lane(s, p['track'])
+    if not lane:
+        raise ValueError('Unknown track')
+    patch = {k: p[k] for k in ('name', 'color', 'height', 'solo', 'sync') if k in p}
+    if not patch:
+        raise ValueError('Give a name, color, height, solo or sync')
+    fields.apply('lane', lane, patch)
+    return [], {}
+
+
 OPS = dict(group=group, ungroup=ungroup, link=link, unlink=unlink, detach_sound=detach_sound, resync=resync, nest=nest,
-           adjustment=adjustment, add_take=add_take, take=take, multicam=multicam)
+           adjustment=adjustment, add_take=add_take, take=take, multicam=multicam,
+           track_patch=track_patch)

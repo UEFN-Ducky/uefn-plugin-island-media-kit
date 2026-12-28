@@ -10,13 +10,27 @@ import uuid
 from . import fields
 from .presets import CLIP0, SK, CLIP_KEYS, EFFECTS, TRANS, FILTERS, TEXTP, ASPECTS, FONTS, BLENDS, lanes0, sequence0, OUTROS
 
+# A track's colour and height as the panel stores them (ui/editor/timeline.js).
+LANE_COLORS = ('blue','purple','green','amber','yellow','red')
+
+def _lane_color(value):
+    name = value.strip().removeprefix('var(--').removesuffix(')')
+    if name and name not in LANE_COLORS:
+        raise ValueError('color must be one of '+', '.join(LANE_COLORS))
+    return 'var(--'+name+')' if name else ''
+
+def _lane_height(value):
+    if value and value < 28:
+        raise ValueError('height goes from 28 to 240')
+    return value
+
 fields.register('edit',
     # group: selected and moved together. link: picture and its sound, trimmed together too. takes: other footage
     # for the same place as [{mediaId, shift}], shift seconds from their common clock; take is the one that shows.
     clip=dict(group=fields.Field(''), link=fields.Field(''), seqId=fields.Field(''),
               takes=fields.Field([]), take=fields.Field(0, 0, 200)),
     lane=dict(solo=fields.Field(False), sync=fields.Field(False), name=fields.Field('', check=lambda v: v.strip()[:60]),
-              height=fields.Field(0, 0, 240), color=fields.Field(''), bus=fields.Field('')))
+              height=fields.Field(0, 0, 240, check=_lane_height), color=fields.Field('', check=_lane_color), bus=fields.Field('')))
 
 def uid():
     return uuid.uuid4().hex[:12]

@@ -135,7 +135,9 @@ def build(api, core, actions):
         """Put a project back to how it was saved before its upgrade to a newer version. Edits made since
         are undone; Changes can bring them back."""
         return core.restore_version(project_id, version, expected_revision, origin_id)
-    return dict(imk_project_version_restore=imk_project_version_restore)
+    # The edit package's tools come in one go: features.py lists this module.
+    from . import ops
+    return dict(imk_project_version_restore=imk_project_version_restore, **ops.build(api, core, actions))
 
 
 # --- frames -------------------------------------------------------------------------------------

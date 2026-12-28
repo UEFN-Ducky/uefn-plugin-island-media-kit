@@ -542,6 +542,25 @@ class SafetyTests(Ops):
         self.assertNotIn("sync", tl.lane(self.do("track_toggle", s, track="A1", key="sync"), "A1"))
         s = self.do("delete", state(T1=dict(name="Titles")), clip_ids=["title"])
         self.assertTrue(tl.lane(s, "T1"))
+        s = self.do("track_patch", track="A1", name=" Music ", color="green", height=80)
+        self.assertEqual(tl.lane(s, "A1"), dict(id="A1", name="Music", color="var(--green)", height=80))
+        self.assertEqual(self.info["ranges"], [])
+        s = self.do("track_patch", s, track="A1", name="", color="", height=0)
+        self.assertEqual(tl.lane(s, "A1"), dict(id="A1"))
+        for wrong in (dict(color="pink"), dict(height=20), dict(height=241), dict(name=3), {}):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                self.do("track_patch", track="A1", **wrong)
+
+    def test_solo_never_changes_an_export(self):
+        clips = dict(V1=dict(solo=True))
+        s = state(**clips)
+        s.update(seqCur="q", seqs=[dict({k: s[k] for k in tl.SK}, id="q")], media=[dict(m, asset_ref=m["id"], fps="30", w=1280, h=720, has_audio=True) for m in s["media"]])
+        s["clips"] = [c for c in s["clips"] if c.get("kind") != "text"]
+        plans = []
+        for solo in (True, False):
+            tl.lane(s, "V1")["solo"] = solo
+            plans.append(compile_graph(make_request(dict(id="p", revision=1, video=s), "q", "webm"), {m["id"]: m["id"] for m in s["media"]})["filter_complex"])
+        self.assertEqual(*plans)
 
 
 class CallTests(unittest.TestCase):
@@ -578,6 +597,27 @@ class CallTests(unittest.TestCase):
         undone = self.f.call("imk_timeline_undo", project_id=self.pid, sequence_id=self.sid, expected_revision=revision + 1)
         self.assertTrue(undone["ok"], undone)
         self.assertEqual(self.now()[1], clips)
+
+    def test_track_changes_undo(self):
+        revision, _ = self.now()
+        for payload in (dict(name="Music"), dict(sync=True), dict(solo=True), dict(height=60)):
+            done = self.call(self.pid, self.sid, "track_patch", dict(payload, track="A1"), expected_revision=self.now()[0])
+            self.assertTrue(done["ok"], done)
+            self.assertLessEqual(set(payload), set(tl.lane(done["item"]["video"], "A1")))
+            undone = self.f.call("imk_timeline_undo", project_id=self.pid, sequence_id=self.sid, expected_revision=self.now()[0])
+            self.assertEqual(tl.lane(undone["item"]["video"], "A1"), dict(id="A1"))
+
+    def test_a_nested_video_through_the_real_call(self):
+        other = next(q["id"] for q in self.f.core.get_project(self.pid)["video"]["seqs"] if q["id"] != self.sid)
+        done = self.call(self.pid, self.sid, "nest", dict(clip_ids=["b", "c"], name="Middle"), expected_revision=self.now()[0])
+        self.assertTrue(done["ok"], done)
+        # The same nested video in a second one.
+        again = self.call(self.pid, other, "insert", dict(sequence_id=done["sequence_id"], at=0), expected_revision=done["revision"])
+        self.assertTrue(again["ok"], again)
+        tools = ops.build(self.f.api, self.f.core, self.f.actions)
+        for sid, length in ((self.sid, 12), (other, 8)):
+            found = tools["imk_edit_resolved"](self.pid, sid)
+            self.assertEqual((found["ok"], round(found["duration"], 3)), (True, length))
 
     def test_refusals(self):
         revision, _ = self.now()
