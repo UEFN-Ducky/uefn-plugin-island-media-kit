@@ -116,7 +116,8 @@
         "imk_version_check",
         "imk_version_preview",
         "imk_versions_get",
-        "imk_video_check"
+        "imk_video_check",
+        "imk_text_fonts"
       ],
       "destructive_tools": [
         "imk_asset_remove",
@@ -16449,6 +16450,190 @@
               "id": "origin_id",
               "label": "Origin id",
               "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_text_font_add",
+          "label": "Text font add",
+          "group": "Island Media Kit",
+          "description": "Add a font file (.ttf, .otf, .woff, .woff2) of this PC for titles. licence is a note kept with it.\nThe file stays on this PC: a team gets the font's name, not the font.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "path",
+              "label": "Path",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "licence",
+              "label": "Licence",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_text_font_remove",
+          "label": "Text font remove",
+          "group": "Island Media Kit",
+          "description": "Take an added font off this PC's list. Titles that use it need another font or the file again.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "sha256",
+              "label": "Sha256",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_text_fonts",
+          "label": "Text fonts",
+          "group": "Island Media Kit",
+          "description": "Fonts for titles: the added ones (use their sha256 in a title's fontFile field) and, with installed,\nthe ones this PC has (add one with imk_text_font_add and its path). query filters by name.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "query",
+              "label": "Query",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "installed",
+              "label": "Installed",
+              "type": "boolean",
+              "required": false,
+              "description": "Optional action argument."
+            }
+          ],
+          "outputs": [
+            {
+              "id": "result",
+              "label": "Result",
+              "type": "json"
+            },
+            {
+              "id": "text",
+              "label": "Summary",
+              "type": "text"
+            },
+            {
+              "id": "files",
+              "label": "Files",
+              "type": "any"
+            }
+          ],
+          "config_fields": []
+        },
+        {
+          "id": "island-media-kit.imk_text_palettes",
+          "label": "Text palettes",
+          "group": "Island Media Kit",
+          "description": "Saved color palettes for titles. With name and colors a palette is saved, with name and remove it goes;\nwithout a name they are listed.",
+          "inputs": [
+            {
+              "id": "arguments",
+              "label": "Arguments",
+              "type": "json",
+              "description": "Exact action keyword arguments. __invoke__: true invokes a zero-argument action."
+            },
+            {
+              "id": "name",
+              "label": "Name",
+              "type": "text",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "colors",
+              "label": "Colors",
+              "type": "json",
+              "required": false,
+              "description": "Optional action argument."
+            },
+            {
+              "id": "remove",
+              "label": "Remove",
+              "type": "boolean",
               "required": false,
               "description": "Optional action argument."
             }
@@ -36609,6 +36794,306 @@
               {
                 "id": "action",
                 "type": "island-media-kit.imk_video_rate",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_text_font_add",
+          "label": "Text font add",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_text_font_add parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_text_font_add",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_text_font_remove",
+          "label": "Text font remove",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_text_font_remove parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_text_font_remove",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_text_fonts",
+          "label": "Text fonts",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_text_fonts parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_text_fonts",
+                "x": 480,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "finish",
+                "type": "pipeline.finish",
+                "x": 720,
+                "y": 0,
+                "config": {
+                  "message": "{{text}}"
+                }
+              }
+            ],
+            "edges": [
+              {
+                "source": "start",
+                "target": "agent",
+                "kind": "main"
+              },
+              {
+                "source": "agent",
+                "target": "action",
+                "kind": "main"
+              },
+              {
+                "source": "action",
+                "target": "finish",
+                "kind": "main"
+              },
+              {
+                "source": "arguments",
+                "target": "action",
+                "kind": "data",
+                "source_pin": "value",
+                "target_pin": "arguments"
+              }
+            ]
+          }
+        },
+        {
+          "id": "island-media-kit-imk_text_palettes",
+          "label": "Text palettes",
+          "category": "Island Media Kit",
+          "description": "Set Arguments to the exact imk_text_palettes parameters before running. Empty inputs perform no work.",
+          "graph": {
+            "nodes": [
+              {
+                "id": "start",
+                "type": "start.chat",
+                "x": 0,
+                "y": 0,
+                "config": {}
+              },
+              {
+                "id": "agent",
+                "type": "pipeline.agent",
+                "x": 240,
+                "y": 0,
+                "config": {
+                  "prompt": "Explain the requested Island Media Kit action briefly. The explicit Arguments input controls the action; do not execute tools or claim artifacts exist."
+                }
+              },
+              {
+                "id": "arguments",
+                "type": "input.json",
+                "x": 240,
+                "y": 180,
+                "config": {
+                  "value": "{}"
+                }
+              },
+              {
+                "id": "action",
+                "type": "island-media-kit.imk_text_palettes",
                 "x": 480,
                 "y": 0,
                 "config": {}

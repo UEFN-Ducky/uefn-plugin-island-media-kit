@@ -347,7 +347,7 @@ def build(api, core):
     data=api.data
     active=set()
     lock=threading.RLock()
-    _LOCAL_DIR[0]=getattr(api,"local_dir",None)
+    _LOCAL_DIR[0]=getattr(api,"local_dir",None) or _LOCAL_DIR[0]  # the self-test's stand-in has none: keep the real one
     def on_team():
         return data.scope().get("kind")=="shared"
     def token():

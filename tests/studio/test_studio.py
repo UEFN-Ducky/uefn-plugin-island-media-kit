@@ -1,5 +1,6 @@
 """Studio wiring: registered tools, music on the timeline, panel frame bridge, limits before jobs."""
 import base64
+import json
 import os
 from pathlib import Path
 import sys
@@ -58,8 +59,14 @@ def registered(prefs=None, visible=False):
         def panel_state(self):
             return dict(open=visible, visible=visible)
 
+        def local_dir(self, name=""):
+            folder = Path(LOCAL.name) / name
+            folder.mkdir(parents=True, exist_ok=True)
+            return folder
+
         def log(self, message):
-            pass
+            if " is off: " in message:  # a feature that can't start only says so in the log
+                raise AssertionError(message)
 
     api = API()
     PREFS[id(api)] = prefs or {}
@@ -67,7 +74,7 @@ def registered(prefs=None, visible=False):
     return tools, rpc, nodes
 
 
-PREFS = {}
+PREFS, LOCAL = {}, tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 # Settings come from the host app; here each registered API gets its own.
 backend.limits._prefs = lambda api: PREFS.get(id(api), {})
 
@@ -79,6 +86,27 @@ class Registration(unittest.TestCase):
             self.assertIn(name, tools)
             self.assertIs(getattr(tools[name], "__wrapped__", tools[name]), rpc[name])  # agents get a compacting wrapper
             self.assertIn("island-media-kit." + name, nodes)
+
+    def test_plugin_json_lists_every_workflow_node(self):
+        _, _, nodes = registered()
+        plugin = json.loads((Path(__file__).resolve().parents[2] / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual({n["id"] for n in plugin["contributes"]["automations"]["nodes"]}, set(nodes))
+
+    def test_the_self_test_passes_and_leaves_the_running_kit_alone(self):
+        tools, _, _ = registered()
+        from backend import publish
+        from backend.edit import export_fonts
+        from backend.media import linked
+        running = lambda: (list(publish._LIVE), export_fonts.local_font, linked._LOCAL_DIR[0])  # noqa: E731
+        before = running()
+        result = tools["imk_selftest"]()
+        self.assertTrue(result["ok"], {k: v for k, v in result.items() if isinstance(v, dict) and not v.get("ok", True)})
+        self.assertGreater(result["features"]["actions"], 100)
+        self.assertEqual(running(), before)
+
+    def test_retime_answers_a_bad_project_id(self):
+        tools, _, _ = registered()
+        self.assertEqual(tools["imk_clip_retime"](project_id="", clip_id="c", reverse=True)["code"], "invalid_input")
 
     def test_a_package_can_add_arguments_and_actions(self):
         """No list to edit: a new argument reaches the tool, a new action is a tool, a panel-only one is a panel call."""

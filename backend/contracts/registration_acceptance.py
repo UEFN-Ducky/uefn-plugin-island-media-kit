@@ -33,9 +33,10 @@ def run_registration_acceptance(register, manifest, MemoryData, expected_actions
     assert set(tools)==expected, dict(missing=sorted(expected-set(tools)),extra=sorted(set(tools)-expected))
     private_rpc = {"imk_golden_claim", "imk_golden_finish", "imk_qa_claim", "imk_qa_finish"}
     assert not (private_rpc & expected), "Private admission RPC leaked into public actions"
-    assert set(rpc)==expected | private_rpc, dict(
-        missing=sorted((expected | private_rpc)-set(rpc)),
-        extra=sorted(set(rpc)-(expected | private_rpc)))
+    public_rpc = {name for name in rpc if not getattr(rpc[name], "panel_only", False)}
+    assert public_rpc==expected | private_rpc, dict(
+        missing=sorted((expected | private_rpc)-public_rpc),
+        extra=sorted(public_rpc-(expected | private_rpc)))
     assert all(callable(rpc[name]) for name in private_rpc)
     expected_nodes={"island-media-kit."+name for name in expected}
     assert set(nodes)==expected_nodes, "Registered automation set differs"

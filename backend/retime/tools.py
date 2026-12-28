@@ -73,7 +73,7 @@ def retime(state, clip_id, patch, ripple=True, plays=1, ping_pong=False, make_id
 def build(api, core, actions):
     def change(project_id, sequence_id, command, fn, expected_revision, origin_id):
         """fn(state, row) edits one video: state holds its clips, markers, lanes and media, row is what is stored."""
-        pid, answer = core.safe_id(project_id), {}
+        answer = {}
 
         def mutate(doc):
             video = doc["video"]
@@ -93,6 +93,7 @@ def build(api, core, actions):
             answer["sequence_id"] = ident
             return doc
         try:
+            pid = core.safe_id(project_id)
             project = core.get_project(pid)
             if not project:
                 raise ValueError("Open a project first.")

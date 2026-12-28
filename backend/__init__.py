@@ -22,7 +22,7 @@ def unload():
     return dict(captures=capture.shutdown(), streams=stream.shutdown())
 
 
-def register(api, agent_jobs=True):
+def register(api, agent_jobs=True, with_features=True):
     core = contracts.Core(api)
     # Enabled after live MOV, lossless AVI orientation/PCM and production executor fixtures passed.
     core.native_render_executor = lambda job, inputs, cancel=None, heartbeat=None: execute_native(
@@ -60,7 +60,7 @@ def register(api, agent_jobs=True):
         manifest = copy.deepcopy(MANIFEST)
         auto = manifest["contributes"]["automations"]
         have = {n["id"] for n in auto["nodes"]}
-        extra = contribution_fragments({n: f for n, f in actions.items() if "island-media-kit." + n not in have
+        extra = contribution_fragments({n: actions[n] for n in core_names if "island-media-kit." + n not in have
                                         and n not in ("imk_artwork_materialize", "imk_shots_start", "imk_shots_get", "imk_shots_cancel")})
         auto["nodes"].extend(extra["nodes"])
         auto["templates"].extend(extra["templates"])
@@ -72,10 +72,12 @@ def register(api, agent_jobs=True):
         result = run_acceptance(contracts, edit, media, render)
         try:
             result["registration"] = run_registration_acceptance(
-                lambda capture: register(capture, agent_jobs=False), studio_manifest(), MemoryData, tuple(actions))
+                # Without the features: building them again would take the running ones' queue and folders.
+                lambda capture: register(capture, agent_jobs=False, with_features=False), studio_manifest(), MemoryData, core_names)
         except Exception as exc:
             result["registration"] = dict(ok=False, error=str(exc))
-        result["ok"] = result["ok"] and result["registration"]["ok"]
+        result["features"] = dict(ok=not features_off, actions=len(actions) - len(core_names), off=list(features_off))
+        result["ok"] = result["ok"] and result["registration"]["ok"] and result["features"]["ok"]
         try:
             from .media import export_audio
             result["audio_export"] = export_audio.selftest()
@@ -169,11 +171,20 @@ def register(api, agent_jobs=True):
         return result
     actions.update(imk_selftest=imk_selftest, imk_action_catalog=imk_action_catalog)
     install_actions(RegistrationAPI(), actions)
+    core_names, features_off = tuple(actions), []
+    if not with_features:
+        return
+
+    class FeatureAPI(RegistrationAPI):
+        def log(self, message):
+            if " is off: " in message:
+                features_off.append(message)
+            api.log(message)
     # The features (effects, mixer, captions, delivery…) register themselves: see features.py.
     from . import features
     from .automation import _node_handler
     from .automation.compact import agent_api
-    features.install(RegistrationAPI(), core, actions, _node_handler, agent_api)
+    features.install(FeatureAPI(), core, actions, _node_handler, agent_api)
     # AI jobs started from the panel run as a Ducky agent chat; panel calls only, not agent tools.
     # The selftest's isolated registration capture checks agent tools only, so it skips these.
     if not agent_jobs:
