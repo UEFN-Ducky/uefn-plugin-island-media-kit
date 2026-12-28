@@ -103,6 +103,10 @@ def custom_words(doc, words, replace):
     exact.update({norm(w): w for w in words if norm(w)})
     near = [(norm(w), w) for w in words if len(norm(w)) >= 5]
     found = 0
+
+    def alike(said):
+        return next((w for key, w in near if len(said) >= 5 and abs(len(key) - len(said)) <= 2
+                     and difflib.SequenceMatcher(None, key, said).ratio() >= .86), None)
     for i in range(len(heard)):
         for count in (4, 3, 2, 1):
             run = range(i, i + count)
@@ -110,9 +114,9 @@ def custom_words(doc, words, replace):
                 continue
             joined = "".join(heard[i:i + count])
             text = exact.get(joined)
-            if text is None and count <= 2 and len(joined) >= 5:
-                text = next((w for key, w in near if abs(len(key) - len(joined)) <= 2
-                             and difflib.SequenceMatcher(None, key, joined).ratio() >= .86), None)
+            # Two words are one name only when neither is it alone: "to Knightrider" keeps its "to".
+            if text is None and (count == 1 or count == 2 and not any(exact.get(w) or alike(w) for w in heard[i:i + 2])):
+                text = alike(joined)
             if text is None:
                 continue
             said = " ".join(doc["w"][i:i + count])

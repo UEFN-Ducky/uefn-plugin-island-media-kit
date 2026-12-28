@@ -23,10 +23,16 @@ pkg = types.ModuleType("speech_checks")
 pkg.__path__ = [str(Path(__file__).resolve().parents[1])]
 sys.modules["speech_checks"] = pkg
 contracts = importlib.import_module("speech_checks.contracts")
+edit = importlib.import_module("speech_checks.edit")
 media = importlib.import_module("speech_checks.media")
 speech = importlib.import_module("speech_checks.speech")
 engines = importlib.import_module("speech_checks.speech.engines")
 transcribe = importlib.import_module("speech_checks.speech.transcribe")
+captions = importlib.import_module("speech_checks.speech.captions")
+captions_draw = importlib.import_module("speech_checks.speech.captions_draw")
+hooks = importlib.import_module("speech_checks.render.hooks")
+graph = importlib.import_module("speech_checks.render.graph")
+spec = importlib.import_module("speech_checks.render.spec")
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 FFMPEG = next(iter(sorted(glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "UEFN-Ducky", "tools", "ffmpeg", "*", "ffmpeg.exe")))), "")
@@ -75,6 +81,7 @@ class Fixture:
         api = types.SimpleNamespace(data=self.data, plugin_id="fixture", changeset=types.SimpleNamespace(record=lambda **kw: None))
         self.core = contracts.Core(api)
         self.pid = contracts.build(api, self.core)["imk_project_create"]("Talk")["item"]["id"]
+        self.edit = edit.build(api, self.core)
         self.media = media.build(api, self.core)
         self.tools = speech.build(api, self.core, self.media)
 
@@ -88,8 +95,8 @@ class Fixture:
         assert put["ok"], put
         return aid
 
-    def call(self, name, *args, **kw):
-        return self.tools["imk_" + name](self.pid, *args, **kw)
+    def call(self, tool, /, *args, **kw):
+        return self.tools["imk_" + tool](self.pid, *args, **kw)
 
 
 SAID = [[.5, .8, "Welcome", .99], [.8, 1., "to", .98], [1., 1.3, "night", .6], [1.3, 1.6, "rider.", .5],
@@ -238,6 +245,15 @@ class Pieces(unittest.TestCase):
         got = transcribe.columns([[1, 1.2, "a", .5], [.9, 1.1, "b", None], [2, 9, " c ", 2], [2, 3, "...", 1]], 3)
         self.assertEqual(got, dict(t=[1000, 1000, 2000], d=[200, 100, 1000], w=["a", "b", "c"], c=[50, -1, 100]))
 
+    def test_a_custom_word_never_swallows_its_neighbour(self):
+        def heard(*words):
+            doc = dict(w=list(words))
+            transcribe.custom_words(doc, ["Knightrider"], {})
+            return {k: v[:2] for k, v in doc["fix"].items()} if doc.get("fix") else {}
+        self.assertEqual(heard("to", "Knightrider."), {})
+        self.assertEqual(heard("to", "Nightrider", "now"), {"1": [1, "Knightrider"]})
+        self.assertEqual(heard("a", "night", "rider,"), {"1": [2, "Knightrider,"]})
+
     def test_words_without_times_share_their_stretch(self):
         rows = engines.spread("a bbb", 2, 5)
         self.assertEqual([(r[0], r[1], r[2]) for r in rows], [(2, 3, "a"), (3, 5, "bbb")])
@@ -264,6 +280,178 @@ class Pieces(unittest.TestCase):
         self.assertEqual(transcribe.group_speakers(doc, path), [1, 2, 1, 2])
         doc, path = doc_for([110, 114, 118, 112])
         self.assertEqual(transcribe.group_speakers(doc, path), [1, 1, 1, 1])
+
+
+TALK = [[.5, .8, "Welcome"], [.8, 1.0, "to"], [1.0, 1.6, "Knightrider."], [2.5, 2.8, "Um,"], [2.8, 3.2, "collect"], [3.2, 3.6, "40"], [3.6, 4.2, "coins."],
+        [6.0, 6.4, "Then"], [6.4, 6.8, "jump"], [6.8, 7.4, "now!"]]
+
+
+class Captions(unittest.TestCase):
+    def setUp(self):
+        self.f = Fixture()
+        self.aid = self.f.add("clip", wav([0] * 100), duration=10.)
+        doc = dict(transcribe.columns([[*row, .9] for row in TALK], 10), seconds=10, engine="fake", times="measured", language="en", asset_ref=self.aid, s=[1] * len(TALK))
+        self.f.data.put("transcript." + self.f.pid + ".clip", doc)
+        self.do("place_media", dict(media_id="clip", time=0))
+
+    def do(self, action, payload=None, **context):
+        made = self.f.edit["imk_timeline_apply"](self.f.pid, "", action, payload, context, self.f.core.get_project(self.f.pid)["revision"])
+        self.assertTrue(made.get("ok"), made)
+        return made
+
+    def clips(self):
+        return self.f.core.get_project(self.f.pid)["video"]["clips"]
+
+    def shown(self, **kw):
+        return [(c["start"], c["text"]) for c in self.f.call("captions_get", **kw)["captions"]]
+
+    def make(self, **kw):
+        made = self.f.call("captions_make", **kw)
+        self.assertTrue(made.get("ok"), made)
+        return made
+
+    def test_captions_follow_a_cut_a_move_and_a_speed_change(self):
+        self.make()
+        self.assertEqual(self.shown(), [(.5, "Welcome to Knightrider."), (2.5, "Um, collect 40 coins."), (6., "Then jump now!")])
+        # Cut 2.8 to 6.4 s out: the words in it go, what is left of a caption stays, the rest moves up.
+        self.do("split", dict(time=2.8))
+        self.do("split", dict(time=6.4))
+        middle = sorted(self.clips(), key=lambda c: c["start"])[1]
+        self.do("delete", dict(clip_ids=[middle["id"]], ripple=True))
+        self.assertEqual(self.shown(), [(.5, "Welcome to Knightrider."), (2.5, "Um,"), (2.8, "jump now!")])
+        # Twice as fast: everything in that clip comes sooner.
+        first = min(self.clips(), key=lambda c: c["start"])
+        self.do("clip_patch", dict(clip_id=first["id"], patch=dict(speed=2)))
+        self.assertEqual(self.shown()[:2], [(.25, "Welcome to Knightrider."), (1.25, "Um,")])
+        self.do("clip_patch", dict(clip_id=first["id"], patch=dict(muted=True)))
+        self.assertEqual(self.shown(), [(2.8, "jump now!")])
+
+    def test_a_ramp_retimes_and_a_reversed_clip_is_named(self):
+        self.make()
+        self.addCleanup(hooks._clocks.clear)
+        hooks.timing(lambda c: True, lambda c: 5., lambda c, p: p * p * 10 / 25)  # slow, then faster and faster
+        self.assertAlmostEqual(self.shown()[2][0], (6 * 2.5) ** .5, delta=.01)
+        hooks._clocks.clear()
+        hooks.timing(lambda c: True, lambda c: 10., lambda c, p: 10 - p)
+        self.assertEqual(self.shown(), [])
+        self.assertEqual([p["code"] for p in self.f.call("captions_check")["problems"]], ["backwards"])
+
+    def test_fixing_a_spelling_never_cuts_footage(self):
+        track = self.make()["track_id"]
+        before, cue = self.clips(), self.f.call("captions_get")["captions"][0]
+        self.assertTrue(self.f.call("captions_edit", track_id=track, cue_id=cue["cue"], text="Welcome to Knight Rider.")["ok"])
+        now = self.f.call("captions_get")["captions"][0]
+        self.assertEqual((now["text"], now["start"], now["end"], now["locked"]), ("Welcome to Knight Rider.", cue["start"], cue["end"], True))
+        self.assertEqual(self.clips(), before)
+        # Made again after a correction in the transcript: the locked one stays, the others are new.
+        self.f.call("transcript_correct", "clip", 6, "diamonds.")
+        self.assertEqual(self.make(track_id=track)["locked"], 1)
+        self.assertEqual([t for _, t in self.shown()], ["Welcome to Knight Rider.", "Um, collect 40 diamonds.", "Then jump now!"])
+        self.assertEqual(self.clips(), before)
+        self.f.call("captions_edit", track_id=track, cue_id=cue["cue"], start=.6, end=1.4)
+        self.assertEqual(self.f.call("captions_get")["captions"][0]["end"], 1.4)
+        self.assertFalse(self.f.call("captions_edit", track_id=track, cue_id=cue["cue"], end=99)["ok"])
+        self.assertEqual(self.clips(), before)
+
+    def test_kinds_and_taking_a_track_away(self):
+        self.make(kind="condensed", name="Short")
+        self.assertEqual(self.shown()[1][1], "collect 40 coins.")
+        self.f.call("transcript_speaker", "clip", 1, "KITT")
+        spoken = self.make(kind="speakers")
+        self.assertEqual(self.shown(track_id=spoken["track_id"])[0], (.5, "KITT: Welcome to Knightrider."))
+        for row in self.f.call("captions_get")["tracks"]:
+            self.f.call("captions_style", track_id=row["id"], remove=True)
+        # Nothing is left behind in the project.
+        self.assertTrue(all("captions" not in q for q in self.f.core.get_project(self.f.pid)["video"]["seqs"]))
+        self.assertFalse(self.f.call("captions_export")["ok"])
+
+    def test_a_translation_stands_beside_the_original_and_keeps_names(self):
+        self.f.call("speech_words", ["Knightrider"])
+        base = self.make()["track_id"]
+        todo = self.f.call("captions_translate", language="es")
+        self.assertEqual([row["keep"] for row in todo["left"]], [["Knightrider"], ["40"], []])
+        ids = [row["id"] for row in todo["left"]]
+        made = self.f.call("captions_translate", language="es", lines={ids[0]: "Bienvenido al Jinete.", ids[1]: "Recoge 40 monedas.", ids[2]: "¡Salta ya!"})
+        self.assertEqual((made["translated"], made["refused"]), (2, [dict(id=ids[0], missing=["Knightrider"])]))
+        made = self.f.call("captions_translate", language="es", lines={ids[0]: "Bienvenido a Knightrider."})
+        self.assertEqual((made["translated"], made["left_total"]), (3, 0))
+        self.assertEqual(self.shown(track_id=made["track_id"]), [(.5, "Bienvenido a Knightrider."), (2.5, "Recoge 40 monedas."), (6., "¡Salta ya!")])
+        self.assertEqual(self.shown(track_id=base)[0][1], "Welcome to Knightrider.")
+        self.f.call("captions_edit", track_id=base, cue_id=ids[2], text="Now jump!")
+        self.assertIn("changed", [p["code"] for p in self.f.call("captions_check", track_id=made["track_id"])["problems"]])
+        self.assertEqual([row["text"] for row in self.f.call("captions_translate", language="es")["left"]], ["Now jump!"])
+
+    def test_srt_and_vtt_out_and_in(self):
+        self.make()
+        srt = self.f.call("captions_export")["text"]
+        self.assertTrue(srt.startswith("1\n00:00:00,500 --> 00:00:02,000\nWelcome to Knightrider.\n\n2\n"), srt)
+        vtt = self.f.call("captions_export", format="vtt")["text"]
+        self.assertTrue(vtt.startswith("WEBVTT\n\n1\n00:00:00.500 --> 00:00:02.000\n"), vtt)
+        for text in (srt, vtt.replace("\n", "\r\n")):
+            self.assertEqual([(a, t) for a, _, t in captions.read(text)], [(500, "Welcome to Knightrider."), (2500, "Um, collect 40 coins."), (6000, "Then jump now!")])
+        made = self.f.call("captions_import", text="1\n00:00:06,000 --> 00:00:07,000\n<i>Tied</i> &amp; true\n\n2\n00:00:20,000 --> 00:00:21,500\nAfter the end", name="File")
+        self.assertEqual((made["captions"], made["tied"]), (2, 1))
+        first = self.clips()[0]
+        self.do("trim_left", dict(clip_id=first["id"], delta=2), snap=False)
+        self.do("move", dict(clip_ids=[first["id"]], delta=-2), snap=False)
+        self.assertEqual(self.shown(track_id=made["track_id"]), [(4., "Tied & true"), (20., "After the end")])
+        self.assertFalse(self.f.call("captions_import", text="no captions here")["ok"])
+
+    def test_checks(self):
+        text = "1\n00:00:00,000 --> 00:00:01,000\nThis is far too much text to read in a single second\n\n2\n00:00:00,900 --> 00:00:01,100\nHi 中"
+        track = self.f.call("captions_import", text=text)["track_id"]
+        codes = [p["code"] for p in self.f.call("captions_check", track_id=track)["problems"]]
+        self.assertEqual(sorted(codes), ["fast", "glyph", "overlap", "short"])
+        self.f.call("captions_style", track_id=track, style=dict(chars=10, lines=1))
+        self.assertIn("lines", [p["code"] for p in self.f.call("captions_check", track_id=track)["problems"]])
+        for bad in (dict(style=dict(size=9000)), dict(style=dict(glow=1)), dict(preset="nope"), dict(style=dict(font="Arial")), dict(style=dict(weight=123))):
+            self.assertFalse(self.f.call("captions_style", track_id=track, **bad)["ok"], bad)
+        self.assertEqual(captions.wrap("one two three four", 10), ["one two", "three four"])
+
+    def test_every_style_can_be_drawn(self):
+        rows = [dict(start=0, end=2, text="Go to София now", words=[[0, "Go"], [.5, "to"], [1, "София"], [1.5, "now"]])]
+        for name, preset in captions.STYLES.items():
+            style = {**captions.STYLE, **preset["style"]}
+            looks = captions_draw.looks(rows, style)
+            self.assertEqual(len(looks), 1 if style["mode"] == "plain" else 4, name)
+            brush = captions_draw.Brush(style, 640, 360, captions_draw.COLORS, 2)
+            for _, _, lines, lit in looks:
+                self.assertIsNotNone(brush.draw(lines, lit).getbbox(), name)
+
+    @unittest.skipUnless(FFMPEG, "needs Ducky's FFmpeg")
+    def test_shown_captions_are_in_the_exported_picture_at_their_time(self):
+        track = self.make(style="highlight")["track_id"]
+        self.f.call("captions_style", track_id=track, style=dict(color="#00ff00", hi="#ff0000", outline=0))
+        self.f.data.docs["media." + self.f.pid + ".clip"]["has_audio"] = False  # nothing probed it; the picture is what counts here
+        project = self.f.core.get_project(self.f.pid)
+        with tempfile.TemporaryDirectory() as folder:
+            sound = Path(folder) / "sound.wav"
+            sound.write_bytes(wav([0] * 160000))
+            with mock.patch.object(captions_draw, "FOLDER", [lambda name: Path(folder) / name]):
+                request = spec.make_request(project, project["video"]["seqCur"], "webm")
+                plan = graph.compile_graph(request, dict(clip=sound))
+                self.f.call("captions_style", track_id=track, show=False)
+                hidden = self.f.core.get_project(self.f.pid)
+                bare = graph.compile_graph(spec.make_request(hidden, hidden["video"]["seqCur"], "webm"), dict(clip=sound))
+            self.assertNotIn("overlaid", bare["filter_complex"])
+            raw = subprocess.run([FFMPEG, "-v", "error", *plan["input_arguments"], "-filter_complex", plan["filter_complex"].replace("[vout]", "[big]") + ";[big]scale=320:180,format=rgb24[vout]",
+                                  "-map", "[vout]", "-f", "rawvideo", "-", "-map", "[aout]", "-f", "null", "-"], capture_output=True, creationflags=NO_WINDOW)
+            self.assertEqual(raw.returncode, 0, raw.stderr[-500:])
+        size = 320 * 180 * 3
+
+        def colors(second):
+            frame = raw.stdout[int(second * 30) * size:(int(second * 30) + 1) * size]
+            pixels = list(zip(frame[::3], frame[1::3], frame[2::3]))
+            red = [i % 320 for i, (r, g, b) in enumerate(pixels) if r > 120 and g < 90]
+            green = [i % 320 for i, (r, g, b) in enumerate(pixels) if g > 120 and r < 90]
+            return red, green
+        self.assertEqual(colors(.4), ([], []))
+        red, green = colors(.6)  # "Welcome" is said: it is lit and stands left of the rest
+        self.assertTrue(red and green and max(red) < max(green), (len(red), len(green)))
+        late = colors(1.5)[0]  # "Knightrider."
+        self.assertTrue(late and sum(late) / len(late) > sum(red) / len(red))
+        self.assertEqual(colors(5), ([], []))
+        self.assertTrue(colors(6.1)[0])
 
 
 @unittest.skipUnless(sys.platform == "win32" and FFMPEG, "needs Windows and Ducky's FFmpeg")
