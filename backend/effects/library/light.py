@@ -61,7 +61,7 @@ def tilt_shift(d, src, dst):
 @draws("sharpen")
 def sharpen(d, src, dst):
     sharp, copy = d.fork(d.then(src, "premultiply=inplace=1"), 2)
-    soft = d.then(copy, d.live("gblur", "steps=3", sigma=lambda i: num(d.q[i]["radius"] / 100 * d.s)))
+    soft = d.then(copy, d.gauss(lambda i: d.q[i]["radius"] / 100 * d.s))
     # Commands for mix ride on its first input; a space would end the command, a bar does not.
     text = d.live("mix", "inputs=2:scale=1:planes=7", weights=lambda i: "%s|%s" % (num(1 + d.q[i]["amount"] / 100), num(-d.q[i]["amount"] / 100)))
     if text.startswith("sendcmd="):
@@ -113,7 +113,7 @@ def sweep(d, src, dst):
 def shadow(d, src, dst):
     top, copy = d.fork(src, 2)
     rgb = [int(v) for v in d.color(d.q[0]["color"])]
-    cast = d.then(copy, "lutrgb=r=%d:g=%d:b=%d" % tuple(rgb), d.live("gblur", "steps=3:planes=8", sigma=lambda i: num(d.q[i]["blur"] / 100 * d.s)), d.live("lutrgb", "", a=lambda i: "val*%s+0.5" % num(d.q[i]["strength"] / 100)))
+    cast = d.then(copy, "lutrgb=r=%d:g=%d:b=%d" % tuple(rgb), d.gauss(lambda i: d.q[i]["blur"] / 100 * d.s, "steps=3:planes=8"), d.live("lutrgb", "", a=lambda i: "val*%s+0.5" % num(d.q[i]["strength"] / 100)))
     off = [[math.floor(v + .5) for v in aim(q["angle"], q["distance"] / 100 * d.s)] for q in d.q]
     empty = d.hold(d.still(d.w, d.h, color="0x%02x%02x%02x@0" % tuple(rgb)))
     under = d.then_two(empty, cast, lambda i: off[i][0], lambda i: off[i][1])

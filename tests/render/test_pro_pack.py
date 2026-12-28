@@ -93,11 +93,19 @@ class Effects(unittest.TestCase):
         self.assertTrue(all(f[0][i] == 255 for i in range(3, len(f[0]), 4)))
 
     def test_blur_in_sharpens(self):
-        f = self.frames(render("blurIn", frames=10, grad=True), 10)
+        raw, wide = render("blurIn", frames=10, grad=True), W + 40   # 20 pixels of room for the blur on each side
+        size = wide * (H + 40) * 4
+        self.assertEqual(len(raw), 10 * size)
 
         def edge(frame):
-            return sum(abs(frame[i] - frame[i + 4]) for i in range(0, len(frame) - 4, 4) if (i // 4) % W != W - 1)
-        self.assertLess(edge(f[0]), edge(f[9]))
+            """The steepest step from one pixel to the next, in from the left and down from the top."""
+            at = lambda x, y: raw[frame * size + (y * wide + x) * 4 + 3]
+            return max(abs(at(x + 1, 44) - at(x, 44)) for x in range(40)), max(abs(at(52, y + 1) - at(52, y)) for y in range(40))
+        steps = [edge(n) for n in (0, 3, 5, 9)]
+        for way in (0, 1):
+            self.assertEqual(sorted(s[way] for s in steps), [s[way] for s in steps], steps)
+            self.assertLess(steps[0][way], 40)
+            self.assertEqual(steps[-1][way], 255, "sharp after 0.6 s")
 
     def test_punch_kicks_every_half_second(self):
         f = self.frames(render("punch", frames=10, grad=True), 10)

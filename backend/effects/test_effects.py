@@ -157,14 +157,14 @@ class Saved(unittest.TestCase):
         self.assertEqual(self.call["imk_effect_saved"]()["favorites"], ["shake"])
 
 
-def picture(alpha=False):
-    """A bright spot, soft colors and lines; with alpha only a disc and a bar, like a title."""
+def picture(alpha=False, level=False):
+    """A bright spot, soft colors and lines; with alpha only a disc and a bar, like a title. level: lines that lie flat."""
     rows = bytearray()
     for y in range(H):
         rows.append(0)
         for x in range(W):
             spot = (x - 440) ** 2 + (y - 100) ** 2 < 2000
-            rows += bytes((250, 246, 230) if spot else (30, 30, 40) if x % 80 < 6 else (40 + x // 6, 90 + y // 4, 200 - x // 6))
+            rows += bytes((250, 246, 230) if spot else (30, 30, 40) if (y if level else x) % 80 < 6 else (40 + x // 6, 90 + y // 4, 200 - x // 6))
             if alpha:
                 rows.append(255 if spot or 200 < y < 260 and 100 < x < 540 else 0)
 
@@ -305,6 +305,19 @@ class Pictures(unittest.TestCase):
     def test_keyframes_mix_and_a_window(self):
         self.compare(self.solid, [dict(id="blur", start=.1, end=.8, mix=.7, anim=[dict(t=.1, radius=0), dict(t=.6, radius=5, ease="inOut")]),
                                   dict(id="bw", anim=[dict(t=0, mix=0), dict(t=.5, mix=1)]), dict(id="shake", seed=9, start=.2, params=dict(amount=4, edge="mirror"))], 3, [0, 2, 3, 6, 15, 23, 24, 40])
+
+    def test_a_blur_that_changes_clears_up_in_both_directions(self):
+        """Lines that stand and lines that lie: each is as sharp at the end as the preview."""
+        def key(**ends):
+            return [dict(t=0, **{k: v[0] for k, v in ends.items()}), dict(t=.5, **{k: v[1] for k, v in ends.items()})]
+        for entry in (dict(id="blurIn", params=dict(time=.5)), dict(id="blur", anim=key(radius=(4, 0))), dict(id="tiltShift", params=dict(size=0, soft=1), anim=key(radius=(4, 0))),
+                      dict(id="glow", params=dict(threshold=.2, intensity=1.5), anim=key(radius=(6, .1))), dict(id="sharpen", params=dict(amount=200), anim=key(radius=(3, .1))),
+                      dict(id="redact", params=dict(how="blur", wide=80, tall=80), anim=key(strength=(12, .2)))):
+            for png in (self.solid, picture(level=True)):
+                with self.subTest(effect=entry["id"], level=png is not self.solid):
+                    want, got = self.compare(png, [entry], 2, [0, 6, 18])
+                    self.assertLess(apart(want[2], got[2]), 1, "as sharp at the end")
+        self.compare(self.title, [dict(id="shadow", params=dict(color="var(--red)", distance=5), anim=key(blur=(6, 0)))], 1.5, [0, 6, 18])
 
     def test_a_long_stack_on_a_title(self):
         fx = [dict(id="blur", mix=.5), dict(id="grain", seed=3, params=dict(strength=20)), dict(id="glow", params=dict(threshold=.2, tint="var(--amber)", protect=40)), dict(id="chroma", mix=.6),

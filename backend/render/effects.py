@@ -35,11 +35,16 @@ def effect_filters(effect, local, render):
                   "grain", "punch"):
         return []
     if effect == "blurIn":
-        # Focus pull: out of focus at the clip start, sharp after 0.6 s (layer clock t + local).
-        clock = "(t+" + render(local) + ")"
-        return ["avgblur=sizeX=16:sizeY=16:planes=15:enable='lt(" + clock + ",0.2)'",
-                "avgblur=sizeX=8:sizeY=8:planes=15:enable='between(" + clock + ",0.2,0.4)'",
-                "avgblur=sizeX=3:sizeY=3:planes=15:enable='between(" + clock + ",0.4,0.6)'"]
+        # Focus pull: a blur of 8 pixels at the clip start that is gone after 0.6 s (layer clock t + local), like the
+        # canvas: one step for each thirtieth of a second; a step whose time is over costs nothing.
+        steps, over = 18, "enable='lt(t+" + render(local) + ",0.6)'"
+        left = [k for k in range(steps) if (k + 1) / 30 > float(local)]
+        if not left:
+            return []
+        clock = "floor((t+" + render(local) + ")*30+0.01)"
+        return ["pad=iw+40:ih+40:20:20:color=black@0", "premultiply=inplace=1:" + over,
+                *("gblur=sigma=" + render(8 * (1 - k / steps)) + ":steps=3:planes=15:enable='eq(" + clock + "," + str(k) + ")'" for k in left),
+                "unpremultiply=inplace=1:" + over]
     if effect == "vhs":
         saturation = _matrix((1.2361,-.2145,-.0216,-.0639,1.0855,-.0216,-.0639,-.2145,1.2784), render)
         return [saturation, contrast_filter(1.1, render)]

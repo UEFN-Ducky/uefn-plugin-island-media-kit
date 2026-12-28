@@ -76,7 +76,7 @@ class EffectsTests(unittest.TestCase):
         self.assertEqual(set(effects.SUPPORTED_EFFECTS),expected)
         for effect in expected:
             with self.subTest(effect=effect):
-                expected_size=(W+40)*(H+40)*4 if effect=="blur" else W*H*4
+                expected_size=(W+40)*(H+40)*4 if effect in ("blur","blurIn") else W*H*4
                 self.assertEqual(len(frame(effect)),expected_size)
     def test_blur_transparent_halo_preserves_straight_color(self):
         raw=frame("blur",alpha=128)

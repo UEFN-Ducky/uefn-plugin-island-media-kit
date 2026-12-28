@@ -203,11 +203,17 @@ class Draw:
             base, text = self.then(base, command), "overlay@" + text
         return self.run([base, picture], self.label(), text)
 
+    def gauss(self, radius, fixed="steps=3"):
+        """FFmpeg's own blur with a radius that may change. It keeps the up-and-down one of its first frame unless told."""
+        def text(i):
+            return num(radius(i) if radius(i) >= .05 else 0)
+        return self.live("gblur", fixed, sigma=text, sigmaV=text)
+
     def blur(self, src, dst, radius):
         """The blur of a canvas (radius in pixels); the edge pixels go on past the frame."""
         if not any(radius(i) >= .05 for i in range(self.n)):
             return self.run(src, dst)
-        return self.run(src, dst, "premultiply=inplace=1", self.live("gblur", "steps=3", sigma=lambda i: num(radius(i) if radius(i) >= .05 else 0)), "unpremultiply=inplace=1")
+        return self.run(src, dst, "premultiply=inplace=1", self.gauss(radius), "unpremultiply=inplace=1")
 
     # ---- numbers inside expressions; N counts this effect's frames from 0 ----
     def constant(self, key):

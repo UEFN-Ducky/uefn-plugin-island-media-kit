@@ -95,7 +95,7 @@ def glow(d, src, dst):
         rgb = d.color(tint)
         colors = d.then(colors, "colorchannelmixer=" + ":".join("%s%s=%s" % (p, c, num(rgb[k] / 255 * v)) for k, p in enumerate("rgb") for c, v in (("r", .2126), ("g", .7152), ("b", .0722))))
     bright = d.then(d.then_mode([colors, light], "multiply"), "premultiply=inplace=1")
-    halo = d.then(bright, d.live("gblur", "steps=3", sigma=lambda i: num(max(0., d.q[i]["radius"] / 100 * d.s / 4))), "scale=%d:%d:flags=bilinear" % (d.w, d.h))
+    halo = d.then(bright, d.gauss(lambda i: d.q[i]["radius"] / 100 * d.s / 4), "scale=%d:%d:flags=bilinear" % (d.w, d.h))
     passes = []
     for mode, share in (("screen", lambda i: d.q[i]["protect"] / 100), ("addition", lambda i: 1 - d.q[i]["protect"] / 100)):
         most = max(d.q[i]["intensity"] * share(i) for i in range(d.n))
