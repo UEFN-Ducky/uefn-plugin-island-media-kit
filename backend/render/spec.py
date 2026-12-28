@@ -6,6 +6,7 @@ import json
 import math
 from fractions import Fraction
 from .context import canonicalize
+from .hooks import clip_length
 
 ASPECTS = {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960), "4:5": (864, 1080)}
 # Delivery kinds (ProRes master, MP4 share) render at 1080 lines; the panel preview and
@@ -73,7 +74,7 @@ def make_request(project, sequence_id, kind, render_context=None, resolution=0):
         b = number(c.get("out"), "Clip out", 0)
         if b <= a:
             raise ValueError("Clip out must follow its in point.")
-        ends.append(start + (b-a)/speed)
+        ends.append(start + clip_length({**c, "in": a, "out": b, "speed": speed}))
         mid = c.get("mediaId")
         if mid:
             m = media.get(mid)

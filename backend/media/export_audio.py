@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import struct
 from fractions import Fraction
+from ..render import hooks
 from ..render.spec import CLIP_DEFAULTS
 
 SR = 48000
@@ -65,7 +66,8 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
             _n(c[field])
         if c["out"] <= c["in"] or min(c["start"], c["in"], c["fadeIn"], c["fadeOut"]) < 0 or not 0 <= c["volume"] <= MAX_VOLUME:
             raise ValueError("Invalid audio clip interval or gain.")
-        length = (c["out"] - c["in"]) / speed
+        clock = hooks.clock_of(c)
+        length = hooks.clip_length(c)
         a = max(origin, c["start"])
         b = min(origin + extent, c["start"] + length)
         if b <= a or m["kind"] not in ("video", "audio") or c["muted"] or lane.get("mute") or not c["volume"] or m.get("has_audio") is False:
@@ -83,7 +85,9 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
         local = a - c["start"]
         row = dict(clip=c, media=m, local=local, source_start=c["in"] + local * speed,
             source_end=c["in"] + (b - c["start"]) * speed, input_offset=offset,
-            delay_samples=delay, active_samples=end_sample-delay, length=length)
+            delay_samples=delay, active_samples=end_sample-delay, length=length, clock=clock)
+        if clock:
+            row.update(source_start=c["in"], source_end=c["out"])  # its own filters pick what plays when
         selected.append(row)
         uses.setdefault(input_key, []).append(len(selected)-1)
         observations.append(dict(clip_id=c["id"], media_id=m["id"], hidden_lane=bool(lane.get("hide")),
@@ -112,16 +116,24 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
         if row["media"].get("audio_channels") == 1:
             filters.append("pan=stereo|c0=c0|c1=c0")
         filters.append("aformat=sample_fmts=fltp:channel_layouts=stereo")
-        filters += _tempo(float(c["speed"]))
+        ctx = hooks.Context(prefix="audio" + str(i), num=_n, length=row["length"], local=row["local"], media=row["media"],
+            sample_rate=SR, samples=row["active_samples"], origin=origin, extent=float(extent), request=request)
+        clock = row["clock"]
+        filters += clock["audio"](c, ctx) if clock and clock["audio"] else _tempo(float(c["speed"]))
         filters += ["atrim=end_sample=" + str(row["active_samples"]),
             "aeval=exprs='val(0)*(" + gain + ")|val(1)*(" + gain + ")'",
+            *hooks.audio_items("clip", c, ctx),
             "adelay=" + str(row["delay_samples"]) + "S:all=1"]
         label = "ex_audio" + str(i)
-        graph.append("[" + labels[i] + "]" + ",".join(filters) + "[" + label + "]")
+        hooks.chain(graph, labels[i], filters, label, ctx.label)
         mix.append(label)
     final = ("".join("[" + s + "]" for s in mix) + "amix=inputs=" + str(len(mix)) +
         ":duration=first:normalize=0,atrim=end_sample=" + str(sample_count) +
         ",apad=whole_len=" + str(sample_count))
+    ctx = hooks.Context(prefix="master", num=_n, length=float(extent), local=0., media=None, sample_rate=SR, samples=sample_count,
+        origin=origin, extent=float(extent), request=request)
+    for step in hooks.audio_items("master", request, ctx):
+        final += "," + step
     if isinstance(loudness, dict) and selected:
         # EBU R128 loudness target (Epic's social spec is -14 LUFS); the sample
         # extent is re-pinned after loudnorm's internal 192 kHz pass. A timeline with

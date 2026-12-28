@@ -7,6 +7,7 @@ from copy import deepcopy
 import math
 import re
 import uuid
+from . import fields
 from .presets import CLIP0, SK, CLIP_KEYS, EFFECTS, TRANS, FILTERS, TEXTP, ASPECTS, FONTS, BLENDS, lanes0, sequence0, OUTROS
 
 def uid():
@@ -131,8 +132,11 @@ def validate(state):
 
 def clip_patch(state, ident, patch):
     clips = unlocked(state, [ident])
-    if not isinstance(patch, dict) or set(patch)-CLIP_KEYS or set(patch)&{'id','mediaId','track','kind'}:
+    added = fields.known('clip')
+    if not isinstance(patch, dict) or set(patch)-CLIP_KEYS-added or set(patch)&{'id','mediaId','track','kind'}:
         raise ValueError('Unsupported clip patch')
+    extra = {k: patch[k] for k in patch if k in added}
+    patch = {k: v for k, v in patch.items() if k not in added}
     for k in ('text','font','color','outlineColor','align','fit','blend','effect','trans','transOut'):
         if k in patch and not isinstance(patch[k],str):
             raise ValueError(k+' must be text')
@@ -165,6 +169,8 @@ def clip_patch(state, ident, patch):
         merged = {**clips[0], **{k: patch[k] for k in ('in', 'out', 'speed') if k in patch}}
         length = (float(merged.get('out', 0)) - float(merged.get('in', 0))) / float(merged.get('speed') or 1)
         patch = dict(patch, anim=normalize(patch['anim'], length))
+    if extra:
+        fields.apply('clip', clips[0], extra)
     clips[0].update(deepcopy(patch))
     state['clips'] = resolve(state['clips'])
 

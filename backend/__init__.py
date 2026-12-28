@@ -166,6 +166,11 @@ def register(api, agent_jobs=True):
         return result
     actions.update(imk_selftest=imk_selftest, imk_action_catalog=imk_action_catalog)
     install_actions(RegistrationAPI(), actions)
+    # The features (effects, mixer, captions, delivery…) register themselves: see features.py.
+    from . import features
+    from .automation import _node_handler
+    from .automation.compact import agent_api
+    features.install(RegistrationAPI(), core, actions, _node_handler, agent_api)
     # AI jobs started from the panel run as a Ducky agent chat; panel calls only, not agent tools.
     # The selftest's isolated registration capture checks agent tools only, so it skips these.
     if not agent_jobs:

@@ -5,6 +5,7 @@ Unsupported Canvas operations are rejected before execution rather than omitted.
 from __future__ import annotations
 import math
 from fractions import Fraction
+from . import hooks
 from .spec import CLIP_DEFAULTS
 from .effects import SUPPORTED_EFFECTS, effect_filters, brightness_filter, effect_graph, gain_graph, TIME_GAIN_EFFECTS
 from .composition import SUPPORTED_BLENDS, composite
@@ -150,7 +151,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         lane=next((l for l in lanes if l["id"]==c["track"]),None)
         if lane is None:
             raise UnsupportedComposition("Frozen clip lane is missing.")
-        length=(float(c["out"])-float(c["in"]))/float(c["speed"])
+        length=hooks.clip_length(c)
         a=max(origin,float(c["start"]))
         b=min(origin+extent,float(c["start"])+length)
         if b<=a:
@@ -185,6 +186,11 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             outs=["s"+stream+str(source_inputs[mid])+"_"+str(i) for i in range(len(ids))]
             graph.append("["+str(source_inputs[mid])+":"+stream+":0]"+split+"="+str(len(ids))+"".join("["+s+"]" for s in outs))
             labels.update(zip(ids,outs))
+    def own_input(path, *options):
+        # A feature's own picture or table, after every source of the timeline.
+        index=len(source_inputs); source_inputs["hook:"+str(index)]=index
+        argv.extend([*map(str,options),"-protocol_whitelist","file,pipe","-i",str(path)])
+        return "["+str(index)+":v]"
     def make_layer(c, source_label, prefix, held=False, hold_start=0., hold_duration=None):
         """held: the predecessor's last frame, frozen only across [hold_start, hold_start+hold_duration]
         (the transition window) instead of the whole timeline, so eleven frozen layers do not each
@@ -198,7 +204,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         first_hold_frame=math.ceil(Fraction(str(hold_start))*fps) if held else 0
         seeked=input_offsets.get(clip_input_key(c),0.)>0 if m["kind"]=="video" else False
         speed=float(c["speed"])
-        window=clip_window(c,float(c["start"]), (float(c["out"])-float(c["in"]))/speed) if held else clip_window(c,origin,extent)
+        window=clip_window(c,float(c["start"]), hooks.clip_length(c)) if held else clip_window(c,origin,extent)
         length=window["length"]; a=window["a"]; b=window["b"]; local=window["local"]
         start=window["source_start"]; end=window["source_end"]
         if held:
@@ -207,6 +213,9 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             end=max(start+.000001,float(c["out"])-.04+.000001)
             a=origin
         sw,sh=int(m["w"]),int(m["h"])
+        ctx=hooks.Context(prefix=prefix,w=w,h=h,fps=fps,extent=extent,origin=origin,length=length,local=local,clock="(T+"+num(local if held else origin-float(c["start"]))+")",
+            colors=colors,media=m,held=held,num=num,input=own_input,request=request)
+        clock=hooks.clock_of(c); own=hooks.touched(c)
         factor=max(w/sw,h/sh) if c["fit"]=="cover" else min(w/sw,h/sh)
         baked_text=c["id"] in raster_text_ids
         # Keyframed motion (edit/anim.py): scale, rotation and opacity on the layer below,
@@ -253,7 +262,11 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             filters[:3]=["trim=start="+num(start)+":end="+num(end),
                 "reverse", "trim=end_frame=1", "setpts=PTS-STARTPTS",
                 "tpad=stop_mode=clone:stop_duration="+num(hold_span), "fps="+str(fps)]
-        cached_still=(m["kind"]=="image" and mid not in animations and not held and not anim
+        if clock and clock["video"] and not held and not baked_text:
+            filters[:2]=[("trim=end=" if seeked else "setpts=PTS-STARTPTS,trim=end=")+num(max(end,float(c["out"]))),*clock["video"](c,ctx)]
+        filters[filters.index(resize):filters.index(resize)]=hooks.items("source",c,ctx)
+        filters.extend(hooks.items("grade",c,ctx))
+        cached_still=(m["kind"]=="image" and not own and mid not in animations and not held and not anim
             and c["effect"] in STATIC_STILL_EFFECTS
             and (Fraction(str(a-origin))*fps).denominator==1
             and (Fraction(str(b-origin))*fps).denominator==1)
@@ -307,11 +320,11 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
             # Brightness gain sits between exposure and contrast, as on the canvas.
             split_at=filters.index(exposure_stage)+1
             pre=prefix+"pre"; gained=prefix+"gain"
-            graph.append("["+source_label+"]"+",".join(filters[:split_at])+"["+pre+"]")
+            hooks.chain(graph,source_label,filters[:split_at],pre,ctx.label)
             gain_graph(graph,pre,gained,prefix,c["effect"],local,num,tw,th,str(fps),extent)
-            graph.append("["+gained+"]"+",".join(filters[split_at:])+"["+layer+"]")
+            hooks.chain(graph,gained,filters[split_at:],layer,ctx.label)
         else:
-            graph.append("["+source_label+"]"+",".join(filters)+"["+layer+"]")
+            hooks.chain(graph,source_label,filters,layer,ctx.label)
         blank="canvas"+prefix; full="full"+prefix; graded="graded"+prefix
         # Match the original global canvas frame lattice for fractional starts.
         first_canvas_frame=math.ceil(Fraction(str(a-origin))*fps)
@@ -355,6 +368,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         effected="effected"+prefix
         effect_graph(graph,graded,effected,"fx"+prefix,c["effect"],(local if held else origin-float(c["start"])),num)
         graded=effected
+        placed=hooks.items("placed",c,ctx)
+        if placed:
+            graded=prefix+"placed"
+            hooks.chain(graph,effected,placed,graded,ctx.label)
         if cached_still:
             repeated=prefix+"cached"
             graph.append("["+graded+"]loop=loop=-1:size=1:start=0,setpts=N/("+str(fps)+"*TB)+"+str(first_canvas_frame)+"/("+str(fps)+"*TB),trim=end_frame="+str(max(1,last_canvas_frame-first_canvas_frame))+"["+repeated+"]")
@@ -372,7 +389,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         predecessor=None
         if c["id"] in held_clips:
             prev,key=held_clips[c["id"]]
-            incoming_length=(float(c["out"])-float(c["in"]))/float(c["speed"])
+            incoming_length=hooks.clip_length(c)
             predecessor=make_layer(prev,video_labels[key],"held"+str(index),held=True,
                 hold_start=max(0.,float(c["start"])-origin),
                 hold_duration=min(float(c.get("transDur",.5)),incoming_length))
@@ -384,6 +401,11 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         if not static_composite(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin):
             compile_transition(graph,current,layer,output,c,"tr"+str(index),w,h,fps,extent,origin,previous_layer=predecessor)
         current=output
+    ctx=hooks.Context(prefix="over",w=w,h=h,fps=fps,extent=extent,origin=origin,length=extent,local=0.,clock="T",colors=colors,media=None,held=False,num=num,input=own_input,request=request)
+    above=hooks.overlay_items(request,ctx)
+    if above:
+        hooks.chain(graph,current,above,"overlaid",ctx.label)
+        current="overlaid"
     audio_plan=compile_audio(request,source_inputs,samples,extent,input_offsets=input_offsets,loudness=spec.get("loudness"))
     graph.extend(audio_plan["graph"])
     pixel_format={"webm":"yuv444p","mp4":"yuv420p"}.get(spec["container"],"yuv422p10le")
