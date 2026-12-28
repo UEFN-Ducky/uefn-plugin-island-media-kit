@@ -183,8 +183,8 @@ with sync_playwright() as p:
     frame.evaluate("m.set('b:dialogue',{solo:false});c.setState({recording:false})")
     silent("b:music")
     frame.evaluate("m.resetLoudness()")
-    try:  # a busy PC drops sound now and then: the reading settles when it plays on
-        frame.wait_for_function("()=>{const l=m.loudness();if(l.now>-5||l.now<-7)m.resetLoudness();return m.blocks.length>8&&Math.abs(l.now+6.02)<.4&&Math.abs(l.whole+6.02)<.6}", timeout=20000)
+    try:  # a busy PC drops sound now and then: the reading settles when it plays on. No reading yet is no wrong one.
+        frame.wait_for_function("()=>{const l=m.loudness();if(m.steps.length>3&&(l.now>-5||l.now<-7))m.resetLoudness();return m.blocks.length>8&&Math.abs(l.now+6.02)<.4&&Math.abs(l.whole+6.02)<.6}", timeout=20000)
     except Exception:
         raise AssertionError(frame.evaluate("m.loudness()"))
     cost = frame.evaluate("()=>{const t=performance.now();for(let i=0;i<200;i++){m.apply(c.state);m.duck(c.tNow);m.paint()}return(performance.now()-t)/200}")
