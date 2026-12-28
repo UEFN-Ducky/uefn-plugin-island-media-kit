@@ -257,6 +257,36 @@ with sync_playwright() as p:
         worst = max(worst, off)
         assert off < .02, name
 
+    # Together with other features on the same clip: effects that move it, a mask, a green screen, a tracked blur.
+    follow = dict(items=[dict(id="it", kind="area", name="Face", keys=[[0, .3, .3, .2, .25], [5, .7, .6, .2, .25]])])
+    blur = dict(id="b", shape="rect", use="pixelate", x=.3, y=.3, w=.26, h=.32, amount=60, privacy=True, follow=dict(item="it", ref=0))
+    TOGETHER = {
+        "150 % wide, pan left": (dict(sx=1.5, effect="panLeft"), 4.5),
+        "150 % wide, shake": (dict(sx=1.5, sy=1.2, effect="shake"), 2.3),
+        "crop and a round mask": (dict(crop=dict(l=.2, t=.1, r=0, b=0), masks=[dict(id="m", shape="ellipse", x=.45, y=.5, w=.7, h=.8, feather=4)], scale=.9, rot=8), 1),
+        "corners and a green screen": (dict(corners=[[.1, .05], [-.2, .15], [.05, -.1], [-.15, .1]], key=dict(type="chroma", color="#14c85a", tol=20, soft=5)), 1),
+        "skew and a tracked blur": (dict(skx=20, sky=-8, scale=.8, tracked=follow, masks=[blur]), 3),
+        "all of it and a tracked blur": (dict(crop=dict(l=.05, t=.1, r=0, b=0), sx=1.3, ax=.2, corners=[[0, 0], [.1, .1], [0, 0], [0, -.1]], rot=-15, scale=.7, flip=True, tracked=follow, masks=[blur]), 3),
+    }
+    for name, (look, at) in TOGETHER.items():
+        only(look)
+        preview = Image.open(io.BytesIO(base64.b64decode(frame.evaluate("t=>{c.draw(t);return c.canvasRef.current.toDataURL('image/png').split(',')[1]}", at)))).convert("RGB")
+        real = export.exported(ART, {**look, "out": 5}, TMP / "out.png", at)
+        off = sum(ImageStat.Stat(ImageChops.difference(preview, real)).mean) / 3 / 255
+        print("  preview and export, %-30s %.2f %%" % (name, off * 100))
+        worst = max(worst, off)
+        if "blur" in name:
+            # What the blur changed lies where the target is, on both sides.
+            spot = frame.evaluate("t=>{const k=c.state.clips[0],b=c.gzBox(k,1280,720),q=IMKMasks.position(k.tracked.items[0],t);return IMKShape.at(b.m,q.x,q.y)}", at)
+            only({k: v for k, v in look.items() if k != "masks"})
+            bare = Image.open(io.BytesIO(base64.b64decode(frame.evaluate("t=>{c.draw(t);return c.canvasRef.current.toDataURL('image/png').split(',')[1]}", at)))).convert("RGB")
+            open_ = export.exported(ART, {**{k: v for k, v in look.items() if k != "masks"}, "out": 5}, TMP / "out.png", at)
+            for side, with_blur, without in (("preview", preview, bare), ("export", real, open_)):
+                box = ImageChops.difference(with_blur, without).convert("L").point(lambda v: 255 * (v > 24)).getbbox()
+                assert box and box[0] < spot[0] < box[2] and box[1] < spot[1] < box[3], (side, name, box, spot)
+        if off >= .02:
+            errors.append("%s: %.2f %% off" % (name, off * 100))
+
     def pull(u, v, dx, dy):
         """Drag the spot at (u, v) of the picture by a part of the frame."""
         spot = frame.evaluate("""([u,v])=>{const k=c.state.clips[0],cv=c.canvasRef.current,b=c.gzBox(k,cv.width,cv.height),p=IMKShape.at(b.m,u,v),r=cv.getBoundingClientRect();return[r.left+p[0]/cv.width*r.width,r.top+p[1]/cv.height*r.height,r.width,r.height]}""", [u, v])

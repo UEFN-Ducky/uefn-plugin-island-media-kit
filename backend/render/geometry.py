@@ -59,14 +59,18 @@ def shake_offset(local):
         return r/233280
     return ((rnd()-.5)*2*SHAKE_AMPLITUDE,(rnd()-.5)*2*SHAKE_AMPLITUDE)
 
-def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None, prefix=""):
+def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None, prefix="", area=(1., 1.)):
     """Per-frame geometry on the bound-scaled layer.
 
     zoompan evaluates its zoom/x/y expressions in C once per frame, where the
     previous geq version evaluated an expression per pixel (about 2 fps at
     720p60). The layer arrives scaled by ``bound``; the view is iw/zoom wide, so
     zoom=bound shows the output size and zoom=bound/scale(t) animates it.
+
+    area: how many times wider and higher the layer is than the clip's own picture (hooks.picture). Pans and
+    shakes go by a share of the clip's own picture.
     """
+    own_w,own_h=("iw/zoom" if area[0]==1 else "iw/zoom/"+render(area[0])),("ih/zoom" if area[1]==1 else "ih/zoom/"+render(area[1]))
     if effect=="mirror":
         # The left half beside its own mirror image (one branch inside the chain).
         left,right,flipped=("["+prefix+"mirror"+name+"]" for name in ("L","R","F"))
@@ -86,15 +90,18 @@ def zoom_filter(effect, local, bound, render, length=None, size=None, fps=None, 
         seed="st(0,floor("+clock+"*30)*9301+49297);st(0,mod(ld(0)*9301+49297,233280));"
         first="(ld(0)/233280-0.5)*2*"+render(amp)
         second="st(0,mod(ld(0)*9301+49297,233280));(ld(0)/233280-0.5)*2*"+render(amp)
-        x="'"+seed+"(iw-iw/zoom)/2-("+first+")*iw/zoom'"
-        y="'"+seed+second.replace(";(","; (").split("; ")[0]+";(iw-iw/zoom)/2-("+second.split(";",1)[1]+")*ih/zoom'"
+        # A clip that is not stretched keeps the export it always had: its middle is taken from the width, which
+        # puts a 16:9 picture 12 px too high at 720p. The preview has it in the middle.
+        middle="(iw-iw/zoom)/2" if tuple(area)==(1,1) else "(ih-ih/zoom)/2"
+        x="'"+seed+"(iw-iw/zoom)/2-("+first+")*"+own_w+"'"
+        y="'"+seed+second.replace(";(","; (").split("; ")[0]+";"+middle+"-("+second.split(";",1)[1]+")*"+own_h+"'"
         return pad+",zoompan=z="+zoom+":x="+x+":y="+y+":d=1:s="+str(width)+"x"+str(height)+":fps="+str(fps)
     direction=pan_direction(effect)
     if direction:
         k="min(1,max(0,"+clock+"/"+render(max(float(length or 0),.001))+"))"
         travel="("+render(PAN_TRAVEL)+"*(1-2*"+k+"))"
-        shift_x=("(-("+str(direction[0])+")*"+travel+"*iw/zoom)") if direction[0] else "0"
-        shift_y=("(-("+str(direction[1])+")*"+travel+"*ih/zoom)") if direction[1] else "0"
+        shift_x=("(-("+str(direction[0])+")*"+travel+"*"+own_w+")") if direction[0] else "0"
+        shift_y=("(-("+str(direction[1])+")*"+travel+"*"+own_h+")") if direction[1] else "0"
         out_w=max(1,round(width/bound)); out_h=max(1,round(height/bound))
         return ("zoompan=z="+render(bound)+":x='(iw-iw/zoom)/2-"+shift_x+"':y='(ih-ih/zoom)/2-"+shift_y+
             "':d=1:s="+str(out_w)+"x"+str(out_h)+":fps="+str(fps))

@@ -22,6 +22,7 @@ shape = import_module("transform_checks.transform.shape")
 fields = import_module("transform_checks.edit.fields")
 tl = import_module("transform_checks.edit.timeline")
 graph = import_module("transform_checks.render.graph")
+import_module("transform_checks.masks")  # its steps stand before the shape, as in the plugin
 SW, SH, W, H = 320, 200, 480, 270
 
 
@@ -43,9 +44,10 @@ def picture(path):
     return im
 
 
-def exported(path, clip, out):
+def exported(path, clip, out, at=0):
+    """The frame of the export at second ``at``."""
     clip = dict(id="c", mediaId="m", track="V1", start=0, speed=1, fit="contain", scale=1, x=0, y=0, rot=0, flip=False, **{"in": 0, "out": 1}) | clip
-    request = dict(output=dict(width=W, height=H, fps="10", container="mp4"), range=dict(start=0, duration=.2), media=[dict(id="m", kind="image", w=SW, h=SH)],
+    request = dict(output=dict(width=W, height=H, fps="10", container="mp4"), range=dict(start=at, duration=.2), media=[dict(id="m", kind="image", w=SW, h=SH)],
                    sequence=dict(lanes=[dict(id="V1", main=True)], clips=[clip]))
     plan = graph.compile_graph(request, dict(m=str(path)))
     picked = plan["filter_complex"].replace("format=yuv420p[vout]", "format=gbrp[vout]")
@@ -98,6 +100,33 @@ class Export(unittest.TestCase):
                     out = exported(path, clip, Path(tmp) / "out.png")
                     off = sum(ImageStat.Stat(ImageChops.difference(out, drawn(source, clip))).mean) / 3 / 255
                     self.assertLess(off, .02, "%.2f %% off" % (off * 100))
+
+    def test_pan_and_shake_go_as_far_on_a_stretched_clip(self):
+        geometry = import_module("transform_checks.render.geometry")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "in.png"
+            source = picture(path)
+            # Moves are measured on the picture before it is stretched, slanted or pulled.
+            own = SW * min(W / SW, H / SH) / W, SH * min(W / SW, H / SH) / H
+            for effect, at in (("panLeft", .8), ("panDown", .8), ("shake", .3)):
+                for look in (dict(sx=1.5), dict(sx=1.5, sy=1.8, ax=.2), dict(skx=20)):
+                    with self.subTest(effect=effect, **look):
+                        dx, dy = geometry.shake_offset(at) if effect == "shake" else geometry.pan_offset(effect, at, 1)
+                        zoom = 1 if effect == "shake" else geometry.PAN_ZOOM
+                        want = drawn(source, dict(look, scale=zoom, x=dx * own[0] * 100, y=dy * own[1] * 100))
+                        got = exported(path, dict(look, effect=effect), Path(tmp) / "out.png", at)
+                        off = sum(ImageStat.Stat(ImageChops.difference(got, want)).mean) / 3 / 255
+                        self.assertLess(off, .008, "%.2f %% off" % (off * 100))
+
+    def test_an_unstretched_clip_moves_with_the_same_words_as_before(self):
+        geometry = import_module("transform_checks.render.geometry")
+        for effect in ("panLeft", "panDown", "shake", "crash"):
+            args = (effect, .5, geometry.zoom_bound(effect, 2), lambda v: format(float(v), ".12g"))
+            more = dict(length=2, size=(640, 360), fps="30")
+            self.assertEqual(geometry.zoom_filter(*args, **more), geometry.zoom_filter(*args, **more, area=(1., 1.)))
+        shake, pan = (geometry.zoom_filter(effect, .5, bound, lambda v: format(float(v), ".12g"), **more) for effect, bound in (("shake", 1), ("panLeft", 1.1)))
+        self.assertTrue(shake.endswith(";(iw-iw/zoom)/2-((ld(0)/233280-0.5)*2*0.03)*ih/zoom':d=1:s=640x360:fps=30"), shake)
+        self.assertEqual(pan, "zoompan=z=1.1:x='(iw-iw/zoom)/2-(-(-1)*(0.04*(1-2*min(1,max(0,(0.5+in/30)/2))))*iw/zoom)':y='(ih-ih/zoom)/2-0':d=1:s=582x327:fps=30")
 
     def test_animated_clips_turn_and_grow_around_the_anchor(self):
         with tempfile.TemporaryDirectory() as tmp:

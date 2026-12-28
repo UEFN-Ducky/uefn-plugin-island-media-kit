@@ -327,7 +327,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         elif m["kind"]=="image" and mid not in animations:
             filters[:0]=["loop=loop=-1:size=1:start=0","setpts=N/("+str(fps)+"*TB)"]
         filters.extend(fast.filters(c["effect"],local+PAST_STEP,num,tw,th,prefix+"tone") or effect_filters(c["effect"],local+PAST_STEP,num))
-        zoom=None if baked_text else zoom_filter(c["effect"],local+PAST_STEP,bound,num,length=length,size=(tw,th),fps=str(fps),prefix=prefix)
+        zoom=None if baked_text else zoom_filter(c["effect"],local+PAST_STEP,bound,num,length=length,size=(tw,th),fps=str(fps),prefix=prefix,area=(area_w,area_h))
         if zoom:
             filters.append(zoom)
         if c["flip"]:
