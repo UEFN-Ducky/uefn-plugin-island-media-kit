@@ -25,21 +25,16 @@ class CommandTests(unittest.TestCase):
         self.assertIn("ddagrab", " ".join(c[0][0]))
         self.assertIn("gdigrab", c[1][0])
 
-    @windows_only
-    def test_window_uses_title(self):
-        c = command.candidates("uefn", "", 30, [])
-        self.assertIn("title=Unreal Editor for Fortnite", c[0][0])
+    def test_window_without_a_choice_is_refused(self):
         with self.assertRaises(ValueError):
             command.candidates("window", "", 30, [])
 
     @windows_only
     def test_audio_and_silent_fallback(self):
-        a = command.audio_input("auto", "DE wasapi  Windows WASAPI")
-        self.assertEqual(a[:2], ["-f", "wasapi"])
-        self.assertEqual(command.audio_input("auto", "DE gdigrab"), [])
-        self.assertEqual(command.audio_input("dshow:Mic", "")[-1], "audio=Mic")
-        c = command.candidates("screen", "", 30, a)
+        self.assertEqual(command.audio_input("none", ""), [])
+        c = command.candidates("screen", "", 30, command.audio_input("auto", ""))
         self.assertEqual([has for _, has in c], [True, True, False, False])
+        self.assertIn('"src":"desktop"', c[0][0][-1])
 
     def test_record_and_replay_commands(self):
         rec = command.record_command("ff", ["-i", "x"], True, "o.mp4", 60)

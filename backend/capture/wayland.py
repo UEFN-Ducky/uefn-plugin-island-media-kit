@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import threading
 import uuid
 from pathlib import Path
 
@@ -126,7 +127,11 @@ class Feed:
 
 def popen(cmd, feed_factory=Feed, spawn=subprocess.Popen, **kwargs):
     """``(process, feed)``: ``subprocess.Popen(cmd, **kwargs)`` and None when cmd has no PipeWire feed;
-    otherwise a fresh Feed for it, its pipe handed to ffmpeg as ``pipe:<fd>``. Close the feed after."""
+    otherwise a fresh Feed for it, its pipe handed to ffmpeg as ``pipe:<fd>``. Close the feed after.
+    A bound window or a sound input (feed.py) is opened here too, at every start and reconnect."""
+    from . import feed as windows_feed
+    if windows_feed.needed(cmd):
+        return windows_feed.popen(cmd, spawn, **kwargs)
     at = next((i for i, a in enumerate(cmd) if str(a).startswith(FEED_PREFIX)), None)
     if at is None:
         return spawn(cmd, **kwargs), None
@@ -141,4 +146,13 @@ def popen(cmd, feed_factory=Feed, spawn=subprocess.Popen, **kwargs):
         raise
     finally:
         os.close(feed.read_fd)  # ffmpeg holds its own copy
+    if types == WINDOW and getattr(feed, "gst", None) is not None:
+        threading.Thread(target=_end_with_window, args=(feed.gst, proc), name="imk-window-end", daemon=True).start()
     return proc, feed
+
+
+def _end_with_window(gst, proc):
+    """The picked window went away: end the capture, so no sound goes on without its picture."""
+    gst.wait()
+    if proc.poll() is None:
+        proc.terminate()

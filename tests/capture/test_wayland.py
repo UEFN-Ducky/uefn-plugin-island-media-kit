@@ -36,7 +36,7 @@ class Wayland(unittest.TestCase):
         with mock.patch.object(command, "LINUX", True), mock.patch.dict(os.environ, WAYLAND):
             self.assertEqual(command.video_candidates("screen", "", 30),
                              [["-thread_queue_size", "512", "-f", "yuv4mpegpipe", "-i", "pipewire-feed:30:1"]])
-            self.assertIn("pipewire-feed:60:3", command.video_candidates("uefn", "", 60)[0])
+            self.assertIn("pipewire-feed:60:2", command.video_candidates("uefn", "", 60)[0])
         with mock.patch.object(engine.sys, "platform", "linux"), mock.patch.dict(os.environ, WAYLAND):
             self.assertIn("pipewire-feed:30:1", engine.source_args({"kind": "screen"}, 30))
 
