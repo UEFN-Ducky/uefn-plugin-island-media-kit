@@ -1,6 +1,8 @@
 """The post queue against a local mock of YouTube: a lost answer never posts twice."""
 import importlib
 import json
+import shutil
+import subprocess
 import sys
 import threading
 import types
@@ -390,6 +392,44 @@ def test_missing_numbers_are_not_zero(kit):
     kit.queue.send(post["id"])
     rows = {r["name"]: r["value"] for r in kit.queue.metrics(post["id"])["metrics"]}
     assert rows == dict(Views=12, Likes=None, Comments=None)
+
+
+PANEL = r"""
+const fs=require('fs'),assert=require('assert'),[ui,rows]=[process.argv[1],JSON.parse(fs.readFileSync(0,'utf8'))];
+global.window=global;const calls=[],parts=[];
+global.IMK={errorSummary:e=>({message:e.message}),rpc:async(m,p)=>{calls.push([m,p]);return m.endsWith('_list')?{posts:rows.posts}:m.endsWith('_targets')?{targets:rows.targets}:{ok:true}}};
+global.IMKExt={part:(slot,html)=>parts.push([slot,html]),vals:fn=>{global.fn=fn}};
+for(const f of ['publish-template.js','publish.js'])(0,eval)(fs.readFileSync(ui+'/'+f,'utf8'));
+(async()=>{
+  const c={state:{tab:'submit',pid:'p1'},setState(p){Object.assign(this.state,p)},toast(){}};
+  fn(c,c.state);await new Promise(r=>setTimeout(r,50));const {pb}=fn(c,c.state),html=parts[0][1];
+  assert.equal(parts[0][0],'submit');
+  const posts=pb.batches.flatMap(b=>b.posts),by=s=>posts[rows.posts.length-1-[...rows.posts].reverse().findIndex(p=>p.state===s)];
+  const rowOf={b:pb.batches[0],p:null,c:{color:1,text:1},a:posts.flatMap(p=>p.actions)[0],op:{v:1,label:1}};
+  for(const [,path] of html.matchAll(/{{\s*([\w.]+)\s*}}/g)){const [a,k]=path.split('.');
+    if(a==='pb')assert(k in pb,path);else if(a==='p')assert(k in posts[0]||k in pb.places[0],path);else assert(k in rowOf[a],path)}
+  for(const t of ['div','span','button','sc-if','sc-for','sc-raw-select','section'])assert.equal(html.split('<'+t+' ').length,html.split('</'+t+'>').length,t);
+  assert(!/border-left|#[0-9a-f]{3,6}\b/i.test(html));
+  const at=rows.posts.findIndex(p=>p.state==='unknown'),labels=posts[at].actions.map(a=>a.label);
+  assert(labels.includes('Look again')&&!labels.includes('Try again')&&!labels.includes('Remove'),labels);
+  const d=rows.posts.findIndex(p=>p.state==='draft');await posts[d].actions.find(a=>a.label==='Approve').run();
+  assert.deepEqual(calls.find(x=>x[0]==='imk_publish_approve')[1],{post_id:rows.posts[d].id,fingerprint:rows.posts[d].fingerprint});
+  process.exit(0);
+})().catch(e=>{console.error(e);process.exit(1)});
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_panel_shows_every_state_and_never_repeats_an_unknown_post(kit):
+    kit.server.fault, kit.server.lists = "stuck", False
+    batch = kit.queue.add([tube(), dict(tube(), text=dict(title="Draft"))], "p1", str(kit.film))
+    first = batch["posts"][0]
+    kit.queue.approve(first["id"], first["fingerprint"])
+    assert kit.queue.send(first["id"])["state"] == "unknown"
+    given = dict(posts=[kit.queue.show(r) for r in kit.queue.rows()], targets=kit.queue.targets())
+    done = subprocess.run([shutil.which("node"), "-e", PANEL, str(Path(__file__).resolve().parents[2] / "ui")],
+                          input=json.dumps(given), capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr
 
 
 def test_build_gives_typed_actions_and_no_thread_while_idle(kit, monkeypatch):
