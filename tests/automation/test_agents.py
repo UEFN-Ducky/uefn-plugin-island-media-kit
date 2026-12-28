@@ -37,6 +37,7 @@ class Core:
     def __init__(self): self.data = Data()
     def safe_id(self, value): return str(value)
     def get_project(self, pid): return PROJECT if pid == "p1" else None
+    mutate = _store = save_project = None
 
 
 class Tasks(unittest.TestCase):

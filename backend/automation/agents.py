@@ -116,8 +116,8 @@ def _brief_block(project, brief):
     return text, gameplay
 
 
-CHECK_STEP = ("Check your own work: imk_video_check(project_id, sequence_id) lists problems with cuts, texts and sound. Apply its fixes in order with "
-              "imk_timeline_apply(project_id, sequence_id, action, payload, context={\"snap\": false}, expected_revision), then check again. It allows two tries for a problem; "
+CHECK_STEP = ("Check your own work: imk_video_check(project_id, sequence_id) lists problems with cuts, texts and sound. Apply its fixes in order as one step: "
+              "imk_edit_batch(project_id, sequence_id, base_revision, operation_id=<a new name>, commands=[{\"op\": action, \"payload\": payload}, ...]) tries them, the same call with mode=\"commit\" saves them. Then check again. It allows two tries for a problem; "
               "tell the person what is listed under for_person, with its time. ")
 OPENING_STEP = ("The plan has up to three different openings (plan.openings: action, reveal, payoff). Look at their first frames with imk_media_frames, pick the "
                 "one that fits the brief and put it in with imk_plan_opening(plan, opening); it changes nothing else. Say in one sentence why you chose it.")

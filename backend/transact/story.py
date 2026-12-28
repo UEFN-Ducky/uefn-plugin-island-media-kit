@@ -127,7 +127,7 @@ def build(api, core):
     def imk_video_check(project_id="", sequence_id="", restart=False):
         """Check a finished cut: gaps, repeated or too short shots, moments that are not allowed, texts that overlap or
         cannot be read, music over the voice, sound after the end, length and chapter marks. Every problem has its time;
-        the ones with a fix come as ready imk_timeline_apply actions in ``fixes``, in the order to apply them. Check again
+        the ones with a fix come as {action, payload} in ``fixes``: make them the commands of one imk_edit_batch, in this order. Check again
         afterwards: a problem gets two tries, then it is listed under ``for_person``. restart=true counts from zero."""
         try:
             pid, doc = project(project_id)
