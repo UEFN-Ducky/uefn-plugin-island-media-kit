@@ -3,10 +3,10 @@ window.IMK_TEMPLATE=String.raw`
 
 <div style="min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font-family:var(--font-ui)">
 
-<header style="display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--border-subtle)">
+<header class="imk-top" style="display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--border-subtle)">
   <div style="justify-self:start;position:relative;display:flex;align-items:center;gap:2px;border:1px solid var(--border);border-radius:4px;background:var(--card);padding:3px;min-width:0">
     <sc-if value="{{ hasProject }}">
-      <input value="{{ projName }}" sc-camel-on-change="{{ onRename }}" sc-camel-spell-check="false" style="border:0;outline:none;background:transparent;color:var(--fg);font:inherit;font-size:13px;font-weight:600;padding:6px 8px;width:clamp(110px,14vw,180px);border-radius:2px" style-focus="background:var(--bg-hover)">
+      <input value="{{ projName }}" sc-camel-on-change="{{ onRename }}" sc-camel-spell-check="false" style="border:0;outline:none;background:transparent;color:var(--fg);font:inherit;font-size:13px;font-weight:600;padding:6px 8px;width:clamp(110px,16vw,240px);text-overflow:ellipsis;border-radius:2px" style-focus="background:var(--bg-hover)">
     </sc-if>
     <sc-if value="{{ noProject }}"><span style="font-size:13px;font-weight:600;padding:6px 8px;color:var(--muted);white-space:nowrap">No project open</span></sc-if>
     <button sc-camel-on-click="{{ toggleMenu }}" title="Switch project" style="border:0;cursor:pointer;background:transparent;color:var(--muted);font:inherit;font-size:12px;padding:6px 8px;border-radius:2px;display:flex;align-items:center;gap:6px;white-space:nowrap" style-hover="background:var(--bg-hover);color:var(--fg)">{{ projCountLabel }}<span style="font-size:9px">▼</span></button>
@@ -23,7 +23,7 @@ window.IMK_TEMPLATE=String.raw`
               </div>
               <div style="display:flex;flex-direction:column;gap:1px;min-width:0;flex:1"><span style="font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ p.name }}</span><span style="font-size:11px;color:var(--muted)">{{ p.meta }}</span></div>
               <sc-if value="{{ p.current }}"><span style="width:6px;height:6px;border-radius:50%;background:var(--accent);flex-shrink:0"></span></sc-if>
-              <button sc-camel-on-click="{{ p.onDelete }}" title="Delete project" style="border:0;background:transparent;color:var(--muted);font:inherit;font-size:16px;line-height:1;width:24px;height:24px;border-radius:3px;cursor:pointer;flex-shrink:0" style-hover="color:var(--red);background:var(--bg-hover)">×</button>
+              <button sc-camel-on-click="{{ p.onDelete }}" title="Delete project" style="border:0;background:transparent;color:var(--muted);font:inherit;font-size:16px;line-height:1;width:24px;height:24px;padding:0;border-radius:3px;cursor:pointer;flex-shrink:0" style-hover="color:var(--red);background:var(--bg-hover)">×</button>
             </div>
           </sc-for>
         </div>
@@ -37,7 +37,7 @@ window.IMK_TEMPLATE=String.raw`
   <sc-if value="{{ hasProject }}">
   <nav style="display:flex;gap:4px;background:var(--card);border:1px solid var(--border);border-radius:4px;padding:3px">
     <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
-      <button data-live-nav="" data-live-id="imk-tab-{{ t.key }}" sc-camel-on-click="{{ t.onClick }}" style="border:0;cursor:pointer;font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:3px;background:{{ t.bg }};color:{{ t.color }};display:flex;gap:8px;align-items:center">{{ t.label }}<span style="font-family:var(--font-mono);font-size:11px;opacity:.8">{{ t.count }}</span></button>
+      <button data-live-nav="" data-live-id="imk-tab-{{ t.key }}" sc-camel-on-click="{{ t.onClick }}" style="border:0;cursor:pointer;font:inherit;font-size:13px;font-weight:600;padding:7px 14px;border-radius:3px;background:{{ t.bg }};color:{{ t.color }};display:flex;gap:8px;align-items:center">{{ t.label }}<span data-count="" style="font-family:var(--font-mono);font-size:11px;opacity:.8">{{ t.count }}</span></button>
     </sc-for>
   </nav>
   </sc-if>

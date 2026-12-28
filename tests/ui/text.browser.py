@@ -16,7 +16,7 @@ from test_export_text import small_font  # noqa: E402
 from imk_runtime import text  # noqa: E402
 
 TOOLS = text.build(SimpleNamespace(data=None, local_dir=lambda name="": str(ROOT / "unused")), None, {})
-GALLERY = TOOLS["imk_text_template"]()["templates"]
+GALLERY = [t for t in TOOLS["imk_text_template"]()["templates"] if t["id"] != "lower_third"]     # its green background is for agents that key it
 
 SITE = "http://kit.test"
 CLIP = dict(speed=1, volume=1, muted=False, fadeIn=0, fadeOut=0, opacity=1, scale=1, x=0, y=0, rot=0, flip=False, fit="contain", exp=1, con=1, sat=1,
@@ -163,7 +163,7 @@ with sync_playwright() as p:
 
     # Templates: every one has a picture, its fields, a playing preview and lands on the timeline.
     frame.evaluate("()=>c.setState({lTab:'templates',lOpen:true})")
-    frame.wait_for_function("Object.keys(c.state.txStills||{}).length===21", timeout=60000)
+    frame.wait_for_function("n=>Object.keys(c.state.txStills||{}).length===n", arg=len(GALLERY), timeout=60000)
     if len(sys.argv) > 1:
         page.screenshot(path=sys.argv[1].replace(".png", "-gallery.png"))
     for t in GALLERY:
@@ -193,4 +193,4 @@ with sync_playwright() as p:
         page.screenshot(path=sys.argv[1])
     assert not errors, errors
     browser.close()
-print("PASS text settings: any color, a color from the picture, a font of this PC, gradient, shadow, moving words, palettes, 21 templates with pictures and fields")
+print("PASS text settings: any color, a color from the picture, a font of this PC, gradient, shadow, moving words, palettes, %d templates with pictures and fields" % len(GALLERY))

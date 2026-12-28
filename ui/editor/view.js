@@ -155,7 +155,8 @@ window.IMKViewMixin=Base=>class extends Base{
   // The pickers of the selected clip: effects, transitions, animations, outros, looks and title styles.
   clipTiles(s,media,clips){
     const sc=clips.find(c=>c.id===s.sel[0]),scKind=sc?this.kindOf(sc):null,scM=sc?this.md(sc.mediaId):null;
-    const fr=(scM&&scM.frames&&scM.frames[0])||((media.find(m=>m.frames&&m.frames[0])||{}).frames||[])[0];
+    // From the middle of the footage: a first picture is often black.
+    const mid=m=>m&&m.frames&&m.frames[m.frames.length>>1],fr=mid(scM)||mid(media.find(m=>m.frames&&m.frames[0]));
     const thumb=fr?'url('+fr+')':'linear-gradient(135deg,var(--purple-dim),var(--blue-dim))';
     const fxTiles=EFFECTS.map(([id,label,css,z])=>TI({label,img:thumb,hasImg:id!=='none',filter:css||'none',tf:z?'scale('+z+')':'none',hasGlyph:id==='none',glyph:'⌀',ring:sc&&(sc.effect||'none')===id?RING:'none',onClick:()=>this.applyEffect(id)}));
     const trTiles=TRANS.map(([id,label,g])=>TI({label,hasGlyph:true,glyph:g,ring:sc&&(sc.trans||'none')===id?RING:'none',onClick:()=>this.applyTrans(id)}));

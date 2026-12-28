@@ -1,10 +1,10 @@
 /* The preview: players, the frame loop, drawing clips with effects, transitions and titles, sound and live groups. Mixed into the panel component (logic.js). */
 window.IMKPreviewMixin=Base=>class extends Base{
-  seek(t){t=clamp(t||0,0,Math.max(this.dur()+30,30));this.tNow=t;this.setState({t});this.sharePlayer(this.state.playing)}
+  seek(t){t=clamp(t||0,0,Math.max(this.dur()+30,30));this.trial=null;this.tNow=t;this.setState({t});this.sharePlayer(this.state.playing)}
   play=()=>{const s=this.state;const end=s.outPt!=null?s.outPt:this.dur();if(end<=0)return;if(this.tNow>=end-.02||(s.inPt!=null&&this.tNow<s.inPt))this.tNow=s.inPt!=null?s.inPt:0;this.last=performance.now();if(this.actx)this.actx.resume();this.setState({playing:true,t:this.tNow});this.sharePlayer(true)};
   // pause(QUIET): the player stops here only (a sequence or tab change, the end, a hidden panel);
   // any other pause is the person's, and a live group pauses with them.
-  pause=quiet=>{if(this.rec){try{this.rec.stop()}catch(e){}this.rec=null}Object.values(this.pool).forEach(e=>e.pause());this.setState({playing:false,t:this.tNow});if(quiet!==QUIET)this.sharePlayer(false)};
+  pause=quiet=>{this.trial=null;if(this.rec){try{this.rec.stop()}catch(e){}this.rec=null}Object.values(this.pool).forEach(e=>e.pause());this.setState({playing:false,t:this.tNow});if(quiet!==QUIET)this.sharePlayer(false)};
   togglePlay=()=>{this.state.playing?this.pause():this.play()};
   // UEFN Ducky live groups: the player (playing, where) and the picked clips are the group's,
   // shared through its leader (live.share), so everyone plays, pauses, seeks and picks together.
@@ -26,20 +26,35 @@ window.IMKPreviewMixin=Base=>class extends Base{
   // The playhead and the time code move on every frame by themselves; the panel is not redrawn for them.
   paintTime(t){const x=t*this.state.pps,put=(ref,left)=>{const e=ref&&ref.current;if(e&&e.style&&e.style.left!==left)e.style.left=left},say=(ref,text)=>{const e=ref&&ref.current,n=e&&e.querySelector&&(e.querySelector('.sc-interp')||e).firstChild;if(n&&n.nodeValue!==text)n.nodeValue=text};
     put(this.phDotRef,x+'px');put(this.phTagRef,x+'px');put(this.phLineRef,(HW+x)+'px');say(this.phTagRef,t.toFixed(2)+'s');const code=tc(t);say(this.tcRef,code);say(this.tcFloatRef,code)}
-  loop=()=>{if(IMK.hidden){this.last=performance.now();return;}this.raf=requestAnimationFrame(this.loop);const now=performance.now(),dt=Math.min(.1,(now-this.last)/1000);this.last=now;const s=this.state;
+  loop=()=>{if(IMK.hidden){this.last=performance.now();return;}this.raf=requestAnimationFrame(this.loop);
+    // Playing, a busy moment counts in full: the players ran on, and a playhead that fell behind would pull them back.
+    const s=this.state,now=performance.now(),dt=Math.min(s.playing?1:.1,(now-this.last)/1000);this.last=now;
     if(s.tab!=='video'||!s.pid){if(s.playing)this.pause(QUIET);return}
     const tl=this.tlRef.current;if(tl&&now-(this.lastScr||0)>50){const sx=Math.round(tl.scrollLeft),sw=tl.scrollWidth,cw=tl.clientWidth,ls=s.scr||{};if(ls.sx!==sx||ls.sw!==sw||ls.cw!==cw){this.lastScr=now;this.setState({scr:{sx,sw,cw}})}}
     const waiting=s.playing?Object.values(this.pool).filter(e=>e._active&&!e._step&&!e._stallIgnored&&!e.error&&(e.seeking||e.readyState<3)):[];
     if(waiting.length){if(!this.stallSince)this.stallSince=now;if(now-this.stallSince<1500){this.sync(this.tNow,true);return}waiting.forEach(e=>{e._stallIgnored=true})}else this.stallSince=0;
-    if(s.playing){const end=s.outPt!=null?s.outPt:this.dur();let t=this.tNow+dt;if(t>=end){this.tNow=end;this.sync(end,false);this.draw(end);this.pause(QUIET);return}this.tNow=t;
+    if(s.playing){const end=s.outPt!=null?s.outPt:this.dur();let t=this.tNow+dt;if(this.trial&&t>=this.trial.to){const back=this.trial.back;this.pause();this.seek(back);return}if(t>=end){this.tNow=end;this.sync(end,false);this.draw(end);this.pause(QUIET);return}this.tNow=t;
       this.paintTime(t);this.follow(t);if(now-(this.lastSet||0)>250){this.lastSet=now;const rs=s.recording?{recProg:clamp((t-this.recA)/Math.max(.01,end-this.recA)*100,0,100)}:{};this.setState({t,...rs})}}
     else this.tNow=s.t;
     this.sync(this.tNow,s.playing);
     // Paused: the canvas only redraws when the time, the edit or a source frame changed; an idle editor costs nothing.
     // Only players near the playhead count: one far away that has not loaded yet is no reason to redraw.
     const seeking=Object.values(this.pool).some(e=>e._near&&!e.error&&(e.seeking||e.readyState<2));
-    if(s.playing||this.dirty||seeking||this.lastDrawT!==this.tNow){this.draw(this.tNow);this.dirty=seeking;this.lastDrawT=this.tNow}if(this.gizmoTick)this.gizmoTick()};
-  el(c,m){let e=this.pool[c.id];if(e&&e._url===m.url)return e;if(e)e.pause();e=document.createElement(m.kind==='audio'?'audio':'video');e.preload=m.source_kind==='linked'?'none':'auto';e.playsInline=true;e.crossOrigin='anonymous';e.preservesPitch=true;const mark=()=>{this.dirty=true;if(e.readyState>=3)e._stallIgnored=false};e.addEventListener('seeked',mark);e.addEventListener('loadeddata',mark);e.addEventListener('canplay',mark);e.src=m.url;e._url=m.url;this.pool[c.id]=e;if(this.actx)this.connect(e);return e}
+    // Another tab, floating and docking bring a new, empty canvas: it is drawn at once, or the preview is black until the playhead moves.
+    if(this.drawnOn!==this.canvasRef.current){this.drawnOn=this.canvasRef.current;this.drawnSeq='';this.dirty=true}
+    // A clip whose player has not shown anything yet (a jump far away): what was on screen stays for a moment instead of black.
+    const seq=s.pid+':'+s.seqCur,late=!s.playing&&this.drawnSeq===seq&&Object.values(this.pool).some(e=>e._active&&e.tagName==='VIDEO'&&!e.error&&!e._still&&e.readyState<2);
+    if(!late)this.lateSince=0;else if(!this.lateSince)this.lateSince=now;
+    if(late&&now-this.lateSince<1500)this.dirty=true;
+    else if(s.playing||this.dirty||seeking||this.lastDrawT!==this.tNow){this.draw(this.tNow);this.dirty=seeking;this.lastDrawT=this.tNow;this.drawnSeq=seq}if(this.gizmoTick)this.gizmoTick()};
+  // A player that jumps has no picture until it lands, and one that landed only to jump on is never seen. The picture
+  // it had stands in for it, or the preview goes black with every move of the playhead.
+  keepStill(e){if(!e.videoWidth||e.seeking||e.readyState<2)return;const k=Math.min(1,1920/e.videoWidth),w=Math.round(e.videoWidth*k),h=Math.round(e.videoHeight*k);
+    if(!e._still||e._still.width!==w||e._still.height!==h)e._still=mk(w,h);const x=e._still.getContext('2d');x.clearRect(0,0,w,h);x.drawImage(e,0,0,w,h)}
+  jump(e,t){this.keepStill(e);e.currentTime=t}
+  // The new half of a clip that was cut: until its own player has a picture, it shows what the other half shows right there.
+  lendStill(e,t){const other=Object.values(this.pool).find(q=>q!==e&&q._url===e._url&&Math.abs(q.currentTime-t)<.5);if(!other)return;this.keepStill(other);const s=other._still;if(s){e._still=mk(s.width,s.height);e._still.getContext('2d').drawImage(s,0,0)}}
+  el(c,m){let e=this.pool[c.id];if(e&&e._url===m.url)return e;if(e){this.keepStill(e);e.pause()}const still=e&&e._still;e=document.createElement(m.kind==='audio'?'audio':'video');if(still)e._still=still;e.preload=m.source_kind==='linked'?'none':'auto';e.playsInline=true;e.crossOrigin='anonymous';e.preservesPitch=true;const mark=()=>{this.dirty=true;if(e.readyState>=3)e._stallIgnored=false};e.addEventListener('seeked',mark);e.addEventListener('loadeddata',mark);e.addEventListener('canplay',mark);e.src=m.url;e._url=m.url;this.pool[c.id]=e;if(this.actx)this.connect(e);return e}
   dropPlayer(id){const e=this.pool[id];if(!e)return;delete this.pool[id];try{e.pause();e.removeAttribute('src');e.load()}catch(_){}}
   sync(t,playing){const s=this.state,ids=new Set(),many=Object.keys(this.pool).length>14;
     for(const c of s.clips){const m=this.md(c.mediaId);if(!m||!m.url||(m.kind!=='video'&&m.kind!=='audio'))continue;ids.add(c.id);const Ln=clen(c),p=t-c.start,act=p>=0&&p<Ln,near=p>-3&&p<Ln+1;
@@ -49,11 +64,11 @@ window.IMKPreviewMixin=Base=>class extends Base{
       const e=this.el(c,m);e._active=act;e._near=near;const rate=EXT.rate(c,p),step=!(rate>=PLAYABLE[0]&&rate<=PLAYABLE[1]);e._step=step;e._clip=c.id;if(!e._src&&EXT.lists.sounds.some(q=>q.route&&q.match(c)))this.boost(e,1);
       if(near&&e.preload!=='auto'){e.preload='auto';if(e.readyState===0)try{e.load()}catch(err){}}
       if(e.readyState>=3)e._stallIgnored=false;
-      if(act){const target=EXT.at(c,p);let v=c.volume;if(c.fadeIn&&p<c.fadeIn)v*=p/c.fadeIn;if(c.fadeOut&&Ln-p<c.fadeOut)v*=(Ln-p)/c.fadeOut;v=EXT.level(c,p,v,this);if(v>1||e._gain)this.boost(e,Math.max(1,v));e.volume=clamp(v,0,1);e.muted=!!(c.muted||this.laneOf(c).mute);
-        if(playing&&!step){if(Math.abs(e.playbackRate-rate)>.01)e.playbackRate=rate;if(e.paused){if(!e.seeking&&Math.abs(e.currentTime-target)>.05)e.currentTime=target;e.play().catch(()=>{})}else if(!e.seeking&&e.readyState>=3&&Math.abs(e.currentTime-target)>.3)e.currentTime=target}
-        else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-target)>.02)e.currentTime=target}}
+      if(act){const target=EXT.at(c,p);if(!e._still&&e.readyState<2&&m.kind==='video')this.lendStill(e,target);let v=c.volume;if(c.fadeIn&&p<c.fadeIn)v*=p/c.fadeIn;if(c.fadeOut&&Ln-p<c.fadeOut)v*=(Ln-p)/c.fadeOut;v=EXT.level(c,p,v,this);if(v>1||e._gain)this.boost(e,Math.max(1,v));e.volume=clamp(v,0,1);e.muted=!!(c.muted||this.laneOf(c).mute);
+        if(playing&&!step){if(Math.abs(e.playbackRate-rate)>.01)e.playbackRate=rate;if(e.paused){if(!e.seeking&&Math.abs(e.currentTime-target)>.05)this.jump(e,target);e.play().catch(()=>{})}else if(!e.seeking&&e.readyState>=3&&Math.abs(e.currentTime-target)>.3)this.jump(e,target)}
+        else{if(!e.paused)e.pause();if(!e.seeking&&Math.abs(e.currentTime-target)>.02)this.jump(e,target)}}
       // Beside the clip the player waits on its first or last picture (.04 s of footage before the end), by the clip's own clock.
-      else{if(!e.paused)e.pause();const hold=p>=Ln&&p<Ln+2?EXT.at(c,Math.max(0,Ln-.04/(Math.abs(EXT.rate(c,Math.max(0,Ln-.001)))||1))):(p<0&&p>-2?EXT.at(c,0):null);if(hold!=null&&!e.seeking&&Math.abs(e.currentTime-hold)>.1)e.currentTime=hold}}
+      else{if(!e.paused)e.pause();const hold=p>=Ln&&p<Ln+2?EXT.at(c,Math.max(0,Ln-.04/(Math.abs(EXT.rate(c,Math.max(0,Ln-.001)))||1))):(p<0&&p>-2?EXT.at(c,0):null);if(hold!=null&&!e.seeking&&Math.abs(e.currentTime-hold)>.1)this.jump(e,hold)}}
     for(const k in this.pool)if(!ids.has(k)){this.pool[k].pause();delete this.pool[k]}}
   draw(t){const cv=this.canvasRef.current;if(!cv)return;const x=cv.getContext('2d'),W=cv.width,H=cv.height,s=this.state;
     if(!this.layer||this.layer.width!==W||this.layer.height!==H){this.layer=mk(W,H);this.layer2=mk(W,H)}
@@ -104,7 +119,7 @@ window.IMKPreviewMixin=Base=>class extends Base{
     if(c.kind==='text')this.drawText(x,c,W,H,zs);
     else{const m=this.md(c.mediaId);if(!m||m.kind==='audio'){x.restore();return false}let src=null,sw=0,sh=0;
       if(m.demo){if(!this.demoCv)this.demoCv=mk(1280,720);const dx=this.demoCv.getContext('2d');this.drawDemo(dx,m,st,1280,720);src=this.demoCv;sw=1280;sh=720}
-      else if(m.kind==='video'){const e=this.pool[c.id];if(e&&e.readyState>=2){src=e;sw=e.videoWidth;sh=e.videoHeight}}
+      else if(m.kind==='video'){const e=this.pool[c.id];if(e&&e.readyState>=2){src=e;sw=e.videoWidth;sh=e.videoHeight}else if(e&&e._still){src=e._still;sw=src.width;sh=src.height}}
       else if(m.kind==='image'){const im=this.imgOf(m);if(im&&im.complete&&im.naturalWidth){src=im;sw=im.naturalWidth;sh=im.naturalHeight}}
       if(!src||!sw){x.restore();return false}
       if(EXT.has('source',c)){const f=EXT.source({src,sw,sh},c,{W,H,p},this);src=f.src;sw=f.sw;sh=f.sh}

@@ -100,7 +100,7 @@ const typed=t=>{const m=String(t).trim().match(/^#?([0-9a-f]{3}|[0-9a-f]{4}|[0-9
 
 const field='background:var(--input-bg);border:1px solid var(--border);border-radius:3px;color:var(--fg);font:inherit;font-size:12px;height:28px;padding:0 8px;outline:none;min-width:0',btn='border:1px solid var(--border-subtle);background:var(--btn-bg);color:var(--fg);font:inherit;font-size:12px;height:28px;padding:0 10px;border-radius:3px;cursor:pointer;white-space:nowrap';
 EXT.block('txColor',`<div style="display:flex;flex-direction:column;gap:7px">
-  <div style="display:flex;gap:7px;flex-wrap:wrap"><sc-for list="{{ bk.items }}" as="sw" hint-placeholder-count="6"><button sc-camel-on-click="{{ sw.onClick }}" title="{{ sw.label }}" style="width:24px;height:24px;border-radius:50%;background:{{ sw.c }};box-shadow:{{ sw.ring }};border:1px solid var(--border);cursor:pointer;padding:0;color:var(--muted);font-size:12px;line-height:1">{{ sw.glyph }}</button></sc-for></div>
+  <div style="display:flex;gap:7px;flex-wrap:wrap"><sc-for list="{{ bk.items }}" as="sw" hint-placeholder-count="6"><button data-film="" sc-camel-on-click="{{ sw.onClick }}" title="{{ sw.label }}" style="width:24px;height:24px;border-radius:50%;background:{{ sw.c }};box-shadow:{{ sw.ring }};border:1px solid var(--border);cursor:pointer;padding:0;color:var(--muted);font-size:12px;line-height:1">{{ sw.glyph }}</button></sc-for></div>
   <div style="display:flex;gap:6px;align-items:center"><input type="color" value="{{ bk.hex }}" sc-camel-on-change="{{ bk.onHex }}" title="Choose any color" aria-label="{{ bk.pickLabel }}" style="width:34px;height:28px;padding:2px;border:1px solid var(--border);border-radius:3px;background:var(--input-bg);cursor:pointer"><input value="{{ bk.text }}" sc-camel-on-change="{{ bk.onText }}" sc-camel-on-blur="{{ bk.onTextDone }}" sc-camel-on-key-down="{{ bk.onTextKey }}" placeholder="#FFD400" aria-label="{{ bk.codeLabel }}" sc-camel-spell-check="false" style="${field};flex:1;width:80px;font-family:var(--font-mono);font-size:11px"><button sc-camel-on-click="{{ bk.onPick }}" title="Take a color from the picture" style="${btn}">{{ bk.pickText }}</button></div></div>`);
 EXT.block('txFile',`<label style="${btn};display:flex;align-items:center;justify-content:center;font-weight:600"><input type="file" accept=".ttf,.otf,.woff,.woff2" sc-camel-on-change="{{ bk.onFile }}" style="display:none">{{ bk.text }}</label>`);
 EXT.block('txLine',`<div style="display:flex;gap:6px"><input value="{{ bk.value }}" sc-camel-on-change="{{ bk.onChange }}" sc-camel-on-key-down="{{ bk.onKey }}" placeholder="{{ bk.hint }}" aria-label="{{ bk.hint }}" style="${field};flex:1"><button sc-camel-on-click="{{ bk.onClick }}" style="${btn}">{{ bk.button }}</button></div>`);
@@ -126,8 +126,9 @@ const SHAPES={'16:9':[1280,720],'9:16':[720,1280],'1:1':[960,960],'4:5':[864,108
 EXT.mixin(Base=>class extends Base{
   // ---------- templates ----------
   async txTemplates(){if(this.txTplAsked)return;this.txTplAsked=true;
-    try{const r=await IMK.rpc('imk_text_template',{});this.setState({txTemplates:r.templates||[]});
-      for(const t of r.templates||[]){try{const url=await still(t.html,t.at);this.setState(s=>({txStills:{...s.txStills,[t.id]:url}}))}catch(e){}}}
+    // The old lower third sits on a green screen: placed, it covers the video. Name tag is the same bar with nothing behind it.
+    try{const r=await IMK.rpc('imk_text_template',{}),all=(r.templates||[]).filter(t=>t.id!=='lower_third');this.setState({txTemplates:all});
+      for(const t of all){try{const url=await still(t.html,t.at);this.setState(s=>({txStills:{...s.txStills,[t.id]:url}}))}catch(e){}}}
     catch(e){this.txTplAsked=false}}
   txSize(){return(SHAPES[this.state.aspect]||SHAPES['16:9']).join('x')}
   txOpen(t){this.txScene='';this.setState({txTpl:{id:t.id,params:{}},txTplError:''});this.txPreview()}

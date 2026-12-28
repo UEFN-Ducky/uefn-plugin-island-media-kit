@@ -3,8 +3,8 @@ window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_VIDEO@@',()=>String.
 <main data-anim="screen" ref="{{ mainRef }}" style="flex:1;display:flex;flex-direction:column;min-height:620px;background:var(--bg);position:relative">
   <sc-if value="{{ notFloat }}">
   <div style="flex:1 1 0;min-height:0;display:flex;overflow:clip;border-bottom:1px solid var(--border-subtle)">
-    <nav style="position:relative;z-index:2;flex:0 0 66px;border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;background:var(--sidebar)">
-      <sc-for list="{{ leftRail }}" as="r" hint-placeholder-count="5"><button data-live-nav="" data-live-id="imk-left-{{ r.key }}" sc-camel-on-click="{{ r.onClick }}" style="width:56px;border:0;border-radius:3px;background:{{ r.bg }};color:{{ r.color }};cursor:pointer;font:inherit;display:flex;flex-direction:column;align-items:center;gap:4px;padding:9px 0" style-hover="background:var(--bg-hover)"><span style="font-size:17px;line-height:1;font-weight:700">{{ r.glyph }}</span><span style="font-size:10px;font-weight:600">{{ r.label }}</span></button></sc-for>
+    <nav style="position:relative;z-index:2;flex:0 0 66px;border-right:1px solid var(--border-subtle);display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;background:var(--sidebar);overflow:hidden auto;scrollbar-width:none">
+      <sc-for list="{{ leftRail }}" as="r" hint-placeholder-count="5"><button data-live-nav="" data-live-id="imk-left-{{ r.key }}" sc-camel-on-click="{{ r.onClick }}" style="flex:0 1 52px;min-height:42px;width:56px;border:0;border-radius:3px;background:{{ r.bg }};color:{{ r.color }};cursor:pointer;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0" style-hover="background:var(--bg-hover)"><span style="font-size:17px;line-height:1;font-weight:700">{{ r.glyph }}</span><span style="font-size:10px;font-weight:600">{{ r.label }}</span></button></sc-for>
     </nav>
     @@IMK_PART_LIBRARY@@
     <section style="flex:1 1 auto;min-width:0;display:flex;flex-direction:column">
@@ -36,8 +36,8 @@ window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_VIDEO@@',()=>String.
       </div>
     </section>
     @@IMK_PART_INSPECTOR@@
-    <nav style="position:relative;z-index:2;flex:0 0 62px;border-left:1px solid var(--border-subtle);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;background:var(--sidebar);overflow:auto">
-      <sc-for list="{{ rightRail }}" as="r" hint-placeholder-count="0"><button data-live-nav="" data-live-id="imk-right-{{ r.key }}" sc-camel-on-click="{{ r.onClick }}" style="width:52px;border:0;border-radius:3px;background:{{ r.bg }};color:{{ r.color }};cursor:pointer;font:inherit;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0" style-hover="background:var(--bg-hover)"><span style="font-size:15px;line-height:1;font-weight:700">{{ r.glyph }}</span><span style="font-size:9.5px;font-weight:600">{{ r.label }}</span></button></sc-for>
+    <nav style="position:relative;z-index:2;flex:0 0 62px;border-left:1px solid var(--border-subtle);display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;background:var(--sidebar);overflow:hidden auto;scrollbar-width:none">
+      <sc-for list="{{ rightRail }}" as="r" hint-placeholder-count="0"><button data-live-nav="" data-live-id="imk-right-{{ r.key }}" sc-camel-on-click="{{ r.onClick }}" style="flex:0 1 50px;min-height:40px;width:52px;border:0;border-radius:3px;background:{{ r.bg }};color:{{ r.color }};cursor:pointer;font:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0" style-hover="background:var(--bg-hover)"><span style="font-size:15px;line-height:1;font-weight:700">{{ r.glyph }}</span><span style="font-size:9.5px;font-weight:600">{{ r.label }}</span></button></sc-for>
       <sc-if value="{{ noSel }}"><span style="font-size:10px;color:var(--fg-dim);text-align:center;padding:8px 6px;line-height:1.4">Select a clip</span></sc-if>
     </nav>
   </div>

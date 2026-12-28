@@ -104,5 +104,8 @@ const PLAYABLE=[.0625,16];
 const PLAIN_FX=new Set(['none','crash','slow','punch','shake','panLeft','panRight','panUp','panDown']);
 // Blocks of the side panels, tiles and button groups.
 const seg=(opts,cur,fn)=>opts.map(([k,l])=>({label:l,onClick:()=>fn(k),bg:cur===k?ACC:'var(--btn-bg)',color:cur===k?INK:'var(--fg-dim)'}));
-const Bk=(type,o)=>({hasLabel:!!o.label&&type!=='slider',sliderLabel:o.label||'',isSlider:type==='slider',isSeg:type==='seg',isSwatches:type==='sw',isTiles:type==='tiles',isSelect:type==='select',isText:type==='text',isButton:type==='button',isDrop:type==='drop',isNote:type==='note',isRows:type==='rows',isVoice:type==='voice',isStudio:type==='studio',['is_'+type]:true,...o});
+// A group too wide for one row becomes even columns: alone on its row, the last button was as wide as the panel.
+const segRows=opts=>{const w=opts.map(o=>String(o.label||'').length*6.2+10),n=opts.length;if(w.reduce((a,b)=>a+b+4,-4)<=232)return{segD:'flex',segC:'none'};
+  let best=1,left=n;for(let c=Math.max(1,Math.floor(236/(Math.max(...w)+4)));c>1;c--){const empty=(c-n%c)%c;if(empty<left){best=c;left=empty}}return{segD:'grid',segC:'repeat('+best+',minmax(0,1fr))'}};
+const Bk=(type,o)=>({...(type==='seg'?segRows(o.opts||[]):{segD:'flex',segC:'none'}),hasLabel:!!o.label&&type!=='slider',sliderLabel:o.label||'',isSlider:type==='slider',isSeg:type==='seg',isSwatches:type==='sw',isTiles:type==='tiles',isSelect:type==='select',isText:type==='text',isButton:type==='button',isDrop:type==='drop',isNote:type==='note',isRows:type==='rows',isVoice:type==='voice',isStudio:type==='studio',['is_'+type]:true,...o});
 const TI=o=>({ar:'16 / 9',bgc:'var(--bg-hover)',img:'none',hasImg:false,filter:'none',tf:'none',ring:'none',hasSample:false,hasGlyph:false,hasBadge:false,hasRemove:false,onClick:()=>{},onDragStart:e=>e.preventDefault(),onMove:()=>{},onLeave:()=>{},label:'',...o});

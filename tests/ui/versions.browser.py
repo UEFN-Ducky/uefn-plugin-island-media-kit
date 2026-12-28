@@ -96,6 +96,19 @@ with sync_playwright() as p:
     still = frame.evaluate(GREYS)
     assert max(still) - min(still) <= 2, "paused, all show the same moment: %s" % still
 
+    # Captions are in the picture of every version that has them, and gone with their track.
+    white = """()=>[...document.querySelectorAll('[data-version] canvas')].map(cv=>{const W=cv.width,H=cv.height,d=cv.getContext('2d').getImageData(0,H*.75|0,W,H*.2|0).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]>240&&d[i+1]>240)n++;return n})"""
+    show = "on=>new Promise(r=>c.setState(s=>({seqs:s.seqs.map(q=>({...q,captions:on?{tracks:[{id:'k',name:'Captions',kind:'import',show:true,style:{},cues:[{id:'u',at:0,to:4000,text:'Jump now',w:[0,500]}]}]}:undefined}))}),r))"
+    frame.wait_for_function("IMK.fontsReady")
+    before = frame.evaluate(white)
+    frame.evaluate(show, True)
+    page.wait_for_timeout(400)
+    captioned = frame.evaluate(white)
+    assert all(b > a + 300 for a, b in zip(before, captioned)), "the captions show: %s then %s" % (before, captioned)
+    frame.evaluate(show, False)
+    page.wait_for_timeout(400)
+    assert frame.evaluate(white) == before, "without the track they are gone"
+
     # Marking what stays in, with the mouse on the main video.
     frame.get_by_role("button", name="Mark what stays in").click()
     r = frame.locator("[data-pin]").bounding_box()

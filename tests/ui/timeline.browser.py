@@ -25,6 +25,9 @@ from backend.edit import anim, timeline as tl  # noqa: E402
 from backend.edit.ops import resolve  # noqa: E402
 
 SITE = "http://kit.test"
+# Ducky's shared kit as every panel gets it: a script that puts its style sheet in front of the panel's own.
+KIT = {"ducky.css": Path(__file__).with_name("ducky-kit.css").read_text(encoding="utf-8"),
+       "ducky.js": "(()=>{const l=document.createElement('link');l.rel='stylesheet';l.href=document.currentScript.src.replace('.js','.css');document.head.appendChild(l)})()"}
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] != "-" else None
 
 
@@ -115,6 +118,8 @@ def serve(route):
         return route.fulfill(body=PARENT, content_type="text/html")
     if path.startswith("/media/"):
         return route.fulfill(body=png(), content_type="image/png", headers=cors)
+    if path.startswith("/plugin-ui/_kit/") and Path(path).name in KIT:
+        return route.fulfill(body=KIT[Path(path).name], content_type="text/css" if path.endswith(".css") else "text/javascript", headers=cors)
     file = ROOT / path.split("/plugin-ui/island-media-kit/")[-1]
     if "/plugin-ui/island-media-kit/" in path and file.is_file():
         return route.fulfill(body=file.read_bytes(), content_type=mimetypes.guess_type(file.name)[0] or "text/javascript", headers=cors)

@@ -1,0 +1,9 @@
+/* What Ducky's shared plugin kit (/plugin-ui/_kit/ducky.css) says about plain elements. Every panel gets it,
+   so the panel's tests do too: it once made a 12px dot 28px tall and nobody here saw it. */
+:where(body){margin:0;color:var(--fg);background:var(--bg);font-family:var(--font-ui);font-size:var(--font-ui-size);line-height:1.5}
+:where(code,pre,kbd,samp){font-family:var(--font-mono);font-size:var(--font-mono-size)}
+:where(h1,h2,h3,h4){margin:0 0 8px;color:var(--fg);line-height:1.25}
+:where(button){box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:28px;padding:4px 12px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--btn-bg);color:var(--fg);font:inherit;cursor:pointer}
+:where(button):disabled{opacity:.5;cursor:not-allowed}
+:where(input:not([type="checkbox"],[type="radio"],[type="range"],[type="color"],[type="file"]),textarea,select){box-sizing:border-box;min-height:28px;padding:4px 8px;border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--input-bg);color:var(--fg);font:inherit}
+:where(input[type="checkbox"],input[type="radio"]){width:14px;height:14px;margin:0;accent-color:var(--accent)}

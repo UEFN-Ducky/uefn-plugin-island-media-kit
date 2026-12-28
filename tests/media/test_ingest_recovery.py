@@ -156,6 +156,12 @@ class ProxyEncoders(unittest.TestCase):
         self.assertEqual(rows[0][1], "mp4")
         self.assertEqual(linked.proxy_encoders(set()), [])
 
+    def test_every_encoder_makes_key_frames_often(self):
+        every = {"h264_nvenc", "h264_qsv", "h264_amf", "h264_mf", "h264_videotoolbox", "libx264", "libopenh264", "libvpx-vp9"}
+        for row in linked.proxy_encoders(every, alpha=True):
+            self.assertLessEqual(int(row[2][row[2].index("-g") + 1]), 30, row[0])
+            self.assertEqual(row[2].count("-g"), 1, row[0])
+
 
 class ShotWindow(unittest.TestCase):
     def test_detect_window_arguments_and_source_seconds(self):

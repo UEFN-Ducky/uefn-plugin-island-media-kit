@@ -70,7 +70,7 @@ class Players{
  constructor(c){this.c=c;this.rows=new Map();this.imgs={};this.refs=new Map();this.shared=new Map();this.t=0;this.playing=false;this.stall=0;this.free={}}
  ref(id){let r=this.refs.get(id);if(!r)this.refs.set(id,r=React.createRef());return r}
  worker(q){const c=this.c,w=new IMKComponent({});w.setState=(u,done)=>{w.state={...w.state,...(typeof u==='function'?u(w.state):u)};done?.()};w.toast=()=>{};
-  w.ensureAudio=()=>{c.ensureAudio();w.actx=c.actx;w.dest=c.dest};w.imgs=this.imgs;w.canvasRef=this.ref(q.id);
+  w.ensureAudio=()=>{c.ensureAudio();w.actx=c.actx;w.dest=c.dest};w.imgs=this.imgs;w.canvasRef=this.ref(q.id);w.cpSeq=()=>w.state;  // its own captions are drawn
   const create=w.el.bind(w);w.el=(clip,m)=>this.player(w,q.id,clip,m,create);w.dropPlayer=id=>{delete w.pool[id]};return w}
  player(w,id,c,m,create){const key=JSON.stringify([c.id,c.mediaId,c.start,c.in,c.out,c.speed,c.rev,c.ramp,c.hold,this.free[id]||0]);let e=this.shared.get(key);
   if(e&&e._url===m.url){w.pool[c.id]=e;return e}
@@ -82,8 +82,8 @@ class Players{
  // The versions on show now; the sequences are compared by identity, so an edit is redrawn and nothing else.
  set(list,media){const keep=new Set(list.map(q=>q.id));for(const[id,r]of this.rows)if(!keep.has(id)){this.drop(r);this.rows.delete(id)}
   for(const q of list){let r=this.rows.get(q.id);if(!r)this.rows.set(q.id,r={w:this.worker(q)});
-   if(r.clips!==q.clips||r.lanes!==q.lanes||r.aspect!==q.aspect||r.media!==media){Object.assign(r,{clips:q.clips,lanes:q.lanes,aspect:q.aspect,media,length:length(q)});
-    r.w.state={...r.w.state,...q,clips:q.clips||[],lanes:q.lanes||LANES0(),media,tab:'video',sel:[]};r.w.dirty=true}}}
+   if(r.clips!==q.clips||r.lanes!==q.lanes||r.aspect!==q.aspect||r.captions!==q.captions||r.media!==media){Object.assign(r,{clips:q.clips,lanes:q.lanes,aspect:q.aspect,captions:q.captions,media,length:length(q)});
+    r.w.state={...r.w.state,...q,captions:q.captions,clips:q.clips||[],lanes:q.lanes||LANES0(),media,tab:'video',sel:[]};r.w.dirty=true}}}
  drop(r){for(const id of Object.keys(r.w.pool))r.w.dropPlayer(id)}
  get length(){let n=0;for(const[id,r]of this.rows)n=Math.max(n,r.length-(this.free[id]||0));return n}
  at(id,r){return clamp(this.t+(this.free[id]||0),0,Math.max(0,r.length-.02))}

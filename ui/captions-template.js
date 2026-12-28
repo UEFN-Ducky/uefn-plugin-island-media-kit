@@ -7,7 +7,7 @@ const main='border:0;border-radius:4px;background:var(--accent);color:var(--fg-i
 const bare='border:0;background:transparent;font:inherit;font-size:11px;padding:2px 0;cursor:pointer';
 const note='font-size:11px;color:var(--muted);line-height:1.5;text-wrap:pretty';
 const time='font-family:var(--font-mono);font-size:10px;color:var(--muted)';
-const seg=list=>`<div style="display:flex;gap:4px;flex-wrap:wrap"><sc-for list="{{ ${list} }}" as="o" hint-placeholder-count="2"><button sc-camel-on-click="{{ o.onClick }}" style="flex:1;border:0;cursor:pointer;font:inherit;font-size:11px;font-weight:600;padding:7px 6px;border-radius:3px;white-space:nowrap;background:{{ o.bg }};color:{{ o.fg }}">{{ o.label }}</button></sc-for></div>`;
+const seg=(list,columns=0)=>`<div style="${columns?'display:grid;grid-template-columns:repeat('+columns+',minmax(0,1fr))':'display:flex'};gap:4px"><sc-for list="{{ ${list} }}" as="o" hint-placeholder-count="2"><button sc-camel-on-click="{{ o.onClick }}" style="flex:1;border:0;cursor:pointer;font:inherit;font-size:11px;font-weight:600;padding:7px 6px;border-radius:3px;white-space:nowrap;background:{{ o.bg }};color:{{ o.fg }}">{{ o.label }}</button></sc-for></div>`;
 const pick=(value,change,opts,title)=>`<sc-raw-select value="{{ ${value} }}" sc-camel-on-change="{{ ${change} }}" title="${title}" aria-label="${title}" style="${field};cursor:pointer"><sc-for list="{{ ${opts} }}" as="op" hint-placeholder-count="0"><option value="{{ op.v }}">{{ op.label }}</option></sc-for></sc-raw-select>`;
 
 const text=`<div style="display:flex;flex-direction:column;gap:12px">
@@ -42,7 +42,7 @@ const file=`<label style="${small};text-align:center">Add a file<input type="fil
 const cues=`<div style="display:flex;flex-direction:column;gap:12px">
   <sc-if value="{{ bk.cpNoTrack }}"><div style="display:flex;flex-direction:column;gap:10px">
     ${pick('bk.cpKind','bk.cpOnKind','bk.cpKindOpts','What the captions say')}
-    ${seg('bk.cpLooksNew')}
+    ${seg('bk.cpLooksNew',3)}
     <button sc-camel-on-click="{{ bk.cpMake }}" disabled="{{ bk.cpOff }}" style="${main}">{{ bk.cpMakeLabel }}</button>
     ${file}
     <span style="${note}">Captions follow every cut and speed change by themselves.</span>
@@ -50,10 +50,10 @@ const cues=`<div style="display:flex;flex-direction:column;gap:12px">
   <sc-if value="{{ bk.cpHasTrack }}"><div style="display:flex;flex-direction:column;gap:12px">
     <sc-if value="{{ bk.cpHasTracks }}">${pick('bk.cpTrackId','bk.cpOnTrack','bk.cpTrackOpts','Caption track')}</sc-if>
     <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--fg);cursor:pointer"><input type="checkbox" checked="{{ bk.cpShown }}" sc-camel-on-change="{{ bk.cpOnShown }}" style="accent-color:var(--accent)">Show in the video and its export</label>
-    ${seg('bk.cpPresets')}
+    ${seg('bk.cpPresets',3)}
     ${seg('bk.cpPlaces')}
     <label style="display:flex;align-items:center;gap:10px;font-size:12px;color:var(--fg-dim)">Size<input type="range" min="16" max="140" value="{{ bk.cpSize }}" sc-camel-on-change="{{ bk.cpOnSize }}" style="flex:1;min-width:0"><span style="${time};flex:0 0 24px;text-align:right">{{ bk.cpSizeLabel }}</span></label>
-    <div style="display:flex;gap:6px;flex-wrap:wrap"><sc-if value="{{ bk.cpCanAgain }}"><button sc-camel-on-click="{{ bk.cpAgain }}" disabled="{{ bk.cpOff }}" title="From the words as they are now. Kept ones stay." style="${small}">Make again</button></sc-if><button sc-camel-on-click="{{ bk.cpCheck }}" disabled="{{ bk.cpOff }}" style="${small}">Check</button><button sc-camel-on-click="{{ bk.cpSrt }}" disabled="{{ bk.cpOff }}" style="${small}">Save SRT</button><button sc-camel-on-click="{{ bk.cpVtt }}" disabled="{{ bk.cpOff }}" style="${small}">Save VTT</button>${file}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px"><sc-if value="{{ bk.cpCanAgain }}"><button sc-camel-on-click="{{ bk.cpAgain }}" disabled="{{ bk.cpOff }}" title="From the words as they are now. Kept ones stay." style="${small};grid-column:1/-1">Make again</button></sc-if><button sc-camel-on-click="{{ bk.cpCheck }}" disabled="{{ bk.cpOff }}" style="${small}">Check</button><button sc-camel-on-click="{{ bk.cpSrt }}" disabled="{{ bk.cpOff }}" style="${small}">Save SRT</button><button sc-camel-on-click="{{ bk.cpVtt }}" disabled="{{ bk.cpOff }}" style="${small}">Save VTT</button>${file}</div>
     <sc-if value="{{ bk.cpHasFound }}" leave=""><div data-anim="swap" style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;font-weight:600;color:var(--amber)">Worth a look</span><sc-for list="{{ bk.cpFound }}" as="q" hint-placeholder-count="0"><button sc-camel-on-click="{{ q.onGo }}" style="${bare};display:flex;gap:8px;text-align:left;color:var(--fg);line-height:1.45" style-hover="color:var(--accent)"><span style="${time};flex:0 0 42px;line-height:16px">{{ q.at }}</span><span>{{ q.text }}</span></button></sc-for></div></sc-if>
     <div style="display:flex;align-items:baseline;gap:8px"><span style="font-size:12px;font-weight:600;color:var(--fg)">Captions</span><span style="${time}">{{ bk.cpCueCount }}</span><button sc-camel-on-click="{{ bk.cpRemove }}" style="${bare};margin-left:auto;color:var(--muted)" style-hover="color:var(--red)">Remove this track</button></div>
     <sc-if value="{{ bk.cpNoCues }}"><span style="${note}">None of these words are in the video now.</span></sc-if>

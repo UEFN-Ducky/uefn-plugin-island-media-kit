@@ -22,6 +22,7 @@ TMP = Path(tempfile.mkdtemp())
 ART = TMP / "art.png"
 export.picture(ART)
 export.W, export.H = 1280, 720
+FILM_BLACK = [10, 10, 12, 1]     # behind every clip, whatever the theme (ui/style.css)
 CLIP = dict(speed=1, volume=1, muted=False, fadeIn=0, fadeOut=0, opacity=1, scale=1, x=0, y=0, rot=0, flip=False, fit="contain", exp=1, con=1, sat=1,
             temp=0, blend="source-over", effect="none", trans="none", transDur=.5, transOut="none", transOutDur=.5)
 clips = [dict(CLIP, id="c%d" % i, mediaId="pic", track="V1", start=i * 5, **{"in": 0, "out": 5}) for i in range(6)]
@@ -247,11 +248,10 @@ with sync_playwright() as p:
         only(look)
         shown = frame.evaluate("()=>{c.draw(1);return c.canvasRef.current.toDataURL('image/png').split(',')[1]}")
         preview = Image.open(io.BytesIO(base64.b64decode(shown))).convert("RGB")
-        # Without a theme the empty frame is not black in the preview; only what the clip covers is compared.
         only(dict(look, opacity=0))
         empty = Image.open(io.BytesIO(base64.b64decode(frame.evaluate("()=>{c.draw(1);return c.canvasRef.current.toDataURL('image/png').split(',')[1]}")))).convert("RGB")
-        assert empty.getextrema() == ((0, 0),) * 3, "the empty frame is black: %s" % (empty.getextrema(),)
-        real = export.exported(ART, look, TMP / "out.png")
+        assert max(high for _, high in empty.getextrema()) < 16, "the empty frame is black, as in the export: %s" % (empty.getextrema(),)
+        real = export.exported(ART, look, TMP / "out.png", bg=FILM_BLACK)
         off = sum(ImageStat.Stat(ImageChops.difference(preview, real)).mean) / 3 / 255
         print("  preview and export, %-30s %.2f %%" % (name, off * 100))
         worst = max(worst, off)
@@ -271,7 +271,7 @@ with sync_playwright() as p:
     for name, (look, at) in TOGETHER.items():
         only(look)
         preview = Image.open(io.BytesIO(base64.b64decode(frame.evaluate("t=>{c.draw(t);return c.canvasRef.current.toDataURL('image/png').split(',')[1]}", at)))).convert("RGB")
-        real = export.exported(ART, {**look, "out": 5}, TMP / "out.png", at)
+        real = export.exported(ART, {**look, "out": 5}, TMP / "out.png", at, bg=FILM_BLACK)
         off = sum(ImageStat.Stat(ImageChops.difference(preview, real)).mean) / 3 / 255
         print("  preview and export, %-30s %.2f %%" % (name, off * 100))
         worst = max(worst, off)
@@ -280,7 +280,7 @@ with sync_playwright() as p:
             spot = frame.evaluate("t=>{const k=c.state.clips[0],b=c.gzBox(k,1280,720),q=IMKMasks.position(k.tracked.items[0],t);return IMKShape.at(b.m,q.x,q.y)}", at)
             only({k: v for k, v in look.items() if k != "masks"})
             bare = Image.open(io.BytesIO(base64.b64decode(frame.evaluate("t=>{c.draw(t);return c.canvasRef.current.toDataURL('image/png').split(',')[1]}", at)))).convert("RGB")
-            open_ = export.exported(ART, {**{k: v for k, v in look.items() if k != "masks"}, "out": 5}, TMP / "out.png", at)
+            open_ = export.exported(ART, {**{k: v for k, v in look.items() if k != "masks"}, "out": 5}, TMP / "out.png", at, bg=FILM_BLACK)
             for side, with_blur, without in (("preview", preview, bare), ("export", real, open_)):
                 box = ImageChops.difference(with_blur, without).convert("L").point(lambda v: 255 * (v > 24)).getbbox()
                 assert box and box[0] < spot[0] < box[2] and box[1] < spot[1] < box[3], (side, name, box, spot)

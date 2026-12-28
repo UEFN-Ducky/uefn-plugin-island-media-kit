@@ -23,6 +23,7 @@ from .probe import inspect_source
 from .previews import waveform_filter
 from ..contracts import lossless_source_stat
 from . import undo_log
+from .quick_copies import QuickCopies
 
 CHUNK = 8 * 1024 * 1024
 _SLOTS = threading.BoundedSemaphore(2)
@@ -54,11 +55,15 @@ def proxy_encoders(encoders, alpha=False):
 
     A source with transparency (ProRes 4444, QuickTime Animation, VP9 WebM with alpha) gets a
     VP9 yuva420p WebM proxy first: the panel previews the proxy, and an H.264 proxy turned
-    every transparent layer into a black box over the lanes beneath it."""
+    every transparent layer into a black box over the lanes beneath it.
+
+    Every row says how often to make a key frame: a jump of the playhead decodes everything
+    since the last one, and h264_nvenc on its own makes one for the whole film."""
+    keys=["-g","15"]
     rows=[]
     if alpha and "libvpx-vp9" in encoders:
         rows.append(("libvpx-vp9-alpha","webm",["-c:v","libvpx-vp9","-deadline","realtime","-cpu-used","8",
-            "-crf","36","-b:v","0","-g","60","-pix_fmt","yuva420p","-auto-alt-ref","0"]))
+            "-crf","36","-b:v","0","-pix_fmt","yuva420p","-auto-alt-ref","0"]))
     if "h264_nvenc" in encoders:
         rows.append(("h264_nvenc","mp4",["-c:v","h264_nvenc","-preset","p1","-tune","ll","-rc","vbr","-cq","30","-b:v","0","-pix_fmt","yuv420p"]))
     if "h264_qsv" in encoders:
@@ -74,8 +79,8 @@ def proxy_encoders(encoders, alpha=False):
         rows.append(("libopenh264","mp4",["-c:v","libopenh264","-b:v","3M","-pix_fmt","yuv420p"]))
     if "libvpx-vp9" in encoders:
         rows.append(("libvpx-vp9","webm",["-c:v","libvpx-vp9","-deadline","realtime","-cpu-used","8",
-            "-crf","36","-b:v","0","-g","60","-pix_fmt","yuv420p"]))
-    return rows
+            "-crf","36","-b:v","0","-pix_fmt","yuv420p"]))
+    return [(label,extension,args+keys) for label,extension,args in rows]
 _EXT = {".mp4":"video/mp4", ".mov":"video/quicktime", ".webm":"video/webm",
         ".avi":"video/x-msvideo", ".wav":"audio/wav", ".mp3":"audio/mpeg",
         ".flac":"audio/flac", ".ogg":"audio/ogg", ".m4a":"audio/mp4",
@@ -458,6 +463,7 @@ def build(api, core):
                 if identity["size"] != total: raise ValueError("Local proxy byte count changed.")
                 data.put("proxy."+mid,dict(path=str(local_path),source_stat=identity,
                     sha256=item["sha256"],asset_ref=ident,media_id=mid),sensitive=True)
+                quick.good(local_path)
             return ident
         acquired=False
         try:
@@ -712,6 +718,31 @@ def build(api, core):
         record=dict(path=str(target),source_stat=_identity(target),sha256=asset["sha256"],asset_ref=asset["id"],media_id=mid)
         data.put("proxy."+mid,record,sensitive=True)
         return record
+    def packets(path):
+        """When its first minute has packets and which are key frames (nothing is decoded)."""
+        rows=[]
+        _process([str(_helper()[0]()[1]),"-v","error","-select_streams","v:0","-read_intervals","%+60",
+            "-show_entries","packet=pts_time,flags","-of","csv=p=0",str(path)],enabled,on_line=rows.append,timeout=120)
+        return rows
+    def enabled():
+        if not api.is_enabled(): raise ValueError("The plugin was turned off.")
+    def quick_encode(path,target):
+        ffmpeg=str(_helper()[0]()[0]);found=_probe([ffmpeg,"-hide_banner","-encoders"])
+        if not found.get("ok"): raise ValueError("Proxy encoder probe failed.")
+        for _label,extension,video_args in proxy_encoders(_names(found["text"])):
+            if extension!="mp4": continue
+            part=_part_for(target)
+            try:
+                # Two decoding threads: the editor is open while this runs.
+                _process([ffmpeg,"-nostdin","-hide_banner","-v","error","-threads","2","-i",str(path),"-map","0:v:0","-map","0:a:0?"]
+                    +video_args+["-c:a","copy","-movflags","+faststart","-f","mp4",str(part)],enabled)
+                return _replace(part,target)
+            except ValueError:
+                enabled()  # a listed hardware encoder can be absent on this PC: the next one
+            finally:
+                if part.exists(): part.unlink()
+        raise ValueError("No encoder could write the copy again.")
+    quick=QuickCopies(packets,quick_encode)
     def proxy_transport(job,wait=True):
         aid=(job.get("result") or {}).get("proxy_asset_ref")
         base=dict(ok=False,url="",asset_ref=aid,source="proxy")
@@ -736,12 +767,14 @@ def build(api, core):
         asset=data.get("asset."+record["asset_ref"])
         if not asset or asset.get("status")!="ready" or asset.get("sha256")!=record["sha256"]:
             return dict(base,code="proxy_rebuild_required")
+        # slow: ask again later, this copy is being checked or written again so that it jumps quickly.
+        path,slow=quick.get(path,start=wait)
         try:
             url=factory(str(path)) or ""
         except Exception:
             return dict(base,code="media_url_failed")
         return dict(ok=True,url=url,asset_ref=record["asset_ref"],source="proxy",
-            playable=bool(url),sha256=record["sha256"],size=record["source_stat"]["size"])
+            playable=bool(url),sha256=record["sha256"],size=record["source_stat"]["size"],**(dict(slow=True) if slow else {}))
     def imk_media_ingest_get(job_id=""):
         """Read background ingest stage and progress without waiting; a job orphaned by an app restart is resumed."""
         return ingest_state(job_id)
@@ -824,7 +857,7 @@ def build(api, core):
             for label,_extension,video_args in encoders:
                 argv=[ffmpeg,"-nostdin","-hide_banner","-v","error","-y","-f","lavfi","-i",graph,
                     "-f","lavfi","-i","anullsrc=r=48000:cl=stereo","-t",str(seconds)]+video_args+[
-                    "-c:a","aac","-b:a","64k","-shortest","-g","60","-movflags","+faststart",str(temp)]
+                    "-c:a","aac","-b:a","64k","-shortest","-movflags","+faststart",str(temp)]
                 try:
                     done=subprocess.run(argv,stdin=subprocess.DEVNULL,capture_output=True,timeout=240,creationflags=_NO_WINDOW)
                 except subprocess.TimeoutExpired:

@@ -115,7 +115,7 @@ def looks_like_the_export(p, files, folder):
         clips = [dict(id="a", mediaId="a", track="v", start=0, speed=1, **{"in": 0, "out": 3}), dict(id="b", mediaId="b", track="v", start=3, speed=1, **{"in": 0, "out": 3}, **clip)]
         request = export.request(clips)
         request.update(output=dict(width=W, height=H, fps="30", container="webm"), range=dict(start=3.1, duration=.1), media=[dict(id=k, kind="image", w=W, h=H) for k in "ab"])
-        request["render_context"]["colors"]["bg"] = [0x14, 0x16, 0x1a, 1]     # --bg of the panel's test theme
+        request["render_context"]["colors"]["bg"] = [10, 10, 12, 1]     # --bg of everything drawn on film (ui/style.css), whatever the theme
         plan = export.graphmod.compile_graph(export.lane.expand(request), dict(a=str(files[0]), b=str(files[1])))
         graph = plan["filter_complex"].rsplit(";", 1)
         label = graph[1][1:graph[1].index("]")]

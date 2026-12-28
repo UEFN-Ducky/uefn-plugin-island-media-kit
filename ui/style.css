@@ -1,5 +1,12 @@
-
-body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-ui);-webkit-font-smoothing:antialiased}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-ui);line-height:normal;-webkit-font-smoothing:antialiased}
+/* Ducky's shared kit gives every button and field a least height, tall lines and centred words. The panel says the size
+   and place of each of its own, so those are taken back: a 12px dot is 12px, words can start at the left. */
+button,input,select,textarea{min-height:0}
+button{display:inline-block}
+.sc-interp:empty{display:none}
+/* Colours that end up in a video. In a theme with dark words on its accent colour, "inverse" is black: a white title or
+   flash came out black. Inside a video white is white and black is black, as backend/automation/export.py has them. */
+.imk-film,[data-film]{--fg-inverse:white;--bg:rgb(10 10 12)}
 a{color:var(--accent);text-decoration:none}a:hover{color:var(--amber)}
 input[type=range]{-webkit-appearance:none;appearance:none;height:3px;border-radius:1px;background:var(--border-light);outline:none;width:100%;margin:8px 0}
 input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;border-radius:50%;background:var(--fg);border:2px solid var(--accent);box-shadow:0 0 0 1px var(--bg);cursor:pointer}
@@ -11,6 +18,9 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;bac
 ::-webkit-scrollbar-thumb{background:var(--border-light);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
 ::-webkit-scrollbar-thumb:hover{background:var(--muted);background-clip:padding-box}
 ::-webkit-scrollbar-button,::-webkit-scrollbar-corner{display:none;width:0;height:0;background:transparent}
+
+/* A narrow panel: the bar at the top gives up its counts and its air before it is wider than the window. */
+@media (max-width:940px){.imk-top{gap:8px!important;padding:8px!important}.imk-top nav button{padding:7px 9px!important;gap:0!important}.imk-top [data-count]{display:none}.imk-top input{width:104px!important}}
 
 /* Motion. An element with data-anim plays its way in when it appears; .imk-leave (set by <sc-if leave> in
    interpreter.js for LEAVE_MS) plays its way out. translate and scale are their own properties here, so an

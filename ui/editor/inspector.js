@@ -109,7 +109,11 @@ window.IMKInspectorMixin=Base=>class extends Base{
       Bk('note',{text:'Animation: how it moves while on screen. Drag it in the preview to place it; the animation plays around that spot.'}),Bk('tiles',{min:'86px',items:anTiles})]}
   applyEffect(id){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a video, image or text clip first');return}this.setPicked({effect:id});this.setState({rOpen:true})}
   applyAnim(id){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a clip first');return}
-    this.setPicked(q=>({anim:id==='none'?[]:(window.IMKAnim&&window.IMKAnim.preset(id,clen(q)))||[]}))}
+    if(this.setPicked(q=>({anim:id==='none'?[]:(window.IMKAnim&&window.IMKAnim.preset(id,clen(q)))||[]}))&&id!=='none')this.tryAnim(c,id)}
+  // A picked animation plays once, then the playhead rests where the clip is in full view: at the start of a Pop in there is nothing to see.
+  tryAnim(c,name){const s=this.state,L=clen(c);if(s.playing||IMK.live||L<.3)return;const out=name.endsWith('Out'),loop=['float','pulse','wiggle','kenBurns'].includes(name),here=clamp(this.tNow-c.start,0,L-.05);
+    const from=out?Math.max(0,L-1):loop?Math.min(here,Math.max(0,L-2)):0,to=Math.min(L-.02,from+(loop?2:1));if((s.inPt!=null&&c.start+from<s.inPt)||(s.outPt!=null&&c.start+to>s.outPt))return;
+    this.seek(c.start+from);this.play();this.trial={to:c.start+to,back:c.start+(loop?here:out?Math.max(0,L-1):Math.min(1,L-.05))}}
   applyOutro(id){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a clip first');return}this.setPicked(q=>({transOut:id,transOutDur:q.transOutDur||.5}))}
   applyTrans(id){if(this.state.trEdge==='out'){if(OUTROS.some(([k])=>k===id))return this.applyOutro(id);this.toast('Outros can fade out, fade to black or white, or pixelate out');return}const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a clip, or click ⇄ between two clips');return}this.setPicked(q=>({trans:id,transDur:q.transDur||.5}))}
   applyFilter(v){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a video or image clip first');return}this.setPicked(v)}

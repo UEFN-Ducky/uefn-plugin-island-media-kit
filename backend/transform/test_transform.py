@@ -44,11 +44,11 @@ def picture(path):
     return im
 
 
-def exported(path, clip, out, at=0):
-    """The frame of the export at second ``at``."""
+def exported(path, clip, out, at=0, bg=None):
+    """The frame of the export at second ``at``, on black or on ``bg``."""
     clip = dict(id="c", mediaId="m", track="V1", start=0, speed=1, fit="contain", scale=1, x=0, y=0, rot=0, flip=False, **{"in": 0, "out": 1}) | clip
     request = dict(output=dict(width=W, height=H, fps="10", container="mp4"), range=dict(start=at, duration=.2), media=[dict(id="m", kind="image", w=SW, h=SH)],
-                   sequence=dict(lanes=[dict(id="V1", main=True)], clips=[clip]))
+                   sequence=dict(lanes=[dict(id="V1", main=True)], clips=[clip]), **(dict(render_context=dict(colors=dict(bg=bg))) if bg else {}))
     plan = graph.compile_graph(request, dict(m=str(path)))
     picked = plan["filter_complex"].replace("format=yuv420p[vout]", "format=gbrp[vout]")
     run = subprocess.run([ffmpeg(), "-v", "error", "-y", *plan["input_arguments"], "-filter_complex", picked, "-map", "[vout]", "-frames:v", "1", str(out),

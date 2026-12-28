@@ -256,7 +256,7 @@ window.IMKWizardMixin=Base=>class extends Base{
     const status=m=>{const linked=m.source_kind==='linked';if(linked&&m.ingest_status==='failed')return 'Not processed';if(linked&&m.ingest_status!=='ready')return 'Processing…';if(m.scenes&&m.scenes.length)return plural(m.scenes.length,'moment')+' found';return 'Ready'};
     const card=m=>{const on=gp?s.atGpMedia===m.id:sel.includes(m.id),frames=m.frames||[],sc=s.atScrub&&s.atScrub.id===m.id?s.atScrub.fi:-1;
       const failed=m.source_kind==='linked'&&m.ingest_status==='failed',processing=m.source_kind==='linked'&&!failed&&m.ingest_status!=='ready',p=Math.round(Math.max(0,Math.min(1,+m.ingest_progress||0))*100);
-      const poster=(sc>=0&&frames[sc])||frames[0]||'',playable=!!m.url&&!processing&&!failed;
+      const poster=(sc>=0&&frames[sc])||frames[frames.length>>1]||'',playable=!!m.url&&!processing&&!failed;
       return{id:m.id,name:m.name||'Recording',sub:status(m),dur:m.duration>0?clock(m.duration):'',hasDur:m.duration>0&&!processing,poster:pic(poster),posterVideo:!poster&&playable,playing:s.atHover===m.id&&playable,url:m.url||'',
         noPicture:!poster&&!playable&&!processing&&!failed,processing,pct:p+'%',pctLabel:'Processing '+p+'%',failed,onRetry:e=>{halt(e);if(typeof this.retryIngest==='function')this.retryIngest(m)},on,cls:on?'on':'off',
         onClick:gp?this.atPickGameplay(m.id):this.atToggleMedia(m.id),onEnter:this.atHoverIn(m.id),onLeave:this.atHoverOut(m.id),onMove:!playable&&frames.length>1?this.atScrubMove(m.id,frames.length):()=>{},
@@ -287,10 +287,10 @@ window.IMKWizardMixin=Base=>class extends Base{
     const code=(s.atCode||'').trim(),title=(s.atTitle||'').trim();
 
     // overview
-    const firstFrame=((gp?gpMedia:chosen[0])||{}).frames,heroSrc=o.landArt||s.src||o.landLogo||(firstFrame&&firstFrame[0])||'';
+    const firstFrame=((gp?gpMedia:chosen[0])||{}).frames,heroSrc=o.landArt||s.src||o.landLogo||(firstFrame&&firstFrame[firstFrame.length>>1])||'';
     const lenLabel=gp?(s.atGpLen||30)+' s, starting at '+clock(+s.atGpStart||0):+s.atTarget>90?clock(+s.atTarget)+' min':(s.atTarget||24)+' seconds';
     const creates=s.atNewSeq?(title?'New video “'+title+' · '+this.atKindName()+'”':'A new video'):'The current, empty video';
-    const strip=(gp?(gpMedia?[gpMedia]:[]):chosen),thumbs=strip.slice(0,strip.length>4?3:4).map(m=>{const f=(m.frames||[])[0];return{img:pic(f),text:f?'':'▶'}});if(strip.length>4)thumbs.push({img:'none',text:'+'+(strip.length-3)});
+    const strip=(gp?(gpMedia?[gpMedia]:[]):chosen),thumbs=strip.slice(0,strip.length>4?3:4).map(m=>{const all=m.frames||[],f=all[all.length>>1];return{img:pic(f),text:f?'':'▶'}});if(strip.length>4)thumbs.push({img:'none',text:'+'+(strip.length-3)});
 
     // plan
     const plan=s.atPlan||{sections:[]},sections0=plan.sections||[],total=sections0.reduce((n,q)=>n+(+q.length||0),0)||1;
@@ -348,7 +348,7 @@ window.IMKWizardMixin=Base=>class extends Base{
       // plan
       atBar:sections0.map(q=>{const c=ROLE_COLOR[q.role||'feature']||'var(--blue)';return{name:q.name,len:(+q.length||((q.shots||[])[0]?(q.shots[0].out-q.shots[0].in):0)).toFixed(1)+' s',flex:String(Math.max(.6,(+q.length||1)/total*10)),bg:'color-mix(in srgb, '+c+' 20%, var(--card))',border:'color-mix(in srgb, '+c+' 55%, var(--border))'}}),
       atHasWarn:!!warn,atWarn:warn,atSections:sections,atTransOpts:trans,
-      atHasTake:!!take,atTakeName:takeM.name||'',atTakeIn:String(take?take.in:0),atTakeLen:String(take?Math.round(take.out-take.in):30),atOnTakeIn:this.atTake('in'),atOnTakeLen:this.atTake('len'),atTakeThumb:pic((takeM.frames||[])[0]),
+      atHasTake:!!take,atTakeName:takeM.name||'',atTakeIn:String(take?take.in:0),atTakeLen:String(take?Math.round(take.out-take.in):30),atOnTakeIn:this.atTake('in'),atOnTakeLen:this.atTake('len'),atTakeThumb:pic((takeM.frames||[])[(takeM.frames||[]).length>>1]),
       atHasVo:voLines.length>0,atVoLines:voLines,atVoCount:plural(voLines.length,'line'),atVoVoice:[plan.voiceover_writer==='built-in'?'Built-in lines':plan.voiceover_writer?'Written by AI':'',voice?'spoken by '+(voice.label||voice.id):''].filter(Boolean).join(' · ').replace(/^s/,'S'),atHasVoNote:!!s.atVoNote,atVoNote:s.atVoNote||'',
       atHasOpenings:(plan.openings||[]).length>1,atOpenings:(plan.openings||[]).map(x=>({label:x.name,cls:x.current?'on':'',onClick:this.atOpening(x.id)})),
       atRepick:this.atRepick,atBuild:this.atBuild,atCreateLabel:'✦ Create '+(gp?'gameplay video':'trailer'),

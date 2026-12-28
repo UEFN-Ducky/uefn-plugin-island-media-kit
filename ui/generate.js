@@ -68,7 +68,7 @@ IMKExt.mixin(Base=>class extends Base{
   gnGoTo(card){const s=this.state;if(!card.clip_id)return;if(s.gnStory?.sequence_id)this.switchSeq(s.gnStory.sequence_id);this.setState({sel:[card.clip_id],gnView:'shot',gnQuote:null});if(card.start!=null)this.seek?.(card.start+.05)}
 
   // ---------- what the markup reads ----------
-  gnPic(m){const src=m&&(m.frames||[])[0];return src?{hasPic:true,noPic:false,pic:'url("'+src+'")'}:{hasPic:false,noPic:true,pic:'none'}}
+  gnPic(m){const f=m&&m.frames||[],src=f[f.length>>1];return src?{hasPic:true,noPic:false,pic:'url("'+src+'")'}:{hasPic:false,noPic:true,pic:'none'}}
   gnShotVals(s){const c=this.gnClip(s);if(!c)return{gnNoShot:!!s.pid,gnHasShot:false};
     const kind=this.gnKind(s,c),makers=this.gnMakers(s,kind),maker=this.gnMaker(s,kind),busy=s.gnBusy||'',prompt=this.gnPrompt(s,c),can=maker?.capabilities||{},hole=blank(c);
     const q=s.gnQuote&&s.gnQuote.clip===c.id?s.gnQuote:null,takes=s.gnTakes&&s.gnTakes.clip_id===c.id?s.gnTakes:null,jobs=takes?s.gnJobs||[]:[],twin=s.gnTwin;
