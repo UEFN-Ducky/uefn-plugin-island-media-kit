@@ -35,7 +35,7 @@ EXT.key(['Delete','Backspace'],c=>c.kfDelete(),picked);EXT.key('Escape',c=>c.set
 EXT.key('Ctrl+C',c=>c.kfCopy(),picked);EXT.key('Ctrl+V',c=>c.kfPaste(),(c,s)=>open(c,s)&&!!c.kfBoard);
 EXT.mixin(Base=>class extends Base{
   // The lane stays on its clip until another one is picked: an undo empties the selection.
-  kfClip(s=this.state){if(!s.kfOpen)return null;const first=(s.sel||[])[0];if(first)this.kfLast=first;const c=(s.clips||[]).find(q=>q.id===this.kfLast);return c&&this.kindOf(c)!=='audio'?c:null}
+  kfClip(s=this.state){if(!s.kfOpen)return null;const first=(s.sel||[])[0];if(first)this.kfLast=first;const c=(s.clips||[]).find(q=>q.id===this.kfLast);return c&&!['audio','seq','adjust'].includes(this.kindOf(c))?c:null}
   kfIds(s=this.state){const c=this.kfClip(s),q=s.kfSel;if(!c||!q||q.clip!==c.id||!q.ids.length)return new Set();const tracks=split(c.anim),live=new Set();for(const [p] of PROPS)for(const k of tracks[p])live.add(id(p,k.t));return new Set(q.ids.filter(k=>live.has(k)))}
   kfToggle(){const s=this.state;if(!s.kfOpen){const c=s.clips.find(q=>q.id===s.sel[0]);if(!c||this.kindOf(c)==='audio'){this.toast('Select a video, picture or title first');return}}this.setState({kfOpen:!s.kfOpen,kfSel:null})}
   // Every change of keys goes through here: the length limit, the lock and one undo step (none while dragging).

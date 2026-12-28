@@ -1,6 +1,6 @@
 """The timeline in the real panel (hidden Edge, a small made-up host), worked with mouse and keyboard.
 
-Run: py -3 tests/ui/timeline.browser.py [folder for screenshots]
+Run: py -3 tests/ui/timeline.browser.py [folder for screenshots, or -] [checks to run]
 """
 import base64
 import json
@@ -18,10 +18,12 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from backend import effects  # noqa: E402,F401  (registers what an adjustment clip carries)
 from backend.edit import anim, timeline as tl  # noqa: E402
+from backend.edit.ops import resolve  # noqa: E402
 
 SITE = "http://kit.test"
-SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1] != "-" else None
 
 
 def png(w=32, h=18):
@@ -54,12 +56,53 @@ const P=%s,L=%s;window.kept={};addEventListener('message',e=>{const m=e.data;if(
  if(m.method==='data.put'){kept[m.params.key]=m.params.value;return say({ok:true})}if(m.method==='data.get')return say({ok:true,value:kept[m.params.key]??null});
  if(m.method!=='plugin.call')return say(m.method==='theme.get'?{vars:{}}:{ok:true});const {method,params}=m.params;
  if(method==='imk_project_list')return say({ok:true,items:[{id:P.id,name:P.name,updated:1,revision:4,summary:{}}]});
- if(method==='imk_project_open')return say({ok:true,item:P,links:L,missing:[],later:[],ingest:{}});
- if(method==='imk_project_get')return say({ok:true,item:P});
+ if(method==='imk_edit_ops')return pyOps(params,P).then(say);if(method==='imk_edit_resolved')return pyResolved(params,P).then(say);
+ if(method==='imk_project_open')return pyProject(P).then(item=>say({ok:true,item,links:L,missing:[],later:[],ingest:{}}));
+ if(method==='imk_project_get')return pyProject(P).then(item=>say({ok:true,item}));
  say({ok:true,items:[],item:{...P,revision:5},links:{},missing:[],thumbs:{},revision:5})});</script>""" % (json.dumps(PROJECT), json.dumps(LINKS))
 FIND = """() => { const r=document.getElementById('imk-root'),k=Object.keys(r).find(k=>k.startsWith('__reactContainer$'));
  let f=r[k].stateNode.current; while(f&&!(f.stateNode&&f.stateNode.renderVals))f=f.child; window.c=f.stateNode;
- window.saved=[];DB.put=async p=>{saved.push(JSON.parse(JSON.stringify(p)))} }"""
+ window.saved=[];DB.put=async p=>{saved.push(JSON.parse(JSON.stringify(p)));await pySave(saved[saved.length-1])} }"""
+
+
+class Backend:
+    """What was saved, and imk_edit_ops with the real edit model behind it."""
+    def __init__(self):
+        self.project, self.calls = None, []
+
+    def current(self, opened):
+        """The project of the page (other tests put their own in PARENT) until something was saved."""
+        if self.project is None:
+            video = opened["video"]
+            self.project = dict(opened, video=tl.load_sequence(video, video["seqs"], video["seqs"][0]))
+        return self.project
+
+    def save(self, record):
+        links = {m["id"]: m for m in self.project["video"]["media"]}
+        video = record["video"]
+        video["media"] = [dict(m, asset_ref=links.get(m["id"], {}).get("asset_ref", m.get("asset_ref"))) for m in video["media"]]
+        self.project = dict(self.project, video=video, revision=self.project["revision"] + 1)
+
+    def resolved(self, p, opened):
+        """What the preview plays (ui/nested.js); a wrong answer here takes the whole panel down."""
+        try:
+            return dict(ok=True, item=resolve.resolved(self.current(opened)["video"], p["sequence_id"]))
+        except ValueError as exc:
+            return dict(ok=False, code="invalid_edit", error=str(exc))
+
+    def ops(self, p, opened):
+        self.current(opened)
+        if p["expected_revision"] != self.project["revision"]:
+            return dict(ok=False, code="revision_conflict", error="The project changed.", revision=self.project["revision"])
+        self.calls.append(p["action"])
+        try:
+            done = tl.reduce(self.project["video"], p["action"], p["payload"], p["context"])
+        except ValueError as exc:
+            return dict(ok=False, code="invalid_edit", error=str(exc))
+        video = done["state"]
+        video["seqs"] = tl.sequence_list(video)
+        self.project = dict(self.project, video=video, revision=self.project["revision"] + 1)
+        return dict(ok=True, item=self.project, revision=self.project["revision"], selection=done["selection"], **done["uiEffects"])
 THEME = ":root{--bg:#14161a;--bg-panel:#1b1e24;--bg-hover:#262a32;--border:#363b46;--border-light:#444b58;--border-subtle:#2a2e37;--fg:#e8eaf0;--fg-dim:#aab0bd;--fg-inverse:#fff;--muted:#7d8492;--accent:#3d8bfd;--red:#e5534b;--green:#3fb950;--blue:#58a6ff;--blue-dim:#1f3a5f;--purple:#a371f7;--purple-dim:#3c2a63;--amber:#e3a008;--yellow:#e8c547;--input-bg:#101216;--card:#262a32;--btn-bg:#262a32}body{background:var(--bg);color:var(--fg);font-family:sans-serif}"
 
 
@@ -82,6 +125,11 @@ class Panel:
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
         self.page.route("**/*", serve)
+        self.server = Backend()
+        self.page.expose_function("pySave", self.server.save)
+        self.page.expose_function("pyOps", self.server.ops)
+        self.page.expose_function("pyResolved", self.server.resolved)
+        self.page.expose_function("pyProject", self.server.current)
         self.page.goto(SITE + "/")
         self.f = self.page.frames[1]
         self.f.wait_for_function("document.body.innerText.includes('Test island')")
@@ -91,6 +139,13 @@ class Panel:
         self.f.wait_for_function("c.state.pid==='p1'&&!c.state.projectLoading")
         self.f.evaluate("()=>new Promise(r=>c.setState({tab:'video',tlH:420,snap:false},r))")
         self.page.wait_for_timeout(300)
+        # On a busy PC React draws later than the next line here runs: what is read is read after that.
+        raw = self.f.evaluate
+
+        def evaluate(code, *args):
+            raw("()=>new Promise(r=>c.setState({},r))")
+            return raw(code, *args)
+        self.f.evaluate = evaluate
 
     def js(self, code):
         return self.f.evaluate(code)
@@ -126,12 +181,15 @@ class Panel:
     def select(self, *ids):
         self.f.evaluate("ids=>new Promise(r=>c.setState({sel:ids,toast:null},r))", list(ids))
 
+    def seek(self, t):
+        self.f.evaluate("t=>new Promise(r=>{c.seek(t);c.setState({},()=>requestAnimationFrame(()=>requestAnimationFrame(r)))})", t)
+
     def undo(self):
         self.js("()=>c.undo()")
 
     def saved_lane(self, ident):
         """The track as the panel sent it to be stored."""
-        self.js("()=>c.save(true)")
+        self.js("async()=>{await c.save(true)}")
         return next(q for q in self.js("saved[saved.length-1].video.seqs[0].lanes") if q["id"] == ident)
 
     def shot(self, name):
@@ -560,11 +618,11 @@ def trim_tools(p):
     back()
     # Q and W bring an edge to the playhead.
     press("v")
-    p.js("()=>c.seek(4)")
+    p.seek(4)
     press("q")
-    assert get("q") == [3, 3, 5] and get("r")[0] == 5 and p.js("c.state.t") == 3
+    assert get("q") == [3, 3, 5] and get("r")[0] == 5 and p.js("c.state.t") == 3, (get("q"), get("r"), p.js("[c.state.t,c.tNow,c.state.toast,c.state.tool]"))
     back()
-    p.js("()=>c.seek(4)")
+    p.seek(4)
     press("w")
     assert get("q") == [3, 2, 3] and get("r")[0] == 4
     back()
@@ -598,7 +656,13 @@ def groups(p):
     sel = lambda: sorted(p.js("c.state.sel"))  # noqa: E731
     click("b")
     click("s2", "Shift")
+    settle = lambda: p.f.wait_for_function("!c.opsRun")  # noqa: E731
+    steps = p.js("c.hist().list.length")
     p.page.keyboard.press("Control+g")
+    settle()
+    assert p.server.calls == ["group"] and sel() == ["b", "s2"]
+    last = p.js("c.hist().list.map(e=>[e.source,e.label])")
+    assert len(last) == steps + 1 and last[-1][0] == "you", "a person's own edit is one step, not the AI's: %s" % last
     click("a")
     assert sel() == ["a"]
     click("b")
@@ -608,6 +672,10 @@ def groups(p):
     b = p.f.locator('[data-clip="b"]').bounding_box()
     p.drag((b["x"] + 60, b["y"] + 40), pps, 0)
     assert p.starts()["b"] == before["b"] + 1 and p.starts()["s2"] == before["s2"] + 1
+    p.undo()
+    assert p.starts()["b"] == before["b"] and p.starts()["s2"] == before["s2"], "both go back with one undo"
+    p.f.evaluate("()=>c.redo()")
+    p.page.wait_for_timeout(50)
     click("b", "Alt")
     assert sel() == ["b"], "Alt picks one alone"
     # A box that touches one of them picks both; a copy is a group of its own.
@@ -619,14 +687,142 @@ def groups(p):
     assert len(ids) == 2
     click("b")
     p.page.keyboard.press("Control+Shift+g")
+    settle()
     click("b")
     assert sel() == ["b"] and "group" not in p.js("c.state.clips.find(q=>q.id==='b')")
+
+
+def linked_trims_equal_the_agents(p):
+    """Picture and sound that belong together, some with an own edge, on tracks with neighbours and in sync."""
+    def film(ident, track, start, a, b, **more):
+        return dict(clip(ident, "f", track, start), **{"in": a, "out": b}, **more)
+    base = [film("v1", "V1", 0, 1, 4, link="L1"), film("v2", "V1", 3, 2, 5, link="L2", group="G"), film("v3", "V1", 6, 1, 6), film("a1", "A1", 0, 1, 4, link="L1", kind="audio"),
+            film("a2", "A1", 3, 2, 5, link="L2", kind="audio"), clip("m", "au", "A2", 7), clip("n", "m0", "A3", 3, 2), dict(clip("w", None, "A3", 6, 2), kind="seq", seqId="in", **{"in": .5, "out": 2.5}), dict(clip("t", "m1", "A3", 9, 2), group="G")]
+    base[-2]["out"] = 2.5
+    lanes = [lane("A3"), lane("V1", main=True), lane("A1"), lane("A2", sync=True)]
+    media = PROJECT["video"]["media"] + [FILM]
+    inner = dict(SEQ, id="in", name="Intro", clips=[clip("x", "m0", "V1", 0, 4)], lanes=[lane("V1", main=True)])
+    dice, count = random.Random(7), 0
+    for turn in range(60):
+        clips = json.loads(json.dumps(base))
+        if turn % 3 == 1:  # a sound that runs on under the next picture
+            clips[4].update(start=3.5, **{"in": 2.5})
+            clips[3]["out"] = 4.5
+        if turn % 3 == 2:
+            clips = [c for c in clips if c["id"] != "a1"]
+        state = dict(clips=clips, lanes=[dict(q, lock=turn % 10 == 9 and q["id"] == "A1") for q in lanes], media=media, markers=[], vMode="trailer", seqs=[dict(SEQ, id="cur"), inner], seqCur="cur", aspect="16:9")
+        for op in ("ripple", "roll", "slip", "slide"):
+            ident, by, edge, alone = dice.choice([c["id"] for c in clips]), round(dice.uniform(-3, 3), 3), dice.choice(("in", "out")), dice.random() < .25
+            ours = p.f.evaluate("([st,op,id,by,edge,alone])=>{try{const r=IMKTrim.trim(st,op,id,by,edge,alone);return{...r,clips:c.resolve(r.clips)}}catch(e){return{error:e.message}}}", [state, op, ident, by, edge, alone])
+            what = (turn, op, ident, by, edge, alone)
+            try:
+                theirs = tl.reduce(state, op, dict(clip_id=ident, delta=by, edge=edge, alone=alone), {})
+            except ValueError as exc:
+                assert "error" in ours, (what, str(exc), ours)
+                continue
+            assert "error" not in ours, (what, ours)
+            rows = lambda cs: sorted((c["id"], c["track"], *(round(c[k], 4) for k in ("start", "in", "out"))) for c in cs)  # noqa: E731
+            assert rows(ours["clips"]) == rows(tl.resolve(theirs["state"]["clips"])), (what, rows(ours["clips"]), rows(theirs["state"]["clips"]))
+            count += 1
+        # Delete with ripple, and a cut: also the partners.
+        ids = tl.together(state, [dice.choice([c["id"] for c in clips])])
+        if not any(q["lock"] for q in state["lanes"]):
+            ours = p.f.evaluate("([st,ids])=>c.resolve(c.closeUp(st.clips.filter(q=>!ids.includes(q.id)),st.lanes,st.clips.filter(q=>ids.includes(q.id))))", [state, ids])
+            assert rows(ours) == rows(tl.reduce(state, "delete", dict(clip_ids=ids, ripple=True), {})["state"]["clips"]), (turn, "delete", ids)
+    assert count > 150, count
+    print("     %d linked trims and the ripple deletes equal the backend" % count)
+
+
+def together_from_the_timeline(p):
+    with_film(p)
+    settle = lambda: p.f.wait_for_function("!c.opsRun")  # noqa: E731
+    get = lambda ident: p.f.evaluate("i=>{const q=c.state.clips.find(q=>q.id===i);return q&&[q.start,q.in,q.out].map(v=>Math.round(v*1000)/1000)}", ident)  # noqa: E731
+    part = lambda ident, at=.5: (lambda b: (b["x"] + b["width"] * at, b["y"] + b["height"] * .8))(p.f.locator('[data-clip="%s"]' % ident).bounding_box())  # noqa: E731
+    menu = lambda name: p.f.get_by_role("menuitem", name=name).click()  # noqa: E731
+
+    # Detach the sound from the clip's menu: a linked clip of its own, trimmed together, or alone with Alt.
+    p.page.mouse.click(*part("q"), button="right")
+    p.page.wait_for_timeout(300)
+    p.shot("clip_menu")
+    menu("Detach the sound")
+    settle()
+    sound = p.js("c.state.clips.find(q=>q.kind==='audio').id")
+    assert get(sound) == get("q") == [3, 2, 5] and p.js("c.state.clips.find(q=>q.id==='q').muted")
+    p.drag(part("q", .985), -60, 0)
+    assert get("q") == get(sound) == [3, 2, 4], (get("q"), get(sound))
+    p.undo()
+    p.page.keyboard.down("Alt")
+    p.drag(part("q", .985), -60, 0)
+    p.page.keyboard.up("Alt")
+    assert get("q") == [3, 2, 4] and get(sound) == [3, 2, 5], "Alt trims the picture alone"
+    p.undo()
+    p.drag(part("q"), 0, 0)
+    assert sorted(p.js("c.state.sel")) == sorted(["q", sound])
+    p.page.keyboard.press("y")
+    p.drag(part("q"), -60, 0)
+    assert get("q") == get(sound) == [3, 3, 6]
+    p.undo()
+    p.page.keyboard.press("v")
+    p.js("()=>c.splitAt(['q'],4)")
+    assert len([1 for q in p.js("c.state.clips") if round(q["start"], 3) == 4]) == 2, "a cut goes through both"
+    p.undo()
+    assert get("q") == [3, 2, 5]
+
+    # A nested video: named, opened with a double click, and back to the same moment.
+    p.select("q", sound)
+    p.seek(4)
+    p.page.keyboard.press("Alt+n")
+    settle()
+    made = p.js("c.state.clips.find(q=>q.kind==='seq')")
+    assert (made["start"], made["out"]) == (3, 3) and get("q") is None and p.js("c.state.seqs.length") == 2
+    box = p.f.locator('[data-clip="%s"]' % made["id"])
+    assert "Nested video 1" in box.inner_text()
+    p.js("()=>c.setState({clips:[...c.state.clips,{...c.state.clips[0],id:'adj',kind:'adjust',mediaId:null,track:'A2',start:0,in:0,out:4}]})")
+    p.shot("nested_and_adjustment")
+    p.js("()=>c.setState({clips:c.state.clips.filter(q=>q.id!=='adj')})")
+    box.dblclick(position=dict(x=80, y=50))
+    assert p.js("c.state.seqCur") == made["seqId"] and get("q") == [0, 2, 5] and get(sound) == [0, 2, 5]
+    back = p.f.locator("[data-nest-back]")
+    assert "Trailer 1" in back.inner_text()
+    back.click()
+    p.f.wait_for_function("c.state.seqCur==='s1'&&Math.abs(c.state.t-4)<.01")
+    assert back.count() == 0
+
+    # The nested video a second time, dropped from the list of videos; into itself is refused in words.
+    count = len(p.js("c.state.clips"))
+    p.f.get_by_title("Put another video of this project into this one").click()
+    p.f.get_by_role("menuitem", name="Nested video 1").drag_to(p.f.locator('[data-track="A2"] [data-lane]'), target_position=dict(x=120, y=20))
+    p.f.wait_for_function("c.state.clips.length===%d&&!c.opsRun" % (count + 1))
+    again = [q for q in p.js("c.state.clips") if q.get("kind") == "seq" and q["id"] != made["id"]][0]
+    assert again["track"] == "A2" and abs(again["start"] - 120 / p.js("c.state.pps")) < .05, (again["track"], again["start"], p.js("c.state.pps"))
+    p.js("()=>c.switchSeq(%s)" % json.dumps(made["seqId"]))
+    p.js("()=>c.dropVideo('s1','V1',0)")
+    settle()
+    assert "inside it already" in p.js("c.state.toast"), p.js("c.state.toast")
+    p.js("()=>c.switchSeq('s1')")
+
+    # An adjustment clip lies above what was picked. It has no keyframes and is not drawn as a picture.
+    p.select("r")
+    p.page.keyboard.press("Alt+a")
+    settle()
+    adj = p.js("c.state.clips.find(q=>q.kind==='adjust')")
+    order = [q["id"] for q in p.lanes()]
+    assert (adj["start"], adj["out"]) == (6, 3) and order.index(adj["track"]) < order.index("V1")
+    p.undo()
+    assert p.js("c.state.clips.some(q=>q.kind==='adjust')") is False
+
+    # A named track stays when its last clip goes; a plain one goes too.
+    p.js("()=>c.setLane('A2',{name:'Logos'})")
+    p.f.evaluate("()=>new Promise(r=>c.setState(st=>({sel:st.clips.filter(q=>q.track==='A2'||q.track==='A1').map(q=>q.id)}),r))")
+    p.js("()=>c.del(false)")
+    p.page.wait_for_timeout(60)
+    assert "A2" in [q["id"] for q in p.lanes()] and "A1" not in [q["id"] for q in p.lanes()]
 
 
 def source_view(p):
     with_film(p)
     press = p.page.keyboard.press
-    p.js("()=>c.seek(4)")
+    p.seek(4)
     press("f")
     p.f.wait_for_function("c.srcRef.current&&c.srcRef.current.readyState>1&&Math.abs(c.srcRef.current.currentTime-3)<.02")  # q plays 2 s in at 3 s
     now = lambda: p.js("c.srcRef.current.currentTime")  # noqa: E731
@@ -651,7 +847,7 @@ def source_view(p):
     assert abs(p.js("c.dur()") - length - 1.5) < .02 and abs(p.starts()["r"] - before["r"] - 1.5) < .02 and p.starts()["t"] == before["t"]
     p.undo()
     assert p.starts() == before
-    p.js("()=>c.seek(4)")
+    p.seek(4)
     press(".")
     assert p.js("c.dur()") == length and p.starts()["r"] == before["r"]
     p.undo()
@@ -661,13 +857,13 @@ def source_view(p):
     press("Escape")
     p.page.wait_for_timeout(250)
     assert p.f.locator("[data-source]").count() == 0
-    p.js("()=>c.seek(4)")
+    p.seek(4)
     press("f")
     assert abs(p.js("c.state.srcView.in") - 2) < .02, "in and out stay with the footage"
 
 
 def shuttle(p):
-    press, t = p.page.keyboard.press, lambda: p.js("c.tNow")
+    press, t = p.page.keyboard.press, lambda: p.js("c.state.t")
     p.page.mouse.click(*p.middle(p.head("A2").locator("[data-name]")))
     press("l")
     assert p.js("c.state.playing")
@@ -689,7 +885,7 @@ def shuttle(p):
     assert t() < still
     press("Space")
     assert not p.js("c.state.shut||c.state.playing")
-    p.js("()=>c.seek(.3)")
+    p.seek(.3)
     press("j")
     p.page.wait_for_timeout(600)
     assert t() == 0 and not p.js("c.state.shut"), "it stops at the start"
@@ -711,7 +907,7 @@ def own_shortcuts(p):
     p.page.wait_for_timeout(250)
     assert p.f.get_by_role("dialog", name="Shortcuts").count() == 0
     p.select("a")
-    p.js("()=>c.seek(1)")
+    p.seek(1)
     snap, count = p.js("c.state.snap"), len(p.js("c.state.clips"))
     press("s")
     assert len(p.js("c.state.clips")) == count, "the old key is free"
@@ -724,7 +920,7 @@ def own_shortcuts(p):
     assert again == dict(split=["N"], snap=[])
 
 
-CHECKS = [trims_equal_the_agents, trim_tools, split_keeps_the_animation, groups, source_view, shuttle, own_shortcuts, keyframes, track_headers, solo_is_for_listening, locked_tracks_refuse, sync_follows_ripples, scrolls_together]
+CHECKS = [trims_equal_the_agents, linked_trims_equal_the_agents, trim_tools, together_from_the_timeline, split_keeps_the_animation, groups, source_view, shuttle, own_shortcuts, keyframes, track_headers, solo_is_for_listening, locked_tracks_refuse, sync_follows_ripples, scrolls_together]
 
 if __name__ == "__main__":
     ffmpeg = shutil.which("ffmpeg")
@@ -736,7 +932,7 @@ if __name__ == "__main__":
         with_film.url = "data:video/webm;base64," + base64.b64encode(film.read_bytes()).decode()
     with sync_playwright() as play:
         browser = play.chromium.launch(headless=True, channel="msedge", args=["--disable-features=IsolateSandboxedIframes", "--disable-site-isolation-trials"])
-        for check in CHECKS:
+        for check in [q for q in CHECKS if len(sys.argv) < 3 or q.__name__ in sys.argv[2:]]:
             panel = Panel(browser)
             check(panel)
             panel.shot(check.__name__)
