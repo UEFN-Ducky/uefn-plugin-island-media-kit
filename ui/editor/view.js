@@ -68,7 +68,7 @@ window.IMKViewMixin=Base=>class extends Base{
     const list=isT?GA:GP,ga=s.ga||{},confirms=list.map((l,i)=>{const on=!!ga[i];return{label:l,mark:on?'✓':'',bg:on?ACC:'var(--input-bg)',border:on?ACC:'var(--border-light)',onClick:()=>this.setState(st=>({ga:{...st.ga,[i]:!st.ga[i]}}))}});
     const allConf=list.every((l,i)=>ga[i]),autoOk=autoChecks.every(c=>c.bg===OK),canExport=!!progClips.length&&(s.exportKind!=='prores'||(autoOk&&allConf))&&!s.rendering,fails=autoChecks.filter(c=>c.bg!==OK).length;
     const done=ex[s.vMode];
-    const ek=s.exportKind||'prores',DELIV={'16:9':'1920×1080','9:16':'1080×1920','1:1':'1080×1080','4:5':'1080×1350'},resLabel=this.resDims(this.exportRes()).join('×'),specRows=(ek==='mp4'?[['File type','MP4'],['Codec','H.264 + AAC'],['Resolution',resLabel],['Frame rate','Native source'],['Audio','AAC stereo · −14 LUFS'],['Use','Share anywhere · not the Discover master']]:ek==='webm'?[['File type','WebM'],['Codec','VP9 + Opus'],['Resolution',resLabel],['Use','Review copy']]:[['Length','15–30 s'],['File type','MOV'],['Codec','ProRes 422 HQ'],['Resolution',resLabel],['Frame rate','Native source'],['Audio','Uncompressed stereo'],['Use','Epic Discover trailer / gameplay master']]).map(([k,vv])=>({k,v:vv}));
+    const ek=s.exportKind||'prores';
     const TL=(glyph,label,fn,title,on)=>({glyph,label,onClick:fn,title,bg:on?ACC:'transparent',color:on?'var(--fg-inverse)':'var(--fg-dim)'});
     const [cvW,cvH]=ASPECTS[s.aspect||'16:9']||ASPECTS['16:9'];
     const IMG=[['Landscape · art + logo','1920×1080','landLogo'],['Landscape · art only','1920×1080','landArt'],['Portrait · art + logo','1440×1920','portLogo'],['Portrait · art only','1440×1920','portArt'],['Island name logo','1440×608 PNG','logo']];
@@ -139,7 +139,7 @@ window.IMKViewMixin=Base=>class extends Base{
       modeBlurb:isT?"15–30s, General Audience-safe to qualify for the Hero carousel and Epic's Picks.":'One unedited take of real gameplay with UI. No cuts, overlays or outside audio.',
       rangeLabel:tc(A)+' → '+tc(B)+'  ('+plen.toFixed(1)+'s)',recordWebM:this.recordWebM,cantRecord:!clips.length||!!s.recording,recLabel:s.recording?'Recording… '+Math.round(s.recProg||0)+'%':'Render WebM preview',
       hasRec:!!s.recUrl,recUrl:s.recUrl||'',recFile:(isT?'trailer':'gameplay')+'_preview.webm',
-      specRows,outFile:this.outFile(),
+      outFile:this.outFile(),
       formatOpts:seg([['prores','ProRes MOV'],['mp4','MP4'],['webm','WebM']],ek,k=>{if(!this.state.rendering)this.setState({exportKind:k})}),
       resOpts:seg(RESOLUTIONS,this.exportRes(),k=>{if(!this.state.rendering)this.setState({exportRes:k})}),
       formatNote:ek==='prores'?'Epic Discover master: ProRes 422 HQ, uncompressed audio.':ek==='mp4'?'Plays everywhere: Discord, socials, YouTube, your phone.':'Small review copy for sharing a draft.',
