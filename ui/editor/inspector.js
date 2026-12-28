@@ -115,7 +115,7 @@ window.IMKInspectorMixin=Base=>class extends Base{
   applyFilter(v){const c=this.selClip();if(!c||this.kindOf(c)==='audio'){this.toast('Select a video or image clip first');return}this.setPicked(v)}
   // The right side: the settings of the selected clip, by tab.
   inspectorVals(s,{media,clips,lanes,dur,isT,sc,scKind,scM,fxTiles,trTiles,anTiles,outTiles}){
-    const GR={exp:'linear-gradient(90deg,var(--bg-hover),var(--fg))',con:'linear-gradient(90deg,var(--fg-dim),var(--fg))',sat:'linear-gradient(90deg,var(--blue),var(--green))',temp:'linear-gradient(90deg,var(--amber),var(--blue),var(--amber))'};
+    const GR={exp:'linear-gradient(90deg,var(--bg-hover),var(--fg))',con:'linear-gradient(90deg,var(--fg-dim),var(--fg))',sat:'linear-gradient(90deg,var(--blue),var(--green))',temp:'linear-gradient(90deg,var(--blue),var(--fg-dim),var(--amber))'};
     let rightBlocks=[],rTabs=[],rightTitle='Properties',rightKey='none';
     if(sc){
       // S(label, key, slider from, to, step, shown = stored x mult, unit, default, track colour, {limits, flip, part, also}: see numOf)

@@ -84,7 +84,7 @@ const TEXTP=[{id:'title',name:'Title',text:'YOUR ISLAND',font:'Geist',weight:900
 const FONTS=[['Geist','Geist'],['Bungee','Bungee'],['Anton','Anton'],['Geist Mono','Mono']];
 const fontCss=f=>f==='Geist Mono'?"'Geist Mono', monospace":"'"+(f||'Geist')+"', sans-serif";
 const BLENDS=[['source-over','Normal'],['multiply','Multiply'],['screen','Screen'],['overlay','Overlay'],['lighten','Lighten'],['darken','Darken'],['difference','Difference'],['color-dodge','Color dodge']];
-const COLORS=['var(--fg-inverse)','var(--bg)','var(--amber)','var(--red)','var(--green)','var(--amber)','var(--amber)'];
+const COLORS=['var(--fg-inverse)','var(--bg)','var(--amber)','var(--red)','var(--green)','var(--blue)'];// only colors an export knows: COLOR_KEYS in backend/render/context.py
 const RING='0 0 0 2px var(--accent)';
 const RT={adjust:['◑','Adjust'],effects:['✦','Effects'],fade:['◢','Fade'],transition:['⇄','Transition'],speed:['»','Speed'],audio:['♪','Audio'],transform:['⤢','Transform'],text:['T','Text']};
 const LT=[['media','▦','Media'],['voice','🎙','Voice-over'],['motion','◈','Motion'],['text','T','Text'],['effects','✦','Effects'],['transitions','⇄','Transitions'],['filters','◐','Filters'],['record','⏺','Record'],['live','📡','Go Live']];
