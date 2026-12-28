@@ -118,18 +118,43 @@ def raster_text(clip, context, width, height, zoom=1., cancel=None):
     return raster_canvas(clip, context, width, height, zoom, cancel)
 
 
+def title_steps(zooms, outline_width):
+    """Which zooms to draw a moving title at: ``[(drawn, [zooms made from it])]``, largest first.
+
+    A frame only ever shrinks a drawing, by a quarter at most. An outline keeps its width while
+    the letters grow, so outlined titles get closer steps: the width stays within 1/8 pixel.
+    """
+    reach = .75 if outline_width<=0 else max(.75,1-.25/outline_width)
+    steps = []
+    for zoom in sorted(set(zooms),reverse=True):
+        if not steps or zoom<steps[-1][0]*reach:
+            steps.append((zoom,[]))
+        steps[-1][1].append(zoom)
+    return steps
+
+
+def _png(image):
+    import io
+    out = io.BytesIO()
+    image.save(out,format="PNG",compress_level=1)
+    return out.getvalue()
+
+
 def prepare_text_resources(request, cache_dir, cancel=None):
     """Prepare local rebuildable RGBA PNG inputs, keyed by immutable text clip IDs.
 
     The graph owns clip fades, opacity, blends and transitions.
-    Animated zoom supplies an output-clock PNG sequence and per-frame identities.
+    Every title is drawn in one Edge run (or comes from an earlier export); animated zoom
+    scales that finished picture into an output-clock PNG sequence with per-frame identities.
     This candidate must pass panel golden comparisons before readiness is claimed.
     """
     import json
-    import os
-    import tempfile
+    from concurrent.futures import ThreadPoolExecutor
+    from fractions import Fraction
     from pathlib import Path
     from ..render.context import canonicalize
+    from .export_canvas import draw_titles, place, title_spec, write_file
+    from .export_timing import clip_window
     clips = [c for c in request["sequence"]["clips"] if c.get("kind")=="text"]
     if not clips:
         return dict(resources={},observations=[])
@@ -141,72 +166,79 @@ def prepare_text_resources(request, cache_dir, cancel=None):
         raise ValueError("Text output size is outside supported bounds.")
     root = Path(cache_dir)
     root.mkdir(parents=True,exist_ok=True)
-    resources = {}
-    for clip in clips:
+
+    def check():
         if cancel and cancel():
             raise InterruptedError("Text preparation cancelled.")
-        if clip.get("effect","none") in ("crash","slow"):
-            from .export_timing import clip_window
-            from fractions import Fraction
-            rate = Fraction(str(request["output"]["fps"]))
-            if rate <= 0:
-                raise ValueError("Text frame rate must be positive.")
-            selected = request.get("range") or {}
-            origin = float(selected.get("start", 0))
-            extent = float(selected.get("duration", max(float(c.get("start",0))+
-                (float(c.get("out",0))-float(c.get("in",0)))/float(c.get("speed",1))
-                for c in request["sequence"]["clips"])-origin))
-            window = clip_window(clip, origin, extent)
-            if window is None:
-                continue
-            duration = window["b"]-window["a"]
-            count = max(1, math.ceil(duration*float(rate)))
-            frames = []
-            key = hashlib.sha256(json.dumps(dict(clip=clip,context=context,width=width,
-                height=height,fps=str(rate),local=window["local"],version=2),
-                sort_keys=True,ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
-            pattern = root / ("text-"+key+"-%06d.png")
-            for index in range(count):
-                local = window["local"]+index/float(rate)
-                zoom = text_zoom(clip, local)
-                image,plan,fonts = raster_text(clip,context,width,height,zoom,cancel)
-                path = root / ("text-"+key+"-%06d.png" % index)
-                fd,tmp = tempfile.mkstemp(prefix="text-",suffix=".png",dir=root)
-                try:
-                    os.close(fd)
-                    image.save(tmp,format="PNG")
-                    if cancel and cancel():
-                        raise InterruptedError("Text preparation cancelled.")
-                    os.replace(tmp,path)
-                finally:
-                    if os.path.exists(tmp):
-                        os.unlink(tmp)
-                frames.append(dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
-                                   local=local,zoom=zoom))
-            resources[clip["id"]] = dict(path=frames[0]["path"],sha256=frames[0]["sha256"],
-                width=width,height=height,layout=plan,font_sha256=fonts,zoom=1.,
-                candidate=True,metrics_basis="output-base",
-                animation=dict(pattern=str(pattern),fps=str(rate),frames=frames,
-                               local_start=window["local"],duration=duration))
+
+    fonts = {}
+    titles = []
+    for clip in clips:
+        check()
+        if clip.get("effect","none") not in ("crash","slow"):
+            titles.append((clip,None,[(title_spec(clip,context,width,height,fonts=fonts),[1.])]))
             continue
-        image,plan,fonts = raster_text(clip,context,width,height,cancel=cancel)
-        key = hashlib.sha256(json.dumps(
-            dict(clip=clip,context=context,width=width,height=height,version=1),
-            sort_keys=True,ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
-        path = root / ("text-"+key+".png")
-        fd,tmp = tempfile.mkstemp(prefix="text-",suffix=".png",dir=root)
-        try:
-            os.close(fd)
-            image.save(tmp,format="PNG")
-            if cancel and cancel():
-                raise InterruptedError("Text preparation cancelled.")
-            os.replace(tmp,path)
-        finally:
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-        resources[clip["id"]] = dict(path=str(path),width=width,height=height,
-            sha256=hashlib.sha256(path.read_bytes()).hexdigest(),layout=plan,
-            font_sha256=fonts,zoom=1.,candidate=True,metrics_basis="output-base")
+        rate = Fraction(str(request["output"]["fps"]))
+        if rate <= 0:
+            raise ValueError("Text frame rate must be positive.")
+        selected = request.get("range") or {}
+        origin = float(selected.get("start", 0))
+        extent = float(selected.get("duration", max(float(c.get("start",0))+
+            (float(c.get("out",0))-float(c.get("in",0)))/float(c.get("speed",1))
+            for c in request["sequence"]["clips"])-origin))
+        window = clip_window(clip, origin, extent)
+        if window is None:
+            continue
+        duration = window["b"]-window["a"]
+        locals_ = [window["local"]+index/float(rate) for index in range(max(1, math.ceil(duration*float(rate))))]
+        clock = [(local,text_zoom(clip,local)) for local in locals_]
+        outline = layout(clip,context,width,height)["outline_width"]
+        steps = [(title_spec(clip,context,width,height,drawn,min(made),fonts),made)
+                 for drawn,made in title_steps([z for _,z in clock],outline)]
+        titles.append((clip,dict(rate=rate,local=window["local"],duration=duration,clock=clock),steps))
+    layers = draw_titles([spec for _,_,steps in titles for spec,_ in steps],cancel,root)
+
+    def write(path, raw):
+        check()
+        write_file(path,raw)
+        return dict(path=str(path),sha256=hashlib.sha256(raw).hexdigest())
+
+    resources = {}
+    # Scaling and packing release the interpreter lock, so a few threads share the frames.
+    with ThreadPoolExecutor(4) as pool:
+        for clip,motion,steps in titles:
+            check()
+            spec = steps[0][0]
+            row = dict(width=width,height=height,layout=spec["plan"],font_sha256=spec["font_sha256"],
+                zoom=1.,candidate=True,metrics_basis="output-base")
+            identity = dict(clip=clip,context=context,width=width,height=height,version=3)
+            if motion:
+                identity.update(fps=str(motion["rate"]),local=motion["local"])
+            key = hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False,
+                allow_nan=False).encode("utf-8")).hexdigest()
+            if not motion:
+                layer = layers[spec["key"]]
+                raw = _png(place(layer.image(),layer,spec,1.,width,height))
+                resources[clip["id"]] = dict(row,**write(root/("text-"+key+".png"),raw))
+                continue
+            clock = motion["clock"]
+            frames = [None]*len(clock)
+            for spec,made in steps:
+                layer = layers[spec["key"]]
+                image = layer.image()
+                def frame(zoom):
+                    # A held zoom is the same picture: made once, written for each of its frames.
+                    check()
+                    raw = _png(place(image,layer,spec,zoom,width,height))
+                    for index,(local,at) in enumerate(clock):
+                        if at==zoom:
+                            frames[index] = dict(write(root/("text-"+key+"-%06d.png" % index),raw),
+                                                 local=local,zoom=zoom)
+                list(pool.map(frame,made))
+            resources[clip["id"]] = dict(row,path=frames[0]["path"],sha256=frames[0]["sha256"],
+                layout=layout(clip,context,width,height,clock[-1][1]),
+                animation=dict(pattern=str(root/("text-"+key+"-%06d.png")),fps=str(motion["rate"]),
+                    frames=frames,local_start=motion["local"],duration=motion["duration"]))
     return dict(resources=resources,observations=[dict(clip_id=cid,candidate=True,
         metrics_basis="output-base",static_zoom="animation" not in resources[cid]) for cid in resources])
 

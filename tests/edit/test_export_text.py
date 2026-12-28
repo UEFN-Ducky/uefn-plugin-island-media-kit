@@ -121,4 +121,103 @@ class ZoomTests(unittest.TestCase):
         self.assertAlmostEqual(b["size"],a["size"]*1.3)
         self.assertEqual(b["outline_width"],a["outline_width"])
 
+class DrawOnceTests(unittest.TestCase):
+    """Titles are drawn together and moved as pictures: how often Edge starts, and what comes out."""
+    def request(self, clips, width=640, height=360, fps="30", duration=1.):
+        ctx=TextTests().context([1])
+        ctx["text_metrics"]=[dict(ctx["text_metrics"][0],clip_id=c["id"]) for c in clips]
+        ctx["fonts"]=[dict(family="Geist",weight=800,style="normal",resource_ids=
+            list(dict.fromkeys(f["id"] for b in font_bundles().values() for f in b["faces"]
+            if f["family"]=="Geist" and int(f["weight"])==800 and f["style"]=="normal")))]
+        return dict(sequence=dict(clips=clips),render_context=ctx,
+            output=dict(width=width,height=height,fps=fps),range=dict(start=0.,duration=duration))
+
+    def clip(self, i, **more):
+        return dict(dict(id="t%d"%i,kind="text",text="Title %d"%i,font="Geist",weight=800,size=56,
+            start=0,speed=1,**{"in":0,"out":1}),**more)
+
+    def prepare(self, request, folder, cancel=None):
+        """The resources and how often Edge started for them."""
+        from unittest.mock import patch
+        from imk_runtime.edit import export_canvas
+        from imk_runtime.edit.export_text import prepare_text_resources
+        with patch("imk_runtime.render.context.canonicalize",return_value=request["render_context"]), \
+             patch.object(export_canvas,"_run",wraps=export_canvas._run) as run:
+            return prepare_text_resources(request,folder,cancel)["resources"],run.call_count
+
+    def test_twenty_titles_start_edge_once(self):
+        import tempfile
+        clips=[self.clip(i,effect=("none","crash","slow")[i%3],outline=(0,2)[i%2]) for i in range(20)]
+        with tempfile.TemporaryDirectory() as folder:
+            made,starts=self.prepare(self.request(clips),folder)
+            self.assertEqual((len(made),starts),(20,1))
+            again,starts=self.prepare(self.request(clips),folder)
+            self.assertEqual(starts,0)
+            self.assertEqual(again,made)
+            changed=clips[:-1]+[dict(clips[-1],text="New words")]
+            self.assertEqual(self.prepare(self.request(changed),folder)[1],1)
+
+    def test_damaged_drawing_is_drawn_again(self):
+        import tempfile
+        from pathlib import Path
+        request=self.request([self.clip(0)])
+        with tempfile.TemporaryDirectory() as folder:
+            made,_=self.prepare(request,folder)
+            stored=next(Path(folder).glob("title-*.layer"))
+            stored.write_bytes(stored.read_bytes()[:-9])
+            again,starts=self.prepare(request,folder)
+            self.assertEqual((again,starts),(made,1))
+
+    def test_big_drawings_continue_in_the_next_run(self):
+        import tempfile
+        from unittest.mock import patch
+        from imk_runtime.edit import export_canvas
+        with tempfile.TemporaryDirectory() as folder, patch.object(export_canvas,"MAX_RUN_BYTES",1):
+            made,starts=self.prepare(self.request([self.clip(i) for i in range(3)]),folder)
+        self.assertEqual((len(made),starts),(3,3))
+
+    def test_moved_picture_matches_a_fresh_drawing(self):
+        import tempfile
+        from PIL import Image,ImageChops,ImageStat
+        from imk_runtime.edit.export_canvas import draw_titles,place,title_spec
+        # Canvas rounds the baseline of small upright text to whole pixels, a moved picture does
+        # not: those may sit half a pixel apart vertically. Rotated and large text is not rounded.
+        looks=[(dict(),True),(dict(outline=4,rot=12),False),(dict(bg="#224466",align="left",ty=.8),True),
+               (dict(glow=True,color="#FFD400",x=20,y=-10),True),(dict(size=300,text="WIDE TITLE",outline=6),False)]
+        clips=[self.clip(i,effect="crash",**look) for i,(look,_) in enumerate(looks)]
+        request=self.request(clips,1280,720,duration=.2)
+        def flat(image):
+            return Image.alpha_composite(Image.new("RGBA",image.size,(40,40,40,255)),image.convert("RGBA")).convert("L")
+        with tempfile.TemporaryDirectory() as folder:
+            made,_=self.prepare(request,folder)
+            pairs=[(clip,rounded,frame,title_spec(clip,request["render_context"],1280,720,frame["zoom"]))
+                   for clip,(_,rounded) in zip(clips,looks)
+                   for frame in made[clip["id"]]["animation"]["frames"][:4:3]]
+            layers=draw_titles([spec for *_,spec in pairs])
+            for clip,rounded,frame,spec in pairs:
+                layer=layers[spec["key"]]
+                fresh=place(layer.image(),layer,spec,spec["zoom"],1280,720)
+                ink=fresh.getchannel("A").point(lambda a:255 if a else 0)
+                with Image.open(frame["path"]) as image:
+                    moved,drawn=flat(image),flat(fresh)
+                def off(dx,dy):
+                    return ImageStat.Stat(ImageChops.difference(ImageChops.offset(moved,dx,dy),drawn),ink).mean[0]
+                with self.subTest(clip=clip["id"],zoom=frame["zoom"]):
+                    self.assertLess(off(0,0),10 if rounded else 5)
+                    for step in [(1,0),(-1,0)]+([] if rounded else [(0,1),(0,-1)]):
+                        self.assertLess(off(0,0),off(*step))
+
+    def test_steps(self):
+        from imk_runtime.edit.export_text import title_steps
+        self.assertEqual(title_steps([1.,1.2,1.3,1.3],0),[(1.3,[1.3,1.2,1.])])
+        zooms=[1+.001*i for i in range(200)]
+        steps=title_steps(zooms,12)
+        self.assertEqual(sorted(z for _,made in steps for z in made),zooms)
+        self.assertTrue(all(12/2*(1-z/drawn)<=.1251 for drawn,made in steps for z in made))
+
+    def test_cancel(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(InterruptedError):
+            self.prepare(self.request([self.clip(0)]),folder,cancel=lambda:True)
+
 if __name__=="__main__": unittest.main()
