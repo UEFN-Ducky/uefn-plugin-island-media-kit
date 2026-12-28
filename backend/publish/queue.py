@@ -17,13 +17,14 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import adapters as ad
 from . import model as m
+from . import services as ad
 
 PREFIX = "export.publish."
 TRIES = 4          # a passing failure is tried this often, then the person decides
 LATE = 15 * 60     # a post this late is not sent by itself any more
 TICK = 60
+SETTLED = 180      # seconds after which "not there" is believed
 
 
 class Busy(Exception):
@@ -58,12 +59,36 @@ class Job:
         stat = Path(self.row["file"]["path"]).stat()
         if (stat.st_size, stat.st_mtime_ns) != self.stat:
             raise m.Refused("The file changed while it was being sent. Nothing was posted.", "file_changed")
-        self.row["attempts"][-1]["asked"] = True
+        self.alive()
+        self.row["attempts"][-1].update(asked=True, asked_at=m.iso(self.now()))
         self.queue.save(self.row)
 
-    def progress(self, part):
+    def note(self, name, value=None):
+        """Remember an id the service gave before the post was out; it is written down at once."""
+        kept = self.row.setdefault("remote", {})
+        if value is not None and kept.get(name) != value:
+            kept[name] = value
+            self.queue.save(self.row)
+        return kept.get(name) or ""
+
+    def now(self):
+        return self.queue.now()
+
+    def since(self):
+        """Posts older than this are not this one."""
+        return m.seconds(self.row["attempts"][0]["started"]) - 300
+
+    def settled(self):
+        """Long enough after the asking that a request still on its way can't change the answer."""
+        asked = self.row["attempts"][-1].get("asked_at")
+        return bool(asked) and self.now() - m.seconds(asked) >= SETTLED
+
+    def alive(self):
         if self.queue.stopped.is_set():
             raise m.Transient("Ducky was closed while sending.")
+
+    def progress(self, part):
+        self.alive()
         self.row["progress"] = round(part, 3)
         self.queue.save(self.row)
 
@@ -215,13 +240,14 @@ class Queue:
             return self.show(self.save(row))
 
     def _not_out(self, row, word):
-        if row["state"] in ("published", "processing", "unknown") or (row["state"] == "scheduled" and row.get("receipt")):
+        if row["state"] in ("published", "processing", "unknown") or (row["state"] in ("scheduled", "needs_user") and row.get("receipt")):
             raise ValueError(f"This post is already with the service and can't be {word} here."
                              if row["state"] != "unknown" else "First find out whether this post went out.")
         if row["state"] == "cancelled":
             raise ValueError("This post was cancelled. Make a new one.")
 
     def _drop_session(self, row):
+        row["remote"] = {}
         if self.get_key("imk_publish_session_" + row["id"]):
             self.set_key("imk_publish_session_" + row["id"], "")
 
@@ -271,7 +297,7 @@ class Queue:
         while one and one not in family:  # what this is a deliberate repeat of
             family.add(one)
             one = parents.get(one)
-        return next((r for r in rows if r["id"] not in family and r["state"] in m.LIVE and m.content_key(r) == key), None)
+        return next((r for r in rows if r["id"] not in family and (r["state"] in m.LIVE or r.get("receipt")) and m.content_key(r) == key), None)
 
     # ── sending ────────────────────────────────────────────
     def send(self, row_id, early=False) -> dict:
@@ -338,8 +364,9 @@ class Queue:
                     file=row["file"]["name"], sha256=row["file"]["sha256"],
                     left_out=ad.left_out(self.adapter(row).validate(row)))
         self._drop_session(row)
-        self._end(row, "published" if source == "person" else "processing", receipt=kept)
-        return row if source == "person" else self._status(row)
+        known = source == "service" and kept["remote_id"]
+        self._end(row, "processing" if known else "published", receipt=kept)
+        return self._status(row) if known else row
 
     # ── finding out ────────────────────────────────────────
     def _reconcile(self, row):
@@ -366,6 +393,10 @@ class Queue:
             row["problem"] = dict(code="missing", text=words)
             return self.save(row)
         row["receipt"].update(changes, checked_at=m.iso(self.now()))
+        if state == "inbox":
+            return self._end(row, "needs_user", words, "finish_there", handoff=self.adapter(row).handoff(row))
+        if state == "failed":  # the service dropped it, so this receipt is for nothing
+            row["receipt"] = None
         seen, wanted = changes.get("visibility"), row.get("privacy")
         if state == "published" and seen and wanted and seen != wanted:
             words = f"It is posted as {seen}, not {wanted}. Change it on the service."
@@ -376,7 +407,8 @@ class Queue:
         with self.hold(row_id) as row:
             if row["state"] == "unknown":
                 self._reconcile(row)
-            elif row["route"] == "direct" and (row.get("receipt") or {}).get("remote_id") and row["state"] in ("processing", "scheduled", "published"):
+            elif row["route"] == "direct" and (row.get("receipt") or {}).get("remote_id") and row["state"] in (
+                    "processing", "scheduled", "published", "needs_user"):
                 self._status(row)
             return self.show(row)
 
@@ -390,10 +422,10 @@ class Queue:
             if posted:
                 if row.get("attempts"):
                     row["attempts"][-1].update(outcome="posted", message="You said it is posted.")
-                self._posted(row, dict(url=str(url or "")), source="person")
+                self._posted(row, dict(row.get("receipt") or {}, url=str(url or "")), source="person")
             else:
                 self._drop_session(row)
-                self._end(row, "failed", "You said it is not posted.", "not_posted")
+                self._end(row, "failed", "You said it is not posted.", "not_posted", receipt=None, handoff=None)
             return self.show(row)
 
     def retry(self, row_id) -> dict:
@@ -401,7 +433,7 @@ class Queue:
         with self.hold(row_id) as row:
             if row["state"] == "unknown":
                 self._reconcile(row)
-            elif row["state"] == "failed" or (row["state"] == "needs_user" and row["route"] == "direct"):
+            elif row["state"] == "failed" or (row["state"] == "needs_user" and row["route"] == "direct" and not row.get("receipt")):
                 row["state"], row["tries"] = "approved", 0
                 self._send(row)
             out = self.show(row)
@@ -431,7 +463,7 @@ class Queue:
             raise ValueError("Only something that is posted can be posted again.")
         row = {**copy.deepcopy(old), "id": uuid.uuid4().hex[:16], "batch": uuid.uuid4().hex[:12], "repost_of": old["id"],
                "created": m.iso(self.now()), "state": "draft", "mode": "now", "at": "", "attempts": [], "receipt": None,
-               "approval": None, "problem": None, "handoff": None, "tries": 0}
+               "approval": None, "problem": None, "handoff": None, "tries": 0, "remote": {}}
         return self.show(self.save(row))
 
     def metrics(self, row_id) -> dict:

@@ -16,7 +16,7 @@ pkg = types.ModuleType("publish_checks")
 pkg.__path__ = [str(Path(__file__).resolve().parents[1])]
 sys.modules["publish_checks"] = pkg
 publish = importlib.import_module("publish_checks.publish")
-ad = importlib.import_module("publish_checks.publish.adapters")
+ad = importlib.import_module("publish_checks.publish.services")
 m = importlib.import_module("publish_checks.publish.model")
 q = importlib.import_module("publish_checks.publish.queue")
 
@@ -138,7 +138,8 @@ def kit(tmp_path):
     data = Data()
 
     def make():
-        tube = ad.YouTube(secrets.get, ad.Http(timeout=5), base=server.base, oauth=server.base + "/token", chunk=4096)
+        tube = ad.YouTube(secrets.get, ad.Http(timeout=5), base=server.base, oauth=server.base + "/token")
+        tube.chunk = 4096
         return q.Queue(data, secrets.get, lambda k, v: secrets.__setitem__(k, v) if v else secrets.pop(k, None),
                        adapters={"youtube": tube}, now=lambda: clock[0], locks=tmp_path / "locks")
 

@@ -1,12 +1,12 @@
 """Posting finished videos: a queue with approval, receipts and no double posts (see queue.py).
 
-Keys are only saved in Settings (``adapters.SECRET_IDS``), never through a tool or panel call.
+Keys are only saved in Settings (``services.SECRET_IDS``), never through a tool or panel call.
 """
 from __future__ import annotations
 
 import threading
 
-from . import adapters, model
+from . import model
 from .queue import Busy, Queue
 
 _LIVE = []
@@ -46,7 +46,8 @@ def build(api, core, actions) -> dict:
             return dict(ok=False, code="invalid_arguments", error=str(exc))
 
     def imk_publish_targets() -> dict:
-        """List where a finished video can be posted: directly (a key is saved) or by hand, and what each allows."""
+        """List where a finished video can be posted: directly (a key is saved) or by hand, what each allows and
+        how far its connection was checked."""
         return guarded(lambda: dict(targets=queue.targets(), modes=model.MODES))
 
     def imk_publish_add(posts=None, project_id: str = "", job_id: str = "", file_path: str = "") -> dict:
