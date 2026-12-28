@@ -380,6 +380,33 @@ class Framing(unittest.TestCase):
             near(seen(5, .75, .45), (255, 0, 0))
             near(seen(5, .75, .6), (0, 0, 0))
 
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_parts_have_no_dark_rim(self):
+        graph = importlib.import_module("versions_checks.render.graph")
+        split = dict(kind="split", ground=False, panes=[dict(src=[.772, 0, .216, .2048], dst=[0, 0, 1, .3]), dict(src=[0, 0, .452201, 1], dst=[0, .3, 1, .7])])
+        inset = dict(kind="inset", ground=False, panes=[dict(src=[.3, 0, .3164, 1], dst=[0, 0, 1, 1]), dict(src=[.6123, .1077, .2, .2], dst=[.4537, .0813, .5, .1571])])
+        with tempfile.TemporaryDirectory() as folder:
+            film = Path(folder) / "white.webm"
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=white:s=1920x1080:r=10:d=1", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libvpx-vp9",
+                            "-crf", "20", "-b:v", "0", "-cpu-used", "8", "-deadline", "realtime", "-colorspace", "bt709", "-color_range", "tv", str(film)], check=True, **QUIET)
+            media = [dict(id="m", kind="video", w=1920, h=1080, duration=1, video_codec="vp9", has_audio=False)]
+            for W, H in ((1080, 1920), (270, 480), (202, 358)):
+                for name, layout, scale in (("split", split, 1), ("split, larger", split, 1.37), ("split, much larger", split, 2.6), ("inset", inset, 1), ("inset, larger", inset, 1.37)):
+                    with self.subTest(name, size=(W, H)):
+                        request = dict(output=dict(width=W, height=H, fps="10", container="mp4"), range=dict(start=0, duration=.2), media=media,
+                                       sequence=dict(clips=[dict(clip("a", "m", 0, 0, 1), fit="cover", layout=layout, scale=scale)], lanes=[dict(id="V1", main=True)]))
+                        plan = graph.compile_graph(request, dict(m=film), sound=False)
+                        run = subprocess.run([FFMPEG, "-v", "error", *plan["input_arguments"], "-filter_complex", plan["filter_complex"] + ";[vout]format=gray[seen]", "-map", "[seen]", "-frames:v", "1", "-f", "rawvideo", "-"],
+                                             capture_output=True, **QUIET)
+                        self.assertEqual(run.returncode, 0, run.stderr[:900])
+                        seen = run.stdout
+                        self.assertEqual(len(seen), W * H)
+                        middle = seen[H // 2 * W + W // 2]
+                        self.assertGreater(middle, 230)
+                        # The darkest pixel anywhere, so no row, column or rim of the part on top is darker.
+                        darkest = min(range(W * H), key=seen.__getitem__)
+                        self.assertLessEqual(middle - seen[darkest], 3, ("row", darkest // W, "column", darkest % W))
+
     def test_no_layout_leaves_an_export_as_it_was(self):
         request = dict(sequence=dict(clips=[clip("a", "m", 0, 0, 1)], lanes=[]), output={}, media=[])
         self.assertIs(reframe.on_frame(request), request)
