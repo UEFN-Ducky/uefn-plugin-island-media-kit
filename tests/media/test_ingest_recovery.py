@@ -67,6 +67,18 @@ class BoundedProbe(unittest.TestCase):
         self.assertTrue(unbounded["ok"])
         self.assertNotIn("-read_intervals", seen["argv"])
 
+    def test_frames_still_missing_where_the_sample_stops_do_not_change_the_rate(self):
+        # Three B-frames: the last P frame is there already, the ones before it are not.
+        times = [i / 30 for i in range(246)] + [248 / 30]
+        rates = []
+        for cut in (True, False):
+            seen = probe._Cadence(cut=cut)
+            for t in times:
+                seen.line("frame|media_type=video|stream_index=0|best_effort_timestamp_time=%.6f" % t)
+            rates.append(seen.fps(0, dict(avg_frame_rate="30/1", r_frame_rate="30/1", time_base="1/15360")))
+        self.assertEqual(rates[0], "30")
+        self.assertNotEqual(rates[1], "30")  # a whole file with such a gap has it for real
+
     def test_stale_runtime_observation_is_refreshed_not_refused(self):
         # With the panel hidden nobody re-runs the bounded runtime probes; the probe does it itself.
         def runner(argv, data, asset, consume, cancel, timeout=60):

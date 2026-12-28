@@ -29,12 +29,22 @@ def nearest(value):
     return min(STANDARD.values(), key=lambda v: (abs(v - fps), v))
 
 
+def steady(value):
+    """The rate a recording is meant to have: whole and broadcast rates as they are, an average in between (a phone's
+    29.83) as the standard one it stands for. No file can hold such an average exactly."""
+    fps = exact(value)
+    if fps.denominator in (1, 1001):
+        return fps
+    near = nearest(fps)
+    return near if abs(near - fps) * 50 <= fps else Fraction(max(1, round(fps)))
+
+
 def output_rate(sources, chosen="", kind="mp4"):
     """The frame rate to export at, as the text ffmpeg takes. ``sources``: the rates of the recordings used.
 
-    One rate among them is kept exactly. Several: the video's own rate when the person chose one, else the highest
+    One rate among them is kept (see ``steady``). Several: the video's own rate when the person chose one, else the highest
     of them, so no recording loses frames. Epic's trailer file refuses several and never changes the rate."""
-    found = {exact(v) for v in sources}
+    found = {steady(v) for v in sources}
     if chosen and chosen not in STANDARD:
         raise ValueError("Choose a frame rate: " + ", ".join(STANDARD) + ".")
     if kind in STRICT:
@@ -61,7 +71,7 @@ def report(clips, media, chosen=""):
             continue
         rates.append(m["fps"])
         rows.append((m, exact(m["fps"])))
-    out = Fraction(output_rate(rates, chosen))
-    return dict(fps=name(out), chosen=chosen, mixed=len(set(rates)) > 1, epic_ok=len({exact(v) for v in rates}) < 2 and (not chosen or not rates or STANDARD[chosen] == exact(rates[0])),
+    out, found = Fraction(output_rate(rates, chosen)), {steady(v) for v in rates}
+    return dict(fps=name(out), chosen=chosen, mixed=len(found) > 1, epic_ok=len(found) < 2 and (not chosen or found <= {STANDARD[chosen]}),
                 sources=[dict(media_id=m["id"], name=m.get("name", ""), fps=name(fps),
-                              effect="kept" if fps == out else "some frames show longer" if fps < out else "some frames are left out") for m, fps in rows])
+                              effect="kept" if steady(fps) == out else "some frames show longer" if fps < out else "some frames are left out") for m, fps in rows])

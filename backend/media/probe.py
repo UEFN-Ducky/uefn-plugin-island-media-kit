@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import threading
 import time
+from collections import deque
 from fractions import Fraction
 from ..render.runtime import _helper, observed_runtime, runtime_status
 from ..render.verifier import _stream_process, _Frames
@@ -24,10 +25,14 @@ def _rational(value):
         return None
 
 
+REORDER = 16  # frames a codec may hold back at most
+
+
 class _Cadence:
-    """Bounded exact observations of decoded presentation timestamps."""
-    def __init__(self):
-        self.rows = {}
+    """Bounded exact observations of decoded presentation timestamps. ``cut``: the reading stops inside the
+    file, where frames that B-frames wait for are still missing, so the last ones do not count."""
+    def __init__(self, cut=False):
+        self.rows, self.cut = {}, cut
 
     def line(self, line):
         if not line.startswith("frame|"):
@@ -36,7 +41,7 @@ class _Cadence:
         if fields.get("media_type") != "video":
             return
         index = int(fields["stream_index"])
-        row = self.rows.setdefault(index, dict(count=0, first=None, last=None, valid=True))
+        row = self.rows.setdefault(index, dict(count=0, first=None, last=None, valid=True, tail=deque(maxlen=REORDER + 1)))
         row["count"] += 1
         try:
             stamp = Fraction(fields["best_effort_timestamp_time"])
@@ -45,6 +50,7 @@ class _Cadence:
             if row["first"] is None:
                 row["first"] = stamp
             row["last"] = stamp
+            row["tail"].append(stamp)
         except (KeyError, ValueError, ZeroDivisionError):
             row["valid"] = False
 
@@ -52,10 +58,13 @@ class _Cadence:
         row = self.rows.get(index, {})
         if not row.get("valid") or row.get("count", 0) < 2:
             return None
-        span = row["last"] - row["first"]
+        last, count = row["last"], row["count"]
+        if self.cut and count > 3 * REORDER:
+            last, count = row["tail"][0], count - REORDER
+        span = last - row["first"]
         if span <= 0:
             return None
-        intervals = row["count"] - 1
+        intervals = count - 1
         measured = Fraction(intervals, 1) / span
         tick = Fraction(_rational(video.get("time_base")) or "0")
         # A declared rate is usable only when decoded timestamps corroborate it.
@@ -109,7 +118,7 @@ def inspect_source(data, asset, cancel=None, runner=None, bounded=False):
         if not pair:
             return dict(ok=False, code="probe_unavailable", error="The managed ffprobe binary is unavailable.")
         frames = _Frames()
-        cadence = _Cadence()
+        cadence = _Cadence(cut=bounded)
         streams, formats = frames.streams, frames.format
         def consume(line):
             frames.line(line)

@@ -273,6 +273,9 @@ class Rates(unittest.TestCase):
         self.assertEqual(rates.output_rate(["24", "30000/1001"]), "30000/1001")
         self.assertEqual(rates.output_rate(["60000/1001", "30", "2983/100"]), "60000/1001")
         self.assertEqual(rates.output_rate(["2983/100", "24"]), "30000/1001")   # a phone's average
+        self.assertEqual(rates.output_rate(["2983/100"]), "30000/1001")   # no MP4 can say 29.83 exactly
+        self.assertEqual(rates.output_rate(["2983/100"], kind="prores"), "30000/1001")
+        self.assertEqual([rates.output_rate([v]) for v in ("144", "15", "14401/100", "1507/100")], ["144", "15", "144", "15"])
         self.assertEqual(rates.output_rate([]), "30")
         self.assertEqual(rates.output_rate(["60", "30"], "24"), "24")
         with self.assertRaises(ValueError):

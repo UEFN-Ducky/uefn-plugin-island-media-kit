@@ -79,6 +79,19 @@ def frame_layers(sequence,time,width,height):
             transition=transition(clip,p,width,height),hold=False))
     return result
 
+def fade(way,at,dur):
+    """A straight fade of the alpha as a list of filters. An export of a part can begin after ``at``: the filter
+    takes no time below zero, so the clock runs ahead for it by whole ticks."""
+    def n(v):
+        return format(float(v),".12g")
+    if way=="in" and at+dur<=0:
+        return []
+    line="fade=t="+way+":st="+n(max(0.,at))+":d="+n(dur)+":alpha=1"
+    if at>=0:
+        return [line]
+    ahead="round("+n(-at)+"/TB)"
+    return ["setpts=PTS+"+ahead,line,"setpts=PTS-"+ahead]
+
 def masked(graph,layer,output,tag,sw,sh,flags,alpha,w,h,fps,extent,start,dur):
     """Multiply the layer's alpha with a plane of sw x sh drawn from an expression (0..1) and scaled up."""
     def n(v):
@@ -157,14 +170,14 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         # Same lookup as static_composite so both paths round identically.
         alpha_chain.append("lut=a='val*"+n(opacity_value)+"'")
     if fi>0:
-        alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(fi)+":alpha=1")
+        alpha_chain+=fade("in",start,fi)
     if fo>0:
-        alpha_chain.append("fade=t=out:st="+n(start+span-fo)+":d="+n(fo)+":alpha=1")
+        alpha_chain+=fade("out",start+span-fo,fo)
     if name in FADING and dur>0 and curve:
         # The fade filter is a straight line: another curve comes from a plane of one grey.
         full_layer=masked(graph,full_layer,prefix+"fe",prefix+"f",2,2,"neighbor",e,w,h,fps,extent,start,dur)
     elif name in FADING and dur>0:
-        alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(dur)+":alpha=1")
+        alpha_chain+=fade("in",start,dur)
     if name=="blurDissolve" and dur>0:
         # Out of focus while it fades in; the panel's 10 px are those of its 1280 px wide preview.
         alpha_chain+=library.focus(prefix+"bd",start,dur,fps,extent,lambda q:(1-q)*10*max(w,h)/1280)
@@ -191,7 +204,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     out_dur=min(float(clip.get("transOutDur",.5)),span) if outro!="none" else 0.
     out_start=start+span-out_dur
     if outro in ("cross","pixelate") and out_dur>0:
-        alpha_chain.append("fade=t=out:st="+n(out_start)+":d="+n(out_dur)+":alpha=1")
+        alpha_chain+=fade("out",out_start,out_dur)
     if outro=="pixelate" and out_dur>0:
         block=pixel_block(w,h); split=out_start+out_dur*.4
         alpha_chain.append("pixelize=w="+str(max(2,block//3))+":h="+str(max(2,block//3))+":enable='between(t,"+n(out_start)+","+n(split)+")'")

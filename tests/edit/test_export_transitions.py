@@ -212,12 +212,13 @@ class RenderTests(unittest.TestCase):
         if done.returncode: raise AssertionError(done.stderr.decode(errors="replace")[-2000:])
         return done.stdout
 
-    def film(self,clips,duration=4.):
-        plan=graphmod.compile_graph(request(clips,duration),self.paths)
+    def film(self,clips,duration=4.,begin=0):
+        ask=request(clips,duration); ask["range"]["start"]=begin; count=round((duration if begin else 4)*FPS)
+        plan=graphmod.compile_graph(ask,self.paths)
         parts=plan["filter_complex"].rsplit(";",1)
-        graph=parts[0]+";[aout]anullsink;["+re.match(r"\[(\w+)\]",parts[1]).group(1)+"]trim=end_frame=120,format=rgb24[vout]"
+        graph=parts[0]+";[aout]anullsink;["+re.match(r"\[(\w+)\]",parts[1]).group(1)+"]trim=end_frame="+str(count)+",format=rgb24[vout]"
         raw=self.run_(["-filter_complex_threads","1",*plan["input_arguments"],"-filter_complex",graph,"-map","[vout]","-an","-f","rawvideo","-pix_fmt","rgb24","pipe:1"])
-        self.assertEqual(len(raw),120*W*H*3)
+        self.assertEqual(len(raw),count*W*H*3)
         return lambda f,x=32,y=24:tuple(raw[(f*W*H+y*W+x)*3:][:3])
 
     def test_dissolve_plays_six_frames_past_the_cut_on_both_sides(self):
@@ -231,6 +232,16 @@ class RenderTests(unittest.TestCase):
             self.assertAlmostEqual(px(f)[2],(60+2*(f-30))*k,delta=3)         # frames 24..29 lie before the second one's in point
         self.assertAlmostEqual(px(53)[0],166,delta=2); self.assertEqual(px(66)[0],0)
         self.assertAlmostEqual(px(66)[2],132,delta=2)
+
+    def test_an_export_can_begin_inside_and_after_a_fade(self):
+        clips=pair(transAlign="",transDur=1)
+        clips[0].update(fadeIn=1.); clips[1].update(fadeOut=1.)
+        whole=self.film(clips)
+        for begin in (.4,1.5,2.5,3.4):  # inside the fade in, after it, inside the dissolve, inside the fade out
+            part=self.film(clips,4-begin,begin); first=round(begin*FPS)
+            for f in range(120-first):
+                for one,other in zip(part(f),whole(first+f)):
+                    self.assertAlmostEqual(one,other,delta=2,msg=(begin,f))
 
     def test_a_centred_push_moves_both_playing_clips(self):
         for way,seen in (("",((8,24),(56,24))),("right",((56,24),(8,24))),("up",((32,6),(32,42))),("down",((32,42),(32,6)))):
