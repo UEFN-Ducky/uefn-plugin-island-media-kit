@@ -16,11 +16,9 @@ import base64
 import collections
 import math
 import socket
-import struct
 import subprocess
 import threading
 import time
-import zlib
 
 try:
     from ..capture import wayland
@@ -344,6 +342,7 @@ class Program:
         self.sinks: list = []
         self.slate = slate(self.w, self.h)
         self.last = self.slate
+        self.sent = None        # the feed the last frame came from
         self.feed = None
         self.fade = None        # (old feed or None, frozen frame, began, seconds)
         self.scene = ""
@@ -354,6 +353,8 @@ class Program:
         self.problem = ""
         self.sounds: dict = {}
         self.on_scene = None    # told the spec of every scene that comes on
+        self.spec = None        # of the last scene that came on
+        self.tuning = threading.Lock()  # one change of sounds at a time
         self.master = Sound(id="master", label="Mix")
         self.sound_on = True
         self.retries = 0
@@ -436,6 +437,10 @@ class Program:
             for gone in (cover, extra, None if span else old):
                 if gone:
                     gone.stop()
+            until = time.monotonic() + 2
+            while self.sent is not feed and not self.privacy and self.running and time.monotonic() < until:
+                time.sleep(.005)  # done means it is going out
+            self.spec = spec
             if self.on_scene:
                 self.on_scene(spec)
             return self
@@ -478,16 +483,28 @@ class Program:
 
     # ── sound ──
     def set_sounds(self, inputs):
-        """Replace the sound inputs (Input objects, not started yet). One made from the same row as a running
-        one is not started: the running one stays, with its level."""
-        old, new = self.sounds, {}
-        for sound in inputs:
-            before = old.get(sound.id)
-            new[sound.id] = before if before and before.row and before.row == sound.row else sound.start()
-        self.sounds = new
-        for sound in old.values():
-            if new.get(sound.id) is not sound:
-                sound.stop()
+        """Replace the sound inputs (Input objects, not started yet). One that listens to the same thing as a
+        running one is not started: the running one goes on and only takes over levels that changed."""
+        levels = ("gain_db", "mute", "delay_ms")
+
+        def what(row):
+            return {k: v for k, v in row.items() if k not in levels} if row else None
+        with self.tuning:
+            old, new = self.sounds, {}
+            for sound in inputs:
+                before = old.get(sound.id)
+                if before is None or not before.row or what(before.row) != what(sound.row) or before.missing:
+                    new[sound.id] = sound.start()
+                    continue
+                for name in levels:
+                    if before.row.get(name) != sound.row.get(name):
+                        setattr(before, name, getattr(sound, name))
+                before.row = sound.row
+                new[sound.id] = before
+            self.sounds = new
+            for sound in old.values():
+                if new.get(sound.id) is not sound:
+                    sound.stop()
 
     def set_level(self, id, gain_db=None, mute=None, delay_ms=None):
         sound = self.master if id == "master" else self.sounds.get(id)
@@ -573,7 +590,7 @@ class Program:
             with self.lock:
                 if self.privacy and feed is not None:  # hidden while this frame was being made
                     frame, pcm = self.slate, bytes(len(pcm))
-                self.last = frame
+                self.last, self.sent = frame, feed
             n += 1
             for sink in list(self.sinks):
                 sink.put(frame, pcm)
@@ -636,23 +653,16 @@ class Program:
         return dict(scene=self.scene, privacy=self.privacy, problem=self.problem, width=self.w, height=self.h,
                     fps=self.fps, sounds=sounds, master=self.master.info())
 
-    def preview(self, width=480) -> str:
-        """The frame that is going out right now, as a small PNG data address."""
-        np = _numpy()
-        step = max(1, self.w // max(64, int(width)))
-        raw = np.frombuffer(self.last, dtype=np.uint8)
-        w, h, luma = self.w, self.h, self.w * self.h
-        y = raw[:luma].reshape(h, w)[::step, ::step].astype(np.float32)
-        rows, cols = (np.arange(y.shape[0]) * step) // 2, (np.arange(y.shape[1]) * step) // 2
-        u = raw[luma:luma + luma // 4].reshape(h // 2, w // 2)[rows][:, cols].astype(np.float32) - 128
-        v = raw[luma + luma // 4:].reshape(h // 2, w // 2)[rows][:, cols].astype(np.float32) - 128
-        y = (y - 16) * 1.164
-        rgb = np.stack([y + 1.793 * v, y - 0.213 * u - 0.533 * v, y + 2.112 * u], axis=-1)
-        rgb = np.clip(rgb, 0, 255).astype(np.uint8)
-        lines = np.concatenate([np.zeros((rgb.shape[0], 1), np.uint8), rgb.reshape(rgb.shape[0], -1)], axis=1).tobytes()
-
-        def part(name, data):
-            return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
-        png = (b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", rgb.shape[1], rgb.shape[0], 8, 2, 0, 0, 0))
-               + part(b"IDAT", zlib.compress(lines, 1)) + part(b"IEND", b""))
-        return "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    def picture(self, width=640) -> str:
+        """The frame that is going out right now, as a small JPEG data link; "" when it can't be made."""
+        width = min(int(width), self.w) // 2 * 2
+        try:
+            made = subprocess.run(
+                [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "yuv420p",
+                 "-s", "%dx%d" % (self.w, self.h), "-i", "pipe:0", "-vf",
+                 "scale=%d:-2:in_range=tv:out_range=pc:in_color_matrix=bt709:out_color_matrix=bt601,format=yuvj420p" % width,
+                 "-frames:v", "1", "-q:v", "3", "-f", "mjpeg", "pipe:1"],
+                input=bytes(self.last), capture_output=True, timeout=10, creationflags=NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return "data:image/jpeg;base64," + base64.b64encode(made.stdout).decode("ascii") if made.stdout else ""

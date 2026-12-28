@@ -86,23 +86,32 @@ def clean_sounds(rows) -> list[dict]:
     return out
 
 
-def rows_for(saved, spec) -> list[dict]:
-    """The sound inputs while a scene is on. ``saved`` None: the sound of what the scene shows, its app for a
-    window and the desktop for a screen; never a microphone, which has to be picked."""
-    own = spec.get("own_sound") or []
+def rows_for(options, spec) -> list[dict]:
+    """The sound inputs while a scene is on. ``audio`` None: the sound of what the scene shows, its app for a
+    window and the desktop for a screen; never a microphone, which has to be picked (``mic``)."""
+    own, saved, mic = spec.get("own_sound") or [], options.get("audio"), options.get("mic")
     if saved is None:
-        return clean_sounds(own) if audio.WINDOWS else []
-    window = next((r["window"] for r in own if r["kind"] == "app"), "")
-    return [dict(r, window=r.get("window") or window) if r["kind"] == "app" else r for r in saved]
+        rows = clean_sounds(own) if audio.WINDOWS else []
+    else:
+        window = next((r["window"] for r in own if r["kind"] == "app"), "")
+        rows = [dict(r, window=r.get("window") or window) if r["kind"] == "app" else r for r in saved]
+    game = float(options.get("game_gain_db") or 0)
+    rows = [dict(r, gain_db=r["gain_db"] + game) if r["kind"] in ("app", "desktop") else r for r in rows]
+    if mic is not None:
+        rows = [r for r in rows if r["kind"] != "mic"]
+        if mic.get("on"):
+            rows += clean_sounds([dict(id="mic", kind="mic", label="Mic", device=mic.get("device"),
+                                       gain_db=mic.get("gain_db"), mute=mic.get("muted"))])
+    return rows
 
 
-def follow(show, saved):
+def follow(show, options):
     """Give the program its sounds, now and again with every scene."""
     def scene_changed(spec):
-        show.set_sounds(sounds(show.ffmpeg, rows_for(saved, spec)))
+        show.set_sounds(sounds(show.ffmpeg, rows_for(options, spec)))
     show.on_scene = scene_changed
-    if show.feed:
-        scene_changed(show.feed.spec)
+    if show.spec:
+        scene_changed(show.spec)
 
 
 def sounds(ffmpeg, rows) -> list:

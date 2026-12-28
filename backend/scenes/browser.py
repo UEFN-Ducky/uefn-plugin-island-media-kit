@@ -16,7 +16,7 @@ try:
     from ..edit import export_canvas
     from ..stream import program
 except ImportError:
-    from edit import export_canvas
+    from backend.edit import export_canvas
     from stream import program
 
 RATE = 4  # pictures per second handed to ffmpeg; the page itself is drawn every refresh_s

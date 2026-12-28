@@ -6,11 +6,13 @@ a tool or panel call, so they never land in a chat.
 from __future__ import annotations
 
 import threading
+import time
 
 from . import engine, inputs, profiles, program, targets
 
 OPTIONS = "stream.options"
 CONNECT_WAIT = 12.0  # how long Go live waits to say which services really took the stream
+UNSEEN = 15.0  # a preview nobody has asked for this long ends by itself
 
 
 def shutdown() -> int:
@@ -27,14 +29,16 @@ def build(api, core, actions=None) -> dict:
         get_key, set_key = _secrets()
         return targets.Targets(core.data, get_key, set_key)
 
-    lock = threading.Lock()
-    live = {"streamer": None, "preset": None}
+    lock, sound_lock = threading.Lock(), threading.Lock()
+    live = {"streamer": None, "preset": None, "seen": 0.0}
 
     def _options() -> dict:
         saved = core.data.get(OPTIONS)
         saved = saved if isinstance(saved, dict) else {}
         return dict(share=saved.get("share") or "auto", max_kbps=dict(saved.get("max_kbps") or {}),
-                    audio=[dict(a) for a in saved["audio"]] if isinstance(saved.get("audio"), list) else None)
+                    audio=[dict(a) for a in saved["audio"]] if isinstance(saved.get("audio"), list) else None,
+                    mic=dict(saved["mic"]) if isinstance(saved.get("mic"), dict) else None,
+                    game_gain_db=float(saved.get("game_gain_db") or 0))
 
     def _fail(code, text):
         return dict(ok=False, code=code, error=str(text))
@@ -52,7 +56,7 @@ def build(api, core, actions=None) -> dict:
                 show.stop()
             show = program.set_main(program.Program(ffmpeg, p["width"], p["height"], p["fps"], api.log).start())
             show.cover_spec = lambda: inputs.privacy_scene(core, p["width"], p["height"], p["fps"])
-            inputs.follow(show, _options()["audio"])
+            inputs.follow(show, _options())
         try:
             show.switch(spec)
         except RuntimeError:
@@ -100,7 +104,7 @@ def build(api, core, actions=None) -> dict:
                 now["audio"] = None if audio == "auto" else inputs.clean_sounds(audio)
                 show = program.current()
                 if show:
-                    inputs.follow(show, now["audio"])
+                    inputs.follow(show, now)
         except (TypeError, ValueError) as exc:
             return _fail("invalid_arguments", exc)
         if share or max_kbps or audio is not None:
@@ -168,38 +172,87 @@ def build(api, core, actions=None) -> dict:
             return dict(ok=True, stats=streamer.stats(), message="Stream ended.")
 
     def imk_stream_status() -> dict:
-        """Live-stream health: state, fps, bitrate, dropped frames, reconnects, sound levels and, for each
-        target, its state, what it is sent, how far behind it is and why it is down."""
-        streamer = live["streamer"]
+        """Live-stream health: state, fps, upload_kbps, dropped frames, reconnects, sound levels, the microphone
+        (mic, muted) and services: for each its state, bitrate_kbps, health (good, weak, bad), dropped,
+        reconnects and the reason when it is not good."""
+        streamer, mic = live["streamer"], _options()["mic"] or {}
+        sound = dict(mic=(mic.get("device") or "default") if mic.get("on") else "", muted=bool(mic.get("muted")))
         if not streamer:
             show = program.current()
-            return dict(ok=True, state="offline", **({"program": show.info()} if show else {}))
-        return dict(ok=True, preset=live["preset"], **streamer.stats())
+            return dict(ok=True, state="offline", services=[], upload_kbps=0, **sound,
+                        **({"program": show.info()} if show else {}))
+        return dict(ok=True, preset=live["preset"], **sound, **streamer.stats())
 
-    def imk_stream_preview(on=None, preset: str = "1080p30", source=None, overlay=None, width: int = 480) -> dict:
-        """See what viewers get. on=true starts the program without going live (source as in
-        imk_stream_start), on=false ends it; empty returns the current picture and sound levels.
-        The picture is taken from the frames that are sent, not drawn again."""
+    def imk_stream_audio(mic=None, muted=None, mic_gain_db=None, game_gain_db=None) -> dict:
+        """Change the sound of the stream while it runs, or before: mic true (the default microphone), false or
+        a microphone's id or name; muted silences the microphone; mic_gain_db and game_gain_db -60..24, game
+        being the sound of the shared window or screen. Nothing restarts."""
+        with sound_lock:
+            now = _options()
+            row = now["mic"] or dict(on=False, device="", muted=False, gain_db=0.0)
+            try:
+                if mic is not None:
+                    row["on"] = bool(mic)
+                    if isinstance(mic, str):
+                        row["device"] = mic.strip()[:200]
+                        row["on"] = bool(row["device"])
+                    elif mic:
+                        row["device"] = ""
+                if muted is not None:
+                    row["muted"] = bool(muted)
+                if mic_gain_db is not None:
+                    row["gain_db"] = max(-60.0, min(24.0, float(mic_gain_db)))
+                if game_gain_db is not None:
+                    now["game_gain_db"] = max(-60.0, min(24.0, float(game_gain_db)))
+            except (TypeError, ValueError):
+                return _fail("invalid_arguments", "The gains are numbers in dB.")
+            now["mic"] = row
+            core.data.put(OPTIONS, now)
+            show = program.current()
+            if show:
+                inputs.follow(show, now)
+        return dict(ok=True, mic=(row["device"] or "default") if row["on"] else "", muted=row["muted"], mic_gain_db=row["gain_db"],
+                    game_gain_db=now["game_gain_db"], sounds=show.info()["sounds"] if show else [])
+
+    def _forget(show):
+        """End a preview that nobody looks at any more; a stream takes it over instead."""
+        while show.running:
+            time.sleep(.5)
+            with lock:
+                if _on_air():
+                    return
+                if time.monotonic() - live["seen"] > UNSEEN:
+                    show.stop()
+                    return
+
+    def imk_stream_preview(source=None, overlay=None, scene: str = "", preset: str = "1080p30", on=None) -> dict:
+        """picture: a JPEG data link of what viewers get, taken from the frame that goes out. While live that is
+        the last sent frame, whatever source says. Before, it shows source and overlay (as in
+        imk_stream_start) or the saved scene, with sound levels in program; ask again within 15 seconds and
+        it goes on, else it ends by itself. on=false ends it now."""
         with lock:
             try:
+                show, on_air = program.current(), bool(_on_air())
                 if on is False:
-                    show = program.current()
-                    if show and not _on_air():
+                    if show and not on_air:
                         show.stop()
-                    return dict(ok=True, running=bool(_on_air()))
-                show = program.current()
-                if on:
-                    if _on_air():
-                        return _fail("already_live", "The stream is running; change scenes instead.")
-                    if show is None and source is None:
-                        source = {"kind": "screen"}
-                    show = _show(preset, source, overlay, engine.find_ffmpeg())
+                    return dict(ok=True, running=on_air, live=on_air, picture="")
+                live["seen"] = time.monotonic()
+                if scene:
+                    source = dict(kind="scene", name=scene)
+                asked = repr((source, overlay, preset))
+                if not on_air and (source or overlay) and (show is None or live.get("asked") != asked):
+                    before, show = show, _show(preset, source, overlay, engine.find_ffmpeg())
+                    live["asked"] = asked
+                    if show is not before:
+                        threading.Thread(target=_forget, args=(show,), name="imk-stream-preview", daemon=True).start()
                 if show is None:
-                    return dict(ok=True, running=False)
-                return dict(ok=True, running=True, live=bool(_on_air()), image=show.preview(int(width)),
-                            program=show.info())
+                    return dict(ok=True, running=False, live=False, picture="")
+                live["seen"] = time.monotonic()
             except (TypeError, ValueError, RuntimeError) as exc:
                 return _fail("invalid_arguments", exc)
+        return dict(ok=True, running=True, live=on_air, picture=show.picture(), program=show.info())
+    imk_stream_preview.panel_only = True
 
     def imk_stream_privacy(on: bool = True, reason: str = "") -> dict:
         """Hide everything at once: viewers see the privacy scene (or a grey picture) and hear nothing, and
@@ -233,7 +286,7 @@ def build(api, core, actions=None) -> dict:
     # The scenes feature registers these: features.py writes their tools, panel calls and nodes by itself.
     core.stream_extras = dict(imk_stream_options=imk_stream_options, imk_stream_profiles=imk_stream_profiles,
                               imk_stream_preview=imk_stream_preview, imk_stream_privacy=imk_stream_privacy,
-                              imk_stream_level=imk_stream_level)
+                              imk_stream_level=imk_stream_level, imk_stream_audio=imk_stream_audio)
     return dict(imk_stream_targets=imk_stream_targets, imk_stream_target_set=imk_stream_target_set,
                 imk_stream_start=imk_stream_start, imk_stream_stop=imk_stream_stop,
                 imk_stream_status=imk_stream_status)

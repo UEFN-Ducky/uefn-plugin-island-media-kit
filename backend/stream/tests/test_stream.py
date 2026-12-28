@@ -196,7 +196,7 @@ def test_one_drop_leaves_the_rest_alone_and_comes_back(tmp_path):
         a2 = Listener(tmp_path, "a", port=a.port)
         try:
             assert wait_for(lambda: a2.size() > 20_000 and target(s, 0)["state"] == "live", 30), s.errors
-            assert target(s, 1)["reconnects"] == 0 and target(s, 1)["dropped_frames"] == 0
+            assert target(s, 1)["reconnects"] == 0 and target(s, 1)["dropped"] == 0
             assert s.encoder.proc.pid == pid  # nothing was restarted for it
         finally:
             a2.kill()
@@ -212,7 +212,7 @@ def test_separate_encodes_reach_their_own_service(tmp_path):
     try:
         assert wait_for(lambda: (s.stats()["out_time_s"] or 0) > 8, 40), s.errors
         assert s.stats()["encodes"] == 2
-        rates = [target(s, i)["sent_kbps"] for i in (0, 1)]
+        rates = [target(s, i)["bitrate_kbps"] for i in (0, 1)]
         assert 6500 < rates[0] < 11000 and 4000 < rates[1] < 7600, rates
     finally:
         s.stop()
@@ -384,8 +384,8 @@ def test_actions_preview_go_live_and_keep_keys_out_of_logs(tmp_path, monkeypatch
     store["imk_stream_key_custom"] = rx.key  # what Settings' secret field saves
     assert a["imk_stream_targets"]()["targets"][3]["has_key"] and not api.rpcs
     assert a["imk_stream_start"](preset="720p30", source={"kind": "screen", "window": ""})["ok"] is False
-    seen = a["imk_stream_preview"](on=True, preset="720p30", source={"kind": "test"})
-    assert seen["running"] and seen["image"].startswith("data:image/png;base64,")
+    seen = a["imk_stream_preview"](preset="720p30", source={"kind": "test"})
+    assert seen["running"] and seen["picture"].startswith("data:image/jpeg;base64,")
     show = program.current()
     out = a["imk_stream_start"](preset="720p30")  # keeps the previewed scene
     try:

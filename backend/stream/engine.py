@@ -285,6 +285,7 @@ class Destination:
         self.state, self.error = "connecting", ""
         self.reconnects = self.dropped = self.sent = 0
         self.live_since, self.was_live = None, False
+        self.lost_at = None  # when pictures were last left out
         self.rates = collections.deque()
         self.box, self.ready = collections.deque(), threading.Condition()
         self.waiting = True  # for a keyframe
@@ -306,7 +307,7 @@ class Destination:
             if self.box and ts - self.box[0][1] > self.MOST_MS:
                 self.dropped += sum(1 for k, _, _ in self.box if k == rtmp.VIDEO) + (kind == rtmp.VIDEO)
                 self.box.clear()
-                self.waiting = True
+                self.waiting, self.lost_at = True, time.monotonic()
                 return
             self.box.append((kind, ts, data))
             self.ready.notify()
@@ -402,11 +403,23 @@ class Destination:
         span = rates[-1][0] - rates[0][0] if len(rates) > 1 else 0
         live = self.state == "live"
         behind = box[-1][1] - box[0][1] if len(box) > 1 else 0
-        return dict(name=self.name, state=self.state, error="" if live else self.error,
-                    health=self.state if not live else "congested" if behind > 1000 else "good",
-                    video_kbps=self.settings["video_kbps"], sent_kbps=round(sum(b for _, b in rates) * 8 / 1000 / span)
-                    if live and span > 0.5 else 0, buffer_ms=behind, reconnects=self.reconnects,
-                    dropped_frames=self.dropped, live_s=round(time.time() - self.live_since, 1) if live and self.live_since else 0)
+        lost = self.lost_at is not None and time.monotonic() - self.lost_at < 10
+        health, reason = "good", ""
+        if self.state in ("failed", "reconnecting"):
+            health, reason = "bad", self.error or "No connection."
+        elif self.state == "held":
+            health, reason = "weak", "Waits until the picture is shown again."
+        elif self.state == "connecting":
+            health, reason = "weak", "Connecting."
+        elif live and lost:
+            health, reason = "bad", "The upload is too slow: pictures were left out."
+        elif live and behind > 1000:
+            health, reason = "weak", "The upload is %.1f s behind." % (behind / 1000)
+        kbps = round(sum(b for _, b in rates) * 8 / 1000 / span) if live and span > 0.5 else 0
+        return dict(name=self.name, state=self.state, error="" if live else self.error, health=health, reason=reason,
+                    video_kbps=self.settings["video_kbps"], bitrate_kbps=kbps, buffer_ms=behind,
+                    reconnects=self.reconnects, dropped=self.dropped,
+                    live_s=round(time.time() - self.live_since, 1) if live and self.live_since else 0)
 
 
 LIVE: set = set()  # running Streamers, so shutdown() can end them all
@@ -578,7 +591,7 @@ class Streamer:
             health = "degraded"  # some targets are down, the rest are live
         elif behind or (speed is not None and speed < 0.9 and time.time() - self.started_at > 15):
             health = "slow"  # the encoder can't keep up: pick a lower preset
-        elif any(r["health"] == "congested" for r in live):
+        elif any(r["health"] != "good" for r in live):
             health = "congested"  # the upload can't keep up
         else:
             health = "good"
@@ -586,11 +599,11 @@ class Streamer:
         return dict(
             state=state, health=health, uptime_s=round(time.time() - self.started_at, 1),
             reconnects=sum(r["reconnects"] for r in rows), fps=fps, frames=num("frame", int),
-            bitrate_kbps=sum(r["sent_kbps"] for r in rows),
-            dropped_frames=sum(r["dropped_frames"] for r in rows),
+            bitrate_kbps=sum(r["bitrate_kbps"] for r in rows), upload_kbps=sum(r["bitrate_kbps"] for r in rows),
+            dropped_frames=sum(r["dropped"] for r in rows),
             skipped_frames=self.skipped + (encoder.skipped if encoder else 0) + self.show.late,
             encoder=self.encoder_name, encoder_restarts=self.restarts, encodes=len(self.plan["encodes"]),
             upload_needed_kbps=self.plan["upload_needed_kbps"], speed=speed,
-            out_time_s=round(out_us / 1e6, 1) if out_us else None, targets=rows,
+            out_time_s=round(out_us / 1e6, 1) if out_us else None, services=rows, targets=rows,
             recent_errors=list(self.errors[-5:]), program=self.show.info(),
         )

@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+sys.path[:0] = [os.path.abspath(os.path.join(os.path.dirname(__file__), *up)) for up in (("..", ".."), ("..", "..", ".."))]
 from capture import command, session  # noqa: E402
-from edit import export_canvas  # noqa: E402
+from backend.edit import export_canvas  # noqa: E402
 from stream import engine  # noqa: E402
 
 
