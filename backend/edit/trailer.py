@@ -5,13 +5,16 @@ built: ordered sections (hook, features, action montage, end card) with a length
 cut cadence, an energy target, a transition into the section, a text line and the
 picked shots. ``plan`` makes or repairs one from the sequence's media rows; ``apply``
 lays it on the sequence state. Both are pure functions over the video state dict.
+
+A brief with a recipe, or a target above 90 seconds, is planned by transact/longform.py; the
+plan has the same shape (``story`` is set) and is laid out by the same ``apply``.
 """
 from __future__ import annotations
 from copy import deepcopy
 import math
 import random
 import re
-from .presets import CLIP0, EFFECTS, FILTERS, TEXTP
+from .presets import ASPECTS, CLIP0, EFFECTS, FILTERS, TEXTP
 from .export_transitions import TRANSITIONS
 from .timeline import clamp, main_id, new_lane, uid
 
@@ -55,7 +58,7 @@ SLICE_ABOVE = 3.
 # Voice-over lines: about 2.6 spoken words a second; an island code is read digit by digit.
 WORDS_PER_SECOND = 2.6
 SECONDS_PER_DIGIT = .32
-MAX_LINES = 24
+MAX_LINES = 200
 MAX_LINE_TEXT = 400
 
 
@@ -79,7 +82,12 @@ def structure(target, kind="gameplay"):
     return [dict(id=ident, name=name, length=max(.5, length)) for (ident, name, _), length in zip(rows, lengths)]
 
 
-def candidates(state, media_ids=None):
+def flagged(m, a, b):
+    """Whether a stretch of a recording touches a scene marked as not allowed."""
+    return any(sc.get("flag") and float(sc.get("start", 0)) < b and float(sc.get("end", 0)) > a for sc in m.get("scenes") or [])
+
+
+def candidates(state, media_ids=None, slice_seconds=SLICE_SECONDS):
     """Usable shots from the scene rows of analysed video media; GA-flagged and lobby/idle rows are skipped."""
     rows = []
     skipped = dict(flagged=0, idle=0, unanalysed=[])
@@ -110,8 +118,8 @@ def candidates(state, media_ids=None):
             tag = sc.get("tag") or "Scene"
             # Gameplay recordings rarely have hard cuts: a long scene is offered as 3 s slices
             # so a trailer can draw several moments from it instead of one.
-            if b - a > SLICE_ABOVE:
-                count = int(math.ceil((b - a) / SLICE_SECONDS))
+            if b - a > slice_seconds * SLICE_ABOVE / SLICE_SECONDS:
+                count = int(math.ceil((b - a) / slice_seconds))
                 step = (b - a) / count
                 for i in range(count):
                     rows.append(dict(media_id=m["id"], start=round(a + i * step, 3), end=round(a + (i + 1) * step, 3),
@@ -180,9 +188,18 @@ def default_text(section, brief):
     return section["name"].upper()
 
 
+VERTICAL = {"tiktok", "shorts", "youtube shorts", "reels", "instagram reels"}
+
+
 def normalize_brief(brief):
+    from ..transact.recipes import ONE_TAKE, RECIPES, SHORT_TRAILER
     brief = dict(brief or {})
+    recipe = brief.get("recipe") if brief.get("recipe") in RECIPES else None
+    if recipe == ONE_TAKE:
+        brief["video_type"] = "gameplay_video"
     style = dict(brief.get("style") or {})
+    # Only a trailer gets the vivid look unasked.
+    look = "original" if recipe and recipe != SHORT_TRAILER else "vibrant"
     features = brief.get("features") if isinstance(brief.get("features"), list) else []
     models = brief.get("models") if isinstance(brief.get("models"), dict) else {}
     out = dict(
@@ -199,10 +216,23 @@ def normalize_brief(brief):
         island_code=str(brief.get("island_code") or "")[:20],
         style=dict(type=style.get("type") if style.get("type") in STRUCTURES else "gameplay",
                    mood=style.get("mood") if style.get("mood") in MOOD_TRANSITIONS else "hype",
-                   look=style.get("look") if style.get("look") in LOOK_FILTERS else "vibrant"),
+                   look=style.get("look") if style.get("look") in LOOK_FILTERS else look),
         logo_media_id=brief.get("logo_media_id") or None,
         music_media_id=brief.get("music_media_id") or None,
     )
+    # Fields of recipes and longer videos, kept only when they are used.
+    if recipe:
+        out["recipe"] = recipe
+    if isinstance(brief.get("chapters"), list) and brief["chapters"]:
+        out["chapters"] = [c for c in brief["chapters"] if isinstance(c, (str, dict))][:40]
+    for key, limit in (("audience", 200), ("goal", 200), ("language", 40), ("platform", 60)):
+        if brief.get(key):
+            out[key] = str(brief[key])[:limit]
+    aspect = brief.get("aspect") if brief.get("aspect") in ASPECTS else (RECIPES.get(recipe) or {}).get("aspect")
+    if not aspect and out.get("platform", "").strip().lower() in VERTICAL:
+        aspect = "9:16"
+    if aspect:
+        out["aspect"] = aspect
     return out
 
 
@@ -358,6 +388,9 @@ def plan(state, brief=None, target=24., seed=0, media_ids=None, draft=None):
     brief = normalize_brief(brief)
     if brief["video_type"] == "gameplay_video":
         return gameplay_plan(state, brief, target, media_ids, draft)
+    from ..transact import longform
+    if longform.wanted(brief, target, draft):
+        return longform.plan(state, brief, target, seed, media_ids, draft)
     target = number(target, 24., 5., 90.)
     rng = random.Random(int(seed or 0))
     rows, skipped = candidates(state, media_ids)
@@ -399,8 +432,7 @@ def plan(state, brief=None, target=24., seed=0, media_ids=None, draft=None):
                     continue
                 # A shot inside a flagged or skipped scene is dropped even when the draft asks for it.
                 scene = next((r for r in row_index.get(m["id"], []) if r["start"] <= a and b <= r["end"] + 1e-6), None)
-                flagged = any(sc.get("flag") and float(sc.get("start", 0)) < b and float(sc.get("end", 0)) > a for sc in m.get("scenes") or [])
-                if flagged:
+                if flagged(m, a, b):
                     continue
                 kept.append(dict(media_id=m["id"], **{"in": round(a, 3), "out": round(b, 3)}, use=bool(s.get("use", True)),
                                  score=round(scene["score"], 3) if scene else None, tag=(scene or {}).get("tag") or "Scene"))
@@ -410,12 +442,19 @@ def plan(state, brief=None, target=24., seed=0, media_ids=None, draft=None):
                 row["shots"] = kept + pick_shots(rows, row, used, rng, last_media)
             if row["shots"]:
                 last_media = row["shots"][-1]["media_id"]
+        if role == "hook" and d.get("opening") in longform.OPENINGS:
+            row["opening"] = d["opening"]
         result.append(row)
     total = sum(float(s["length"]) for s in result)
     doc = dict(version=1, brief=brief, target=round(total, 1), seed=int(seed or 0), kind=kind,
                 planner=str((draft or {}).get("planner") or "built-in")[:60] if isinstance(draft, dict) else "built-in",
                 sections=result, skipped=dict(flagged=skipped["flagged"], idle=skipped["idle"]),
                 unanalysed=skipped["unanalysed"], candidates=len(rows))
+    footage = longform.Footage(rows)
+    for section in result:
+        for s in section["shots"]:
+            footage.take(s["media_id"], s["in"], s["out"])
+    doc["openings"] = longform.openings(footage, result[0], rng, max(MIN_SHOT, result[0]["cut_every"]))
     if brief["ai_voiceover"]:
         # Lines from the draft (an LLM's, a person's edits) are kept, an empty list included;
         # without any the built-in writer speaks the title, the selling points and the island code.
@@ -466,6 +505,8 @@ def apply(state, plan_doc, make_id=uid):
         state.update(lanes=lanes, clips=clips, inPt=None, outPt=None, vMode="gameplay",
                      target=round(sum((c["out"] - c["in"]) for c in clips), 1) or state.get("target", 30))
         return state
+    story = bool(plan_doc.get("story"))
+    lively = not story or brief.get("recipe") in (None, "island_trailer", "montage", "vertical_short")
     look = FILTER_BY_ID.get(LOOK_FILTERS.get(brief["style"]["look"], "orig"), FILTER_BY_ID["orig"])
     media_by_id = {m["id"]: m for m in state.get("media", [])}
     lanes = [l for l in state.get("lanes", []) if l.get("main")] or [dict(id="V1", main=True, hide=False, mute=False, lock=False)]
@@ -480,12 +521,12 @@ def apply(state, plan_doc, make_id=uid):
         role = section.get("role") or ROLES.get(section.get("id"), "feature")
         if clean and role == "end":
             continue
-        length = number(section.get("length"), 3., .5, 60.)
+        length = number(section.get("length"), 3., .5, 10800. if story else 60.)
         transition = section.get("transition") if section.get("transition") in TRANSITIONS else "none"
         energy = number(section.get("energy"), .5, 0., 1.)
         section_start = t
         if role == "end":
-            title = brief["title"] or "Play now"
+            title = brief["title"] or ("Play now" if lively else "Thanks for watching")
             code = (brief["island_code"] or "").strip()
             logo = media_by_id.get(brief.get("logo_media_id"))
             if logo and logo.get("kind") == "image":
@@ -510,15 +551,18 @@ def apply(state, plan_doc, make_id=uid):
             m = media_by_id[s["media_id"]]
             duration = float(m.get("duration") or 0)
             a = number(s.get("in"), 0., 0., duration or 1e9); b = number(s.get("out"), a + each, 0., duration or 1e9)
-            if b - a < MIN_SHOT:
+            if b - a < MIN_SHOT - 1e-6:
                 b = min(duration or (a + each), a + max(MIN_SHOT, each))
             # Every shot on screen for the planned slice; faster source when the shot is longer than its slice.
-            speed = clamp((b - a) / each, .5, 4.) if each > 0 else 1.
+            # Longer videos and recipes keep every shot at its own speed.
+            speed = 1. if story else clamp((b - a) / each, .5, 4.) if each > 0 else 1.
             c = deepcopy(CLIP0)
             c.update({"id": make_id(), "mediaId": m["id"], "track": main, "start": round(t, 3), "in": round(a, 3), "out": round(b, 3),
                       "speed": round(speed, 3), "trans": transition if i == 0 else "none", "transDur": .35 if i == 0 else .5})
             c.update(look)
-            if energy >= .85:
+            if story and (not lively or i):
+                pass  # one accent at the start of a part at most: a long video full of zooms is tiring
+            elif energy >= .85:
                 c["effect"] = HIGH_ENERGY_EFFECTS[shot_count % len(HIGH_ENERGY_EFFECTS)]
             elif energy >= .5:
                 c["effect"] = MID_ENERGY_EFFECTS[shot_count % len(MID_ENERGY_EFFECTS)]
@@ -570,10 +614,16 @@ def apply(state, plan_doc, make_id=uid):
     if music and music.get("kind") == "audio" and total > 0:
         lane = new_lane(make_id)
         duration = float(music.get("duration") or total)
-        c = deepcopy(CLIP0)
-        c.update({"id": make_id(), "mediaId": music["id"], "track": lane["id"], "start": 0, "in": 0, "out": round(min(duration, total), 3),
-                  "volume": .35 if voice_on else .9, "fadeIn": .4, "fadeOut": min(1.5, total / 4)})
-        clips.append(c)
+        # A long video starts the track again when it ends; a trailer plays it once.
+        at = 0.
+        while at < total - (.5 if at else 0):
+            c = deepcopy(CLIP0)
+            c.update({"id": make_id(), "mediaId": music["id"], "track": lane["id"], "start": round(at, 3) if at else 0, "in": 0, "out": round(min(duration, total - at), 3),
+                      "volume": .35 if voice_on else .9, "fadeIn": .4, "fadeOut": min(1.5, total / 4)})
+            clips.append(c)
+            at += duration
+            if not story or duration < 1:
+                break
         lanes = lanes + [lane]
     for c in clips:
         if c.get("kind") == "text" and not c.get("track"):
@@ -588,6 +638,10 @@ def apply(state, plan_doc, make_id=uid):
     state["lanes"] = lanes
     state["clips"] = clips
     state["inPt"] = None; state["outPt"] = None
+    if brief.get("aspect"):
+        state["aspect"] = brief["aspect"]
+    if story and plan_doc.get("chapters"):
+        state["markers"] = [c["at"] for c in plan_doc["chapters"]]
     state["vMode"] = "trailer"
     state["target"] = round(total, 1) or state.get("target", 24)
     return state

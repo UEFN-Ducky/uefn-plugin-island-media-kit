@@ -50,6 +50,8 @@ function walk(n,scope,where,bad){
   c.setState({atPick:{role:'plan',q:'zzz',at:{left:10,top:null,bottom:20,maxH:300}}});snap('picker no match',c);
   c.setState({atPick:null,atStep:'overview',atMedia:['v1','v2']});await c.atPlanRun();assert.equal(c.state.atStep,'plan',c.state.atError);snap('trailer plan with voice-over',c);
   c.setState({atVoNote:'No voice-over this time.',atPlan:{...c.state.atPlan,skipped:{flagged:2,idle:1}}});snap('plan with notes',c);
+  c.setState({atPlan:{...c.state.atPlan,openings:[{id:'action',name:'Straight into the action',current:true,shots:[]},{id:'reveal',name:'Reveal the place',current:false,shots:[]}]}});snap('plan with openings',c);
+  c.setState({atStep:'video',atRecipe:'tutorial',atTarget:300});snap('a recipe with chapters',c);
   // an empty project
   ({c}=boot());await c.openAutoTrailer({kind:'trailer',newSeq:true});for(const step of ['footage','audio','overview'])c.setState({atStep:step}),snap('empty '+step,c);
   // gameplay video

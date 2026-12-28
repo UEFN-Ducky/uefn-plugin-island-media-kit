@@ -6,6 +6,10 @@ const STEPS=[['video','Video'],['artwork','Artwork'],['footage','Footage'],['aud
 const STYLE=[['atType','Type',[['discover','Discover (Epic)'],['gameplay','Gameplay'],['cinematic','Cinematic'],['short','Short']]],
   ['atMood','Mood',[['hype','Hype'],['chill','Chill'],['epic','Epic'],['funny','Funny']]],
   ['atLook','Look',[['vibrant','Vibrant'],['cinema','Cinema'],['warm','Warm'],['night','Night'],['noir','Noir'],['dream','Dream'],['original','Original']]]];
+// Kinds of video beyond the short trailer: the recipes in backend/transact/recipes.py [id, name, usual seconds].
+const RECIPES=[['montage','Montage or sports highlight',60],['youtube','Long-form YouTube',480],['vertical_short','Vertical short',30],['podcast','Podcast or interview',600],['tutorial','Tutorial or course',300],
+  ['product','Product demo or ad',45],['documentary','Documentary',600],['explainer','Explainer or data story',180],['animated_short','Original animated short',90],['recap','Event, family or travel recap',120],
+  ['visualizer','Music visualizer',180],['live_vod','Live to VOD',1200],['localization','Localization set',60]];
 const STYLE_NAMES={discover:'Discover (Epic)',gameplay:'Gameplay',cinematic:'Cinematic',short:'Short',hype:'Hype',chill:'Chill',epic:'Epic',funny:'Funny',vibrant:'Vibrant',cinema:'Cinema',warm:'Warm',night:'Night',noir:'Noir',dream:'Dream',original:'Original look'};
 const TRANS_FALLBACK=[['none','None'],['cross','Crossfade'],['dipBlack','Dip to black'],['dipWhite','Dip to white'],['wipe','Wipe'],['slide','Slide']];
 const ROLE_COLOR={hook:'var(--accent)',feature:'var(--blue)',montage:'var(--amber)',end:'var(--green)',take:'var(--accent)'};
@@ -30,7 +34,7 @@ window.IMKWizardMixin=Base=>class extends Base{
     const media=s.media||[],vids=media.filter(m=>m.kind==='video'&&!m.demo),cur=(s.clips||[]).filter(c=>c.track===this.mainId());
     const longest=(vids.slice().sort((a,b)=>(b.duration||0)-(a.duration||0))[0]||{}).id||'';
     this.setState({atOpen:true,atStep:'video',atVisited:{video:true},atBusy:'',atError:'',atKind:kind,atNewSeq:o.newSeq===true||cur.length>0,
-      atTitle:s.atTitle??(s.projName||''),atIdea:s.atIdea??'',atCode:s.atCode??'',atType:s.atType||'gameplay',atMood:s.atMood||'hype',atLook:s.atLook||'vibrant',atTarget:s.atTarget||24,
+      atTitle:s.atTitle??(s.projName||''),atIdea:s.atIdea??'',atCode:s.atCode??'',atType:s.atType||'gameplay',atMood:s.atMood||'hype',atLook:s.atLook||'vibrant',atTarget:s.atTarget||24,atRecipe:s.atRecipe||'',atChapters:s.atChapters||'',
       atGpMedia:s.atGpMedia&&vids.some(m=>m.id===s.atGpMedia)?s.atGpMedia:longest,atGpStart:s.atGpStart||0,atGpLen:s.atGpLen||30,
       atMusic:s.atMusic&&media.some(m=>m.id===s.atMusic&&m.kind==='audio'&&!m.vo)?s.atMusic:'',atLogo:s.atLogo??((media.find(m=>m.kind==='image'&&/logo/i.test(m.name||''))||{}).id||''),
       atMedia:s.atMedia&&s.atMedia.length?s.atMedia.filter(id=>vids.some(m=>m.id===id)):vids.map(m=>m.id),
@@ -170,7 +174,15 @@ window.IMKWizardMixin=Base=>class extends Base{
     return{title,cur,note,top:top.filter(o=>match(o.name,o.sub)),rows:rows.filter(o=>match(o.name,o.sub,o.group))}}
 
   // ---- plan and Create
-  atBrief(){const s=this.state,gp=s.atKind==='gameplay_video';return{video_type:s.atKind,title:s.atTitle||'',idea:s.atIdea||'',island_code:s.atCode||'',style:{type:s.atType||'gameplay',mood:s.atMood||'hype',look:s.atLook||'vibrant'},
+  // A recipe or a length above 90 s: chapters, normal speed, no Discover limits.
+  atPickRecipe=id=>()=>this.setState({atRecipe:id,atLongOn:false,atTarget:id?RECIPES.find(r=>r[0]===id)[2]:24});
+  atLong(){const s=this.state;return s.atKind!=='gameplay_video'&&(!!s.atRecipe||!!s.atLongOn||+s.atTarget>90)}
+  atKindName(){const s=this.state;return s.atKind==='gameplay_video'?'gameplay':(RECIPES.find(r=>r[0]===s.atRecipe)||[])[1]||'trailer'}
+  // Another opening of the plan: only the hook's shots change.
+  atOpening=id=>()=>this.setState(s=>{const plan=s.atPlan,o=((plan&&plan.openings)||[]).find(x=>x.id===id);if(!o)return null;
+    const len=+o.shots.reduce((n,x)=>n+x.out-x.in,0).toFixed(3);
+    return{atPlan:{...plan,openings:plan.openings.map(x=>({...x,current:x.id===id})),sections:plan.sections.map(q=>q.role==='hook'?{...q,opening:id,shots:o.shots.map(x=>({...x})),...(plan.story?{length:len}:{})}:q)}}});
+  atBrief(){const s=this.state,gp=s.atKind==='gameplay_video',recipe=gp?'':(s.atRecipe||''),chapters=this.atLong()?String(s.atChapters||'').split('\n').map(x=>x.trim()).filter(Boolean):[];return{video_type:s.atKind,...(recipe?{recipe}:{}),...(chapters.length?{chapters}:{}),title:s.atTitle||'',idea:s.atIdea||'',island_code:s.atCode||'',style:{type:recipe?'gameplay':(s.atType||'gameplay'),mood:s.atMood||'hype',look:s.atLook||'vibrant'},
     music_media_id:gp?null:(s.atMusic||null),voice_media_id:null,logo_media_id:s.atLogo||null,gameplay_media_id:s.atGpMedia||null,gameplay_start:+s.atGpStart||0,
     ai_voiceover:!gp&&!!s.atAiVo,voice:s.atVoiceId||'',models:{plan:s.atPlanner||'',script:s.atScriptModel||'',images:gp?'none':(s.atImgModel||'')}}}
   atPlanRun=async seed=>{const s=this.state;if(s.atBusy)return;const gp=s.atKind==='gameplay_video';
@@ -179,7 +191,7 @@ window.IMKWizardMixin=Base=>class extends Base{
     this.setState({atBusy:'Preparing footage…',atError:'',atPick:null,atPlaying:null});
     try{const missing=gp?[]:chosen.filter(m=>!m.scenes||!m.scenes.length);
       if(missing.length){this.setState({atBusy:'Finding the best moments in '+plural(missing.length,'clip')+'…'});const ok=await IMK.jobs.analyze(this,missing.map(m=>m.id));if(!ok)throw Error('Scene analysis did not complete.')}
-      const brief=this.atBrief(),ids=chosen.map(m=>m.id),target=gp?(+s.atGpLen||30):(s.atTarget||24),useSeed=seed??(s.atSeed||1);let draft=null;
+      const brief=this.atBrief(),ids=chosen.map(m=>m.id),target=gp?(+s.atGpLen||30):(+s.atTarget||24),useSeed=seed??(s.atSeed||1);let draft=null;
       if(s.atPlanner){this.setState({atBusy:'Asking '+(s.atPlanner==='default'?'Ducky’s default model':this.atModelName(s.atPlanner,s.atPlannerName))+' for a plan…'});draft=await IMK.trailer.draft(this,brief,target,ids,s.atPlanner==='default'?'':s.atPlanner)}
       this.setState({atBusy:gp?'Placing the take…':'Picking shots…'});let plan=await IMK.trailer.plan(this,brief,target,useSeed,ids,draft),voNote='';
       if(brief.ai_voiceover){const write=IMK.voice&&IMK.voice.writeLines;
@@ -203,15 +215,15 @@ window.IMKWizardMixin=Base=>class extends Base{
   atVoText=i=>e=>{const v=e.target.value;this.setState(s=>({atPlan:{...s.atPlan,voiceover:(s.atPlan.voiceover||[]).map((l,j)=>j===i?{...l,text:v}:l)}}))};
   atVoRemove=i=>()=>this.setState(s=>({atPlan:{...s.atPlan,voiceover:(s.atPlan.voiceover||[]).filter((l,j)=>j!==i)}}));
   atBuild=async()=>{const s=this.state;if(s.atBusy||!s.atPlan)return;const gp=s.atKind==='gameplay_video';this.setState({atBusy:'Creating the video…',atError:''});
-    try{const name=(s.atTitle||'').trim()?(s.atTitle.trim()+(gp?' · gameplay':' · trailer')):'';const r=await IMK.trailer.build(this,s.atPlan,{newSequence:!!s.atNewSeq,name});
+    try{const name=(s.atTitle||'').trim()?(s.atTitle.trim()+' · '+this.atKindName()):'';const r=await IMK.trailer.build(this,s.atPlan,{newSequence:!!s.atNewSeq,name});
       this.setState({atOpen:false,atBusy:'',atPlan:null,tab:'video'});this.toast((gp?'Gameplay video':'Trailer')+' created · '+(r.clips||0)+' clip'+(r.clips===1?'':'s')+' · '+(+(r.duration||0)).toFixed(1)+' s. Everything stays editable.');this.tNow=0;this.setState({t:0},()=>this.zoomFit())}
     catch(e){this.setState({atBusy:'',atError:errText(e)})}};
 
   // ---- AI agent: the whole video, as a chat the person watches
   atAgentGo=async()=>{const s=this.state;if(s.atBusy)return;const gp=s.atKind==='gameplay_video';
     const chosen=(s.media||[]).filter(m=>m.kind==='video'&&!m.demo&&(gp?m.id===s.atGpMedia:(s.atMedia||[]).includes(m.id)));if(!chosen.length){this.setState({atError:'Pick footage first.',atStep:'footage'});return}
-    const brief={...this.atBrief(),media_ids:chosen.map(m=>m.id),target:gp?(+s.atGpLen||30):(s.atTarget||24)},gw=(s.atImgGateways||[]).find(g=>g.id===s.atImgModel);
-    const name=(s.atTitle||'').trim()?(s.atTitle.trim()+(gp?' · gameplay':' · trailer')):'';
+    const brief={...this.atBrief(),media_ids:chosen.map(m=>m.id),target:gp?(+s.atGpLen||30):(+s.atTarget||24)},gw=(s.atImgGateways||[]).find(g=>g.id===s.atImgModel);
+    const name=(s.atTitle||'').trim()?(s.atTitle.trim()+' · '+this.atKindName()):'';
     this.setState({atBusy:'Starting the AI agent…',atError:''});
     try{await IMK.agent.start(this,{job:'make_video',brief,model:s.atPlanner==='default'?'':s.atPlanner,name,gateway_id:gp||!gw?'':gw.id});
       this.setState({atOpen:false,atBusy:'',atPlan:null,tab:'video'});this.toast('The AI agent is making your video. Its chat is open; this panel updates as it works.')}
@@ -224,19 +236,21 @@ window.IMKWizardMixin=Base=>class extends Base{
     const b=plan&&plan.brief;if(!b){this.toast('This video was not made with Generate video. Use Generate video to make one.');return}
     const st=b.style||{},kind=b.video_type==='gameplay_video'?'gameplay_video':'trailer';
     await this.openAutoTrailer({kind,newSeq:true});
-    this.setState({atTitle:b.title||s.atTitle||'',atIdea:b.idea||'',atCode:b.island_code||'',atType:st.type||'gameplay',atMood:st.mood||'hype',atLook:st.look||'vibrant',atTarget:+plan.target||s.atTarget||24,
+    this.setState({atTitle:b.title||s.atTitle||'',atIdea:b.idea||'',atCode:b.island_code||'',atType:st.type||'gameplay',atMood:st.mood||'hype',atLook:st.look||'vibrant',atTarget:+plan.asked||+plan.target||s.atTarget||24,atRecipe:RECIPES.some(r=>r[0]===b.recipe)?b.recipe:'',atChapters:(b.chapters||[]).map(x=>typeof x==='string'?x:(x&&x.title)||'').filter(Boolean).join('\n'),
       ...(b.music_media_id?{atMusic:b.music_media_id}:{}),...(b.logo_media_id?{atLogo:b.logo_media_id}:{}),atAiVo:!!b.ai_voiceover,...(b.voice?{atVoiceId:b.voice}:{}),
       atVisited:{video:true,artwork:true,footage:true,audio:true,overview:true},atStep:'overview'})};
 
   // ---- every value the wizard markup binds to
   atView(){const s=this.state;if(!s.atOpen)return{atOpen:false};
-    const gp=s.atKind==='gameplay_video',clean=!gp&&s.atType==='discover',step=s.atStep||'video',order=STEPS.map(x=>x[0]),idx=Math.max(0,order.indexOf(step)),visited=s.atVisited||{};
+    const gp=s.atKind==='gameplay_video',recipe=gp?'':(s.atRecipe||''),long=this.atLong(),clean=!gp&&!recipe&&s.atType==='discover',step=s.atStep||'video',order=STEPS.map(x=>x[0]),idx=Math.max(0,order.indexOf(step)),visited=s.atVisited||{};
     // Voice-over lines (audio rows with m.vo) belong to the Voice-over panel, not the music choice.
     const media=s.media||[],vids=media.filter(m=>m.kind==='video'&&!m.demo),audio=media.filter(m=>m.kind==='audio'&&!m.demo&&!m.vo),o=s.out||{},sel=s.atMedia||[];
     const stepper=STEPS.map(([id,label],i)=>{const cur=id===step,seen=!!visited[id]&&id!=='plan';return{num:String(i+1),label,cls:cur?'cur':seen?'seen':'',title:seen&&!cur?'Go to '+label:'',onClick:seen&&!cur?()=>this.atGo(id):()=>{}}});
     const kinds=[['trailer','Trailer','✦','15–30 seconds of your best moments. Pick the type Discover (Epic) for the Hero carousel and Epic’s Picks: Epic wants a clean picture without text, logo or end card. The other types are for sharing.'],
       ['gameplay_video','Gameplay video','▶','One unedited take of real gameplay with the game’s own sound, the way Epic asks for it in Discover.']].map(([id,label,icon,sub])=>({label,icon,sub,cls:s.atKind===id?'on':'',onClick:()=>this.setState({atKind:id})}));
-    const styleGroups=STYLE.map(([key,label,opts])=>({label,pills:opts.map(([id,l])=>({label:l,cls:s[key]===id?'on':'',onClick:()=>this.setState({[key]:id})}))}));
+    const recipes=[['','Island trailer'],...RECIPES].map(([id,label])=>({label,cls:recipe===id?'on':'',onClick:this.atPickRecipe(id)}));
+    // Type and Mood shape the short trailer; a recipe brings its own parts.
+    const styleGroups=STYLE.filter(([key])=>!recipe||key==='atLook').map(([key,label,opts])=>({label,pills:opts.map(([id,l])=>({label:l,cls:s[key]===id?'on':'',onClick:()=>this.setState({[key]:id})}))}));
 
     // footage cards: the video itself (poster frame, muted hover play or frame scrub), m:ss, status, add / remove
     const status=m=>{const linked=m.source_kind==='linked';if(linked&&m.ingest_status==='failed')return 'Not processed';if(linked&&m.ingest_status!=='ready')return 'Processing…';if(m.scenes&&m.scenes.length)return plural(m.scenes.length,'moment')+' found';return 'Ready'};
@@ -274,8 +288,8 @@ window.IMKWizardMixin=Base=>class extends Base{
 
     // overview
     const firstFrame=((gp?gpMedia:chosen[0])||{}).frames,heroSrc=o.landArt||s.src||o.landLogo||(firstFrame&&firstFrame[0])||'';
-    const lenLabel=gp?(s.atGpLen||30)+' s, starting at '+clock(+s.atGpStart||0):(s.atTarget||24)+' seconds';
-    const creates=s.atNewSeq?(title?'New video “'+title+(gp?' · gameplay':' · trailer')+'”':'A new video'):'The current, empty video';
+    const lenLabel=gp?(s.atGpLen||30)+' s, starting at '+clock(+s.atGpStart||0):+s.atTarget>90?clock(+s.atTarget)+' min':(s.atTarget||24)+' seconds';
+    const creates=s.atNewSeq?(title?'New video “'+title+' · '+this.atKindName()+'”':'A new video'):'The current, empty video';
     const strip=(gp?(gpMedia?[gpMedia]:[]):chosen),thumbs=strip.slice(0,strip.length>4?3:4).map(m=>{const f=(m.frames||[])[0];return{img:pic(f),text:f?'':'▶'}});if(strip.length>4)thumbs.push({img:'none',text:'+'+(strip.length-3)});
 
     // plan
@@ -286,7 +300,7 @@ window.IMKWizardMixin=Base=>class extends Base{
       shots:(q.shots||[]).map((x,i)=>{const m=this.atMd(x.media_id)||{},frames=m.frames||[],fi=frames.length?Math.min(frames.length-1,Math.floor((x.in/(m.duration||1))*frames.length)):-1;
         return{thumb:fi>=0?pic(frames[fi]):'none',at:clock(x.in),label:m.name||'?',cls:x.use?'':'skip',useLabel:x.use?'✓ Use':'Skipped',useCls:x.use?'on':'',onUse:this.atUse(q.id,i),onSwap:this.atSwap(q.id,i)}})}});
     const takeSec=sections0.find(q=>q.role==='take'),take=takeSec&&takeSec.shots[0],takeM=take?this.atMd(take.media_id)||{}:{};
-    const skipped=plan.skipped||{},warn=[skipped.flagged?skipped.flagged+' flagged moment'+(skipped.flagged>1?'s were':' was')+' skipped (not allowed in UEFN trailers)':'',skipped.idle?skipped.idle+' lobby / idle scene'+(skipped.idle>1?'s':'')+' skipped':''].filter(Boolean).join(' · ');
+    const skipped=plan.skipped||{},warn=[skipped.flagged?skipped.flagged+' flagged moment'+(skipped.flagged>1?'s were':' was')+' skipped (not allowed in UEFN trailers)':'',skipped.idle?skipped.idle+' lobby / idle scene'+(skipped.idle>1?'s':'')+' skipped':'',...(plan.missing||[]).map(m=>'“'+m.name+'” is '+m.seconds+' s short of footage')].filter(Boolean).join(' · ');
     const secName=id=>(sections0.find(q=>q.id===id)||{}).name||'';
     const voLines=(plan.voiceover||[]).map((l,i)=>({time:stamp(l.at),section:secName(l.section_id)||'—',text:l.text||'',onText:this.atVoText(i),onRemove:this.atVoRemove(i)}));
     const shotCount=sections0.reduce((n,q)=>n+(q.shots||[]).filter(x=>x.use).length,0);
@@ -306,7 +320,7 @@ window.IMKWizardMixin=Base=>class extends Base{
       atDragOver:this.atDragOver,atDragLeave:this.atDragLeave,atDrop:this.atDrop,atDragging:!!s.atDrag&&this.atDropStep(),atDropText:dropText,atOnScroll:this.atOnScroll,
       // video
       atKinds:kinds,atTitle:s.atTitle||'',atOnTitle:this.atField('atTitle'),atIdea:s.atIdea||'',atOnIdea:this.atField('atIdea'),atCode:s.atCode||'',atOnCode:this.atField('atCode'),atStyleGroups:styleGroups,
-      atTarget:String(s.atTarget||24),atTargetLabel:(s.atTarget||24)+' s',atOnTarget:this.atField('atTarget'),atGpLen:String(s.atGpLen||30),atGpLenLabel:(s.atGpLen||30)+' s',atOnGpLen:this.atField('atGpLen'),
+      atRecipes:recipes,atIsLong:long,atIsShort:!long,atChapters:s.atChapters||'',atOnChapters:this.atField('atChapters'),atMakeLong:()=>this.setState({atTarget:300,atLongOn:true}),atTarget:String(s.atTarget===''?'':s.atTarget||24),atTargetLabel:(s.atTarget||24)+' s',atOnTarget:this.atField('atTarget'),atGpLen:String(s.atGpLen||30),atGpLenLabel:(s.atGpLen||30)+' s',atOnGpLen:this.atField('atGpLen'),
       // artwork
       atAssets:assets,atGoThumbs:()=>this.setState({atOpen:false,atPick:null,atPlaying:null,tab:'thumbs'}),
       atHasEndImg:!!logoSrc,atNoEndImg:!logoSrc,atEndImg:pic(logoSrc),atEndText:code||title||'Play now',atEndTitle:title||'Play now',atEndCode:code,
@@ -324,9 +338,9 @@ window.IMKWizardMixin=Base=>class extends Base{
       atNoMusic:{cls:!s.atMusic?'on':'',on:!s.atMusic,onPick:this.atPickMusic('')},atMusicCards:musicCards,atNoAudio:!audio.length,atAddMusic:this.atAddMusic,atStopAudio:this.atStopAudio,
       atAiVo:!gp&&!!s.atAiVo,atAiVoCls:s.atAiVo?'on':'',atToggleAiVo:this.atToggleAiVo,atVoiceLabel:voiceLabel,atChooseVoice:this.atChoose('voice'),atVoiceOpen:pick&&pick.role==='voice'?'open':'',atScriptRole:[scriptRole],atOpenVoicePanel:this.atOpenVoicePanel,
       // overview
-      atKindLabel:gp?'Gameplay video':'Trailer',atHeroImg:pic(heroSrc),atHeroCls:heroSrc?'':'blank',atHeroTitle:title||'Untitled island',atHasIdea:!!(s.atIdea||'').trim(),atHasCode:!!code,
-      atHeroChips:gp?[{label:'One take'},{label:'Game sound'}]:[s.atType,s.atMood,s.atLook].map(k=>({label:STYLE_NAMES[k]||k})),
-      atMakeRows:[['Video',gp?'Gameplay video':'Trailer'],['Length',lenLabel],['Frame','16:9 · 1920×1080'],['Creates',creates]].map(([k,v])=>({k,v})),atPlanCta:s.atBusy?'Working…':s.atPlanner?'✦ Start the AI agent ›':'Plan my video ›',atOverviewGo:s.atPlanner?this.atAgentGo:this.atNext,atPlanNote:s.atPlanner?'A chat opens where you watch the agent work. Every change shows in this panel and can be undone.':'You review the plan before anything is created.',
+      atKindLabel:gp?'Gameplay video':recipe?this.atKindName():'Trailer',atHeroImg:pic(heroSrc),atHeroCls:heroSrc?'':'blank',atHeroTitle:title||'Untitled island',atHasIdea:!!(s.atIdea||'').trim(),atHasCode:!!code,
+      atHeroChips:gp?[{label:'One take'},{label:'Game sound'}]:(recipe?[s.atLook]:[s.atType,s.atMood,s.atLook]).map(k=>({label:STYLE_NAMES[k]||k})),
+      atMakeRows:[['Video',gp?'Gameplay video':recipe?this.atKindName():'Trailer'],['Length',lenLabel],['Frame',recipe==='vertical_short'?'9:16 · 1080×1920':'16:9 · 1920×1080'],['Creates',creates]].map(([k,v])=>({k,v})),atPlanCta:s.atBusy?'Working…':s.atPlanner?'✦ Start the AI agent ›':'Plan my video ›',atOverviewGo:s.atPlanner?this.atAgentGo:this.atNext,atPlanNote:s.atPlanner?'A chat opens where you watch the agent work. Every change shows in this panel and can be undone.':'You review the plan before anything is created.',
       atSumThumbs:thumbs,atHasSumThumbs:thumbs.length>0,atSumFootage:gp?(gpMedia?gpMedia.name+' · starts at '+clock(+s.atGpStart||0):'No recording picked'):chosen.length?plural(chosen.length,'video')+' · '+clock(chosenLen)+' of footage':'No videos picked',
       atSumMusic:gp?'The game’s own sound':musicMedia?musicMedia.name:'No music',atSumVo:gp?'No added voice (Epic’s rule)':s.atAiVo?'AI voice-over · '+(voice?voice.label||voice.id:'default voice'):'No AI voice-over',
       atSumLogoImg:pic(gp?'':logoSrc),atSumLogoGlyph:!gp&&logoSrc?'':'T',atSumLogo:gp?'No overlays in gameplay videos':clean?'No text, logo or end card (Epic’s rule)':logoMedia?logoMedia.name+' on the end card':'Title and code on the end card',
@@ -336,6 +350,7 @@ window.IMKWizardMixin=Base=>class extends Base{
       atHasWarn:!!warn,atWarn:warn,atSections:sections,atTransOpts:trans,
       atHasTake:!!take,atTakeName:takeM.name||'',atTakeIn:String(take?take.in:0),atTakeLen:String(take?Math.round(take.out-take.in):30),atOnTakeIn:this.atTake('in'),atOnTakeLen:this.atTake('len'),atTakeThumb:pic((takeM.frames||[])[0]),
       atHasVo:voLines.length>0,atVoLines:voLines,atVoCount:plural(voLines.length,'line'),atVoVoice:[plan.voiceover_writer==='built-in'?'Built-in lines':plan.voiceover_writer?'Written by AI':'',voice?'spoken by '+(voice.label||voice.id):''].filter(Boolean).join(' · ').replace(/^s/,'S'),atHasVoNote:!!s.atVoNote,atVoNote:s.atVoNote||'',
+      atHasOpenings:(plan.openings||[]).length>1,atOpenings:(plan.openings||[]).map(x=>({label:x.name,cls:x.current?'on':'',onClick:this.atOpening(x.id)})),
       atRepick:this.atRepick,atBuild:this.atBuild,atCreateLabel:'✦ Create '+(gp?'gameplay video':'trailer'),
       // picker
       atPickOpen:pk.open,atPickPos:pk.pos,atPickTitle:pk.title,atPickQ:pk.q,atPickTop:pk.top,atPickGroups:pk.groups,atPickEmpty:pk.empty,atHasPickNote:!!pk.note,atPickNote:pk.note,

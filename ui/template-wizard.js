@@ -226,7 +226,10 @@ textarea.wz-input{height:auto;min-height:84px;padding:10px 12px;resize:vertical;
               </div>
               <sc-if value="{{ atIsTrailer }}"><div class="wz-sec"><span class="wz-h2">Style</span>
                 <sc-for list="{{ atStyleGroups }}" as="g"><div class="wz-row"><span class="wz-label" style="width:64px">{{ g.label }}</span><sc-for list="{{ g.pills }}" as="q"><button class="wz-pill {{ q.cls }}" sc-camel-on-click="{{ q.onClick }}">{{ q.label }}</button></sc-for></div></sc-for>
-                <div class="wz-row"><span class="wz-label" style="width:64px">Length</span><input class="wz-range" type="range" min="15" max="30" step="1" value="{{ atTarget }}" sc-camel-on-change="{{ atOnTarget }}"><span class="wz-count">{{ atTargetLabel }}</span></div>
+                <div class="wz-row"><span class="wz-label" style="width:64px">Kind</span><sc-for list="{{ atRecipes }}" as="q"><button class="wz-pill {{ q.cls }}" sc-camel-on-click="{{ q.onClick }}">{{ q.label }}</button></sc-for></div>
+                <sc-if value="{{ atIsShort }}"><div class="wz-row"><span class="wz-label" style="width:64px">Length</span><input class="wz-range" type="range" min="15" max="30" step="1" value="{{ atTarget }}" sc-camel-on-change="{{ atOnTarget }}"><span class="wz-count">{{ atTargetLabel }}</span><button class="wz-link" sc-camel-on-click="{{ atMakeLong }}">Make it longer</button></div></sc-if>
+                <sc-if value="{{ atIsLong }}"><div class="wz-row"><span class="wz-label" style="width:64px">Length</span><input class="wz-input sm num" type="number" min="5" max="10800" value="{{ atTarget }}" sc-camel-on-change="{{ atOnTarget }}"><span class="wz-meta">seconds, up to 3 hours</span></div>
+                <label class="wz-field"><span class="wz-label">Chapters</span><textarea class="wz-input" value="{{ atChapters }}" sc-camel-on-change="{{ atOnChapters }}" placeholder="One name per line, in order. Leave it empty for about one a minute."></textarea></label></sc-if>
               </div></sc-if>
               <sc-if value="{{ atIsGameplay }}"><div class="wz-sec"><span class="wz-h2">Length</span>
                 <div class="wz-row"><input class="wz-range" type="range" min="15" max="180" step="5" value="{{ atGpLen }}" sc-camel-on-change="{{ atOnGpLen }}"><span class="wz-count">{{ atGpLenLabel }}</span></div>
@@ -371,6 +374,7 @@ textarea.wz-input{height:auto;min-height:84px;padding:10px 12px;resize:vertical;
             <div class="wz-stack">
               <div class="wz-col"><span class="wz-h2">Your video, part by part</span><span class="wz-meta">Change anything you like, then Create. Nothing is added to your project until you do, and everything stays editable afterwards.</span></div>
               <div class="wz-timeline"><sc-for list="{{ atBar }}" as="p"><div class="wz-seg" style="flex:{{ p.flex }};background:{{ p.bg }};border-color:{{ p.border }}"><span style="font-size:12px;font-weight:800">{{ p.name }}</span><span class="wz-meta" style="font-size:11px">{{ p.len }}</span></div></sc-for></div>
+              <sc-if value="{{ atHasOpenings }}"><div class="wz-row"><span class="wz-label">Opening</span><sc-for list="{{ atOpenings }}" as="q"><button class="wz-pill {{ q.cls }}" sc-camel-on-click="{{ q.onClick }}">{{ q.label }}</button></sc-for></div></sc-if>
               <sc-if value="{{ atHasWarn }}"><div class="wz-note warn">⚠ {{ atWarn }}</div></sc-if>
               <sc-if value="{{ atHasVoNote }}"><div class="wz-note warn">🎙 {{ atVoNote }}</div></sc-if>
               <sc-if value="{{ atHasTake }}"><div class="wz-take"><div class="wz-thumb" style="background-image:{{ atTakeThumb }}"></div><div class="wz-sec" style="gap:10px"><span class="wz-label">{{ atTakeName }}</span>
