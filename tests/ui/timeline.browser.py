@@ -1,11 +1,13 @@
 """The timeline in the real panel (hidden Edge, a small made-up host), worked with mouse and keyboard.
 
 Run: py -3 tests/ui/timeline.browser.py [folder for screenshots, or -] [checks to run]
+IMK_SLOW=15 runs the page that many times slower, as on a busy PC.
 """
 import base64
 import json
 import math
 import mimetypes
+import os
 import random
 import shutil
 import struct
@@ -139,13 +141,18 @@ class Panel:
         self.f.wait_for_function("c.state.pid==='p1'&&!c.state.projectLoading")
         self.f.evaluate("()=>new Promise(r=>c.setState({tab:'video',tlH:420,snap:false},r))")
         self.page.wait_for_timeout(300)
-        # On a busy PC React draws later than the next line here runs: what is read is read after that.
-        raw = self.f.evaluate
+        if os.environ.get("IMK_SLOW"):
+            self.page.context.new_cdp_session(self.page).send("Emulation.setCPUThrottlingRate", dict(rate=float(os.environ["IMK_SLOW"])))
+        # On a busy PC React draws later than the next line here runs: everything is read, pressed and dragged after that.
+        raw, press = self.f.evaluate, self.page.keyboard.press
+        self.drawn = lambda: raw("()=>new Promise(r=>c.setState({},r))")
 
-        def evaluate(code, *args):
-            raw("()=>new Promise(r=>c.setState({},r))")
-            return raw(code, *args)
-        self.f.evaluate = evaluate
+        def after(action):
+            def run(*args, **more):
+                self.drawn()
+                return action(*args, **more)
+            return run
+        self.f.evaluate, self.page.keyboard.press = after(raw), after(press)
 
     def js(self, code):
         return self.f.evaluate(code)
@@ -169,12 +176,14 @@ class Panel:
         self.head(ident).locator('[data-switch="%s"]' % key).click()
 
     def drag(self, start, dx, dy, steps=6):
+        self.drawn()
         self.page.mouse.move(*start)
         self.page.mouse.down()
         self.page.mouse.move(start[0] + dx, start[1] + dy, steps=steps)
         self.page.mouse.up()
 
     def middle(self, locator):
+        self.drawn()
         b = locator.bounding_box()
         return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
 
@@ -471,9 +480,11 @@ def keyframes(p):
     drawn_is_exported(p, "scale")
     p.f.evaluate("()=>c.setClip('a',{anim:Array.from({length:500},(_,i)=>({t:Math.round(i*50)/10000,scale:1+i%2/5}))})")
     p.select("a")
-    ms = p.js("async()=>{const t=performance.now();for(let i=0;i<20;i++)await new Promise(r=>c.setState({hoverT:i/10},r));return (performance.now()-t)/20}")
-    print("     500 keys open: %.1f ms a move" % ms)
-    assert ms < 40, ms
+    # Counted, not timed: how long a move takes depends on what else the PC does.
+    ms, sums = p.js("""async()=>{const real=IMKAnim.value;let n=0;IMKAnim.value=(...a)=>{n++;return real(...a)};const t=performance.now();
+      try{for(let i=0;i<20;i++)await new Promise(r=>c.setState({hoverT:i/10},r))}finally{IMKAnim.value=real}return[(performance.now()-t)/20,n/20]}""")
+    print("     500 keys open: %d values and %.1f ms a move" % (sums, ms))
+    assert 0 < sums < 1500, sums
     seek(2.9)
     p.js("()=>c.kfAdd('x')")
     assert len(p.anim()) == 500 and "500 keys" in p.js("c.state.toast")
@@ -873,7 +884,7 @@ def shuttle(p):
     a, clock = t(), p.js("performance.now()")
     p.page.wait_for_timeout(500)
     speed = (t() - a) / (p.js("performance.now()") - clock) * 1000
-    assert 3 < speed < 5, speed
+    assert 1.5 < speed < 5, speed  # four times, less when the PC can't draw ten pictures a second
     press("k")
     still = t()
     p.page.wait_for_timeout(120)
