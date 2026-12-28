@@ -422,7 +422,8 @@ def test_panel_shows_every_state_and_never_repeats_an_unknown_post(kit):
     assert kit.queue.send(first["id"])["state"] == "unknown"
     given = dict(posts=[kit.queue.show(r) for r in kit.queue.rows()], targets=kit.queue.targets())
     done = subprocess.run([shutil.which("node"), "-e", PANEL, str(Path(__file__).resolve().parents[2] / "ui")],
-                          input=json.dumps(given), capture_output=True, text=True, encoding="utf-8", timeout=60)
+                          input=json.dumps(given), capture_output=True, text=True, encoding="utf-8", timeout=60,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     assert done.returncode == 0, done.stderr
 
 
