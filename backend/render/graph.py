@@ -9,7 +9,7 @@ from .spec import CLIP_DEFAULTS
 from .effects import SUPPORTED_EFFECTS, effect_filters, brightness_filter, effect_graph, gain_graph, TIME_GAIN_EFFECTS
 from .composition import SUPPORTED_BLENDS, composite
 from .theme import color_literal, theme_graph
-from .geometry import zoom_bound, zoom_filter
+from .geometry import MAX_LAYER_PIXELS, visible_part, zoom_bound, zoom_filter
 from ..media.export_audio import compile_audio
 from ..edit.export_transitions import compile_transition, previous_hold, TRANSITIONS
 from ..edit.export_timing import clip_window
@@ -216,8 +216,17 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         bound=1 if baked_text else zoom_bound(c["effect"],length)
         tw=max(1,round(sw*factor*float(c["scale"])*bound))
         th=max(1,round(sh*factor*float(c["scale"])*bound))
-        # RGB stages preserve CSS brightness -> contrast -> saturation order.
+        shift=(0.,0.); resize="scale="+str(tw)+":"+str(th)+":flags=bilinear"
+        if tw>2*w or th>2*h:
+            if not baked_text and not anim and not float(c["rot"]) and (c["effect"] or "none")=="none":
+                (cw,ch,cx,cy),(ow,oh),shift=visible_part(sw,sh,tw,th,w,h,float(c["x"])*w/100,float(c["y"])*h/100,bool(c["flip"]))
+                resize="crop="+str(cw)+":"+str(ch)+":"+str(cx)+":"+str(cy)+":exact=1,scale="+str(ow)+":"+str(oh)+":flags=bilinear"
+            elif tw*th>MAX_LAYER_PIXELS:
+                raise UnsupportedComposition("A clip is scaled to "+str(tw)+"x"+str(th)+", too big to export together with rotation, an animation or an effect. Lower its scale or remove those.")
+        # RGB stages preserve CSS brightness -> contrast -> saturation order. The mixer takes factors up
+        # to 2, so a stronger saturation is reached in equal steps.
         bright=num(c["exp"]); contrast=num(c["con"]); sat=float(c["sat"])
+        sat_steps=math.ceil(math.log2(sat)) if sat>2 else 1; sat**=1/sat_steps
         rr=.213*(1-sat)+sat; rg=.715*(1-sat); rb=.072*(1-sat)
         gr=.213*(1-sat); gg=.715*(1-sat)+sat; gb=.072*(1-sat)
         br=.213*(1-sat); bg=.715*(1-sat); bb=.072*(1-sat)+sat
@@ -229,10 +238,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         filters=[("trim=end=" if seeked else "setpts=PTS-STARTPTS,trim=end=")+num(end),
             "settb=AVTB,setpts=(PTS-"+num(start)+"/TB)/"+num(speed),
             "fps="+str(fps)+":round=up:start_time=0",
-            "scale="+str(tw)+":"+str(th)+":flags=bilinear","format=rgba",
+            resize,"format=rgba",
             exposure_stage,
             "lutrgb=r='clip((val-127.5)*"+contrast+"+127.5,0,255)':g='clip((val-127.5)*"+contrast+"+127.5,0,255)':b='clip((val-127.5)*"+contrast+"+127.5,0,255)'",
-            "colorchannelmixer=rr="+num(rr)+":rg="+num(rg)+":rb="+num(rb)+":gr="+num(gr)+":gg="+num(gg)+":gb="+num(gb)+":br="+num(br)+":bg="+num(bg)+":bb="+num(bb)]
+            ",".join(["colorchannelmixer=rr="+num(rr)+":rg="+num(rg)+":rb="+num(rb)+":gr="+num(gr)+":gg="+num(gg)+":gb="+num(gb)+":br="+num(br)+":bg="+num(bg)+":bb="+num(bb)]*sat_steps)]
         if baked_text:
             filters[:2]=["trim=start=0:duration="+num(b-a),"setpts=PTS-STARTPTS"]
         if held:
@@ -314,7 +323,7 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         graph.append("color=c=black@0:s="+str(w)+"x"+str(h)+":r="+str(fps)+":d="+num(canvas_duration)+",format=rgba"+canvas_clock+"["+blank+"]")
         if affine:
             c={**c,"x":0,"y":0}
-        offset_x,offset_y=num(float(c["x"])*w/100),num(float(c["y"])*h/100)
+        offset_x,offset_y=num(float(c["x"])*w/100+shift[0]),num(float(c["y"])*h/100+shift[1])
         if anim:
             # Output clock -> clip-local seconds for the keyframes.
             clip_clock="(t-"+num(float(c["start"])-origin)+")"

@@ -1,4 +1,27 @@
 """Bounded frame-local geometry: crash/slow zooms, pans, shake and mirror."""
+import math
+
+MAX_LAYER_PIXELS=64_000_000  # one scaled RGBA frame past this (256 MB) is refused with a clear message
+
+def visible_part(sw, sh, tw, th, w, h, dx, dy, flip=False):
+    """What the frame shows of a layer far larger than it: (crop in source pixels, its scaled size, how far
+    its centre sits from the layer's). Scaling only that keeps a 10x zoom as cheap as the frame itself."""
+    def axis(source, target, frame, shift, mirrored):
+        k=target/source
+        low=target/2-frame/2-shift
+        high=low+frame
+        if mirrored:
+            low,high=target-high,target-low
+        a=min(max(0,2*math.floor((low/k-4)/2)),source)
+        b=max(min(source,2*math.ceil((high/k+4)/2)),0)
+        if b-a<2:  # off screen: a sliver that stays off screen
+            a,b=0,min(source,2)
+        centre=(a+b)/2*k-target/2
+        return a,b-a,max(1,round((b-a)*k)),-centre if mirrored else centre
+    x,cw,ow,cx=axis(sw,tw,w,dx,flip)
+    y,ch,oh,cy=axis(sh,th,h,dy,False)
+    return (cw,ch,x,y),(ow,oh),(cx,cy)
+
 PAN_ZOOM=1.1
 PAN_TRAVEL=.04
 SHAKE_AMPLITUDE=.03

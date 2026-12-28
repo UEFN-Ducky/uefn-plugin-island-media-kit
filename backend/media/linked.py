@@ -708,7 +708,7 @@ def build(api, core):
         record=dict(path=str(target),source_stat=_identity(target),sha256=asset["sha256"],asset_ref=asset["id"],media_id=mid)
         data.put("proxy."+mid,record,sensitive=True)
         return record
-    def proxy_transport(job):
+    def proxy_transport(job,wait=True):
         aid=(job.get("result") or {}).get("proxy_asset_ref")
         base=dict(ok=False,url="",asset_ref=aid,source="proxy")
         factory=getattr(api,"media_url",None)
@@ -721,6 +721,10 @@ def build(api, core):
             fresh=False
         if not fresh:
             # Not made on this PC (a teammate's link), or its file went: rebuild it from the team's copy.
+            # wait=False only says so: opening a project never waits for whole videos to be put together.
+            if not wait:
+                waiting=data.get("asset."+str(aid or ""))
+                return dict(base,code="proxy_building" if isinstance(waiting,dict) and waiting.get("status")=="ready" and waiting.get("chunks") else "proxy_pending")
             record=rebuild_proxy(job["media_id"],aid)
             if not record:
                 return dict(base,code="proxy_pending")
@@ -736,6 +740,8 @@ def build(api, core):
             playable=bool(url),sha256=record["sha256"],size=record["source_stat"]["size"])
     def imk_media_ingest_get(job_id=""):
         """Read background ingest stage and progress without waiting; a job orphaned by an app restart is resumed."""
+        return ingest_state(job_id)
+    def ingest_state(job_id="",wait=True):
         try:
             job=data.get("ingest."+core.safe_id(job_id))
             if not job: return dict(ok=False,code="not_found")
@@ -747,8 +753,9 @@ def build(api, core):
             if (job.get("result") or {}).get("source_stat") is not None:
                 job["result"]["source_stat"]=lossless_source_stat(job["result"]["source_stat"])
             return dict(ok=True,item=job,original_transport=transport,
-                proxy_transport=proxy_transport(job))
+                proxy_transport=proxy_transport(job,wait=wait))
         except Exception: return dict(ok=False,code="ingest_unavailable")
+    core.ingest_state=ingest_state  # panel_open.py: every linked video of a project in one call
     def imk_media_ingest_retry(project_id="",media_id=""):
         """Requeue a failed or stalled linked-media ingest for one media row; the original is read again in place."""
         try:

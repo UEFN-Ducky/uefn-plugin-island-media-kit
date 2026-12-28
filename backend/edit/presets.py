@@ -78,7 +78,12 @@ PROPERTY_RANGES = {
  'opacity':[0,1,.01], 'fadeIn':[0,3,.1], 'fadeOut':[0,3,.1], 'transDur':[.1,2,.05], 'transOutDur':[.1,3,.05],
  'speed':[.25,4,.05], 'volume':[0,1,.01], 'scale':[.25,3,.01], 'x':[-50,50,.5],
  'y':[-50,50,.5], 'rot':[-180,180,1], 'size':[16,220,1], 'outline':[0,16,1], 'ty':[.05,.95,.01]}
-SPEED_PRESETS = [.5,1,1.5,2,4]
+# What a typed (or an agent's) value may be: the real ends, past the sliders. ui/logic.js LIMITS is the same table.
+PROPERTY_LIMITS = {
+ 'speed':[.05,100], 'volume':[0,10], 'scale':[.01,10], 'x':[-500,500], 'y':[-500,500], 'rot':[-3600,3600],
+ 'fadeIn':[0,600], 'fadeOut':[0,600], 'transDur':[.05,60], 'transOutDur':[.05,60], 'exp':[0,5], 'con':[0,5], 'sat':[0,8],
+ 'temp':[-250,250], 'opacity':[0,1], 'size':[4,2000], 'outline':[0,200], 'ty':[-1,2]}
+SPEED_PRESETS = [.25,.5,1,1.5,2,4,8,16]
 def presets():
-    return deepcopy(dict(VK=VK,SK=SK,CLIP0=CLIP0,ASPECTS=ASPECTS,EFFECTS=EFFECTS,TRANS=TRANS,
+    return deepcopy(dict(PROPERTY_LIMITS=PROPERTY_LIMITS,VK=VK,SK=SK,CLIP0=CLIP0,ASPECTS=ASPECTS,EFFECTS=EFFECTS,TRANS=TRANS,
                          FILTERS=FILTERS,OUTROS=OUTROS,TEXTP=TEXTP,FONTS=FONTS,BLENDS=BLENDS,COLORS=COLORS,GA=GA,GP=GP,HUES=HUES,PROPERTY_RANGES=PROPERTY_RANGES,SPEED_PRESETS=SPEED_PRESETS))

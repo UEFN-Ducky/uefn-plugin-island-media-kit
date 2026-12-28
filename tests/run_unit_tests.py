@@ -20,6 +20,14 @@ def main():
     for path in sorted((ROOT / "tests" / "ui").glob("*.test.cjs")):
         result = subprocess.run(["node", str(path)], cwd=ROOT)
         failed = failed or result.returncode != 0
+    # The real panel in a hidden Edge, where Playwright is installed.
+    try:
+        import playwright  # noqa: F401
+    except ImportError:
+        print("SKIP panel-speed.browser.py: no Playwright")
+    else:
+        result = subprocess.run([sys.executable, str(ROOT / "tests" / "ui" / "panel-speed.browser.py")], cwd=ROOT)
+        failed = failed or result.returncode != 0
     return int(failed)
 
 if __name__ == "__main__":

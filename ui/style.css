@@ -11,3 +11,59 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border-radius:50%;bac
 ::-webkit-scrollbar-thumb{background:var(--border-light);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
 ::-webkit-scrollbar-thumb:hover{background:var(--muted);background-clip:padding-box}
 ::-webkit-scrollbar-button,::-webkit-scrollbar-corner{display:none;width:0;height:0;background:transparent}
+
+/* Motion. An element with data-anim plays its way in when it appears; .imk-leave (set by <sc-if leave> in
+   interpreter.js for LEAVE_MS) plays its way out. translate and scale are their own properties here, so an
+   element's transform and the fixed dialogs inside a page are left alone. */
+:root{--imk-ease:cubic-bezier(.2,.8,.2,1);--imk-out:cubic-bezier(.4,0,1,1)}
+.imk-leave{pointer-events:none}
+[data-anim=menu]{animation:imk-menu-in .17s var(--imk-ease);transform-origin:top center}
+.imk-leave[data-anim=menu]{animation:imk-menu-out .15s var(--imk-out) forwards}
+[data-anim=bar]{animation:imk-bar-in .18s var(--imk-ease)}
+.imk-leave[data-anim=bar]{animation:imk-bar-out .15s var(--imk-out) forwards}
+[data-anim=toast]{animation:imk-toast-in .22s var(--imk-ease)}
+.imk-leave[data-anim=toast]{animation:imk-toast-out .16s var(--imk-out) forwards}
+[data-anim=page]{animation:imk-page-in .22s var(--imk-ease)}
+[data-anim=screen]{animation:imk-fade-in .18s ease-out}
+[data-anim=swap]{animation:imk-page-in .18s var(--imk-ease)}
+[data-anim=left]{animation:imk-left-in .2s var(--imk-ease)}
+.imk-leave[data-anim=left]{animation:imk-left-out .16s var(--imk-out) forwards}
+[data-anim=right]{animation:imk-right-in .2s var(--imk-ease)}
+.imk-leave[data-anim=right]{animation:imk-right-out .16s var(--imk-out) forwards}
+[data-anim=shade]{animation:imk-fade-in .16s ease-out}
+[data-anim=shade]>div{animation:imk-dialog-in .22s var(--imk-ease)}
+.imk-leave[data-anim=shade]{animation:imk-fade-out .15s ease-in forwards}
+.imk-leave[data-anim=shade]>div{animation:imk-dialog-out .15s var(--imk-out) forwards}
+.wz-stack{animation:imk-page-in .22s var(--imk-ease)}
+.wz-note,.wz-ask,.wz-err,.wz-busy{animation:imk-bar-in .18s var(--imk-ease)}
+@keyframes imk-fade-in{from{opacity:0}}
+@keyframes imk-fade-out{to{opacity:0}}
+@keyframes imk-menu-in{from{opacity:0;translate:0 -6px;scale:.98}}
+@keyframes imk-menu-out{to{opacity:0;translate:0 -4px;scale:.985}}
+@keyframes imk-bar-in{from{opacity:0;translate:0 -8px}}
+@keyframes imk-bar-out{to{opacity:0;translate:0 -8px}}
+@keyframes imk-toast-in{from{opacity:0;translate:0 12px}}
+@keyframes imk-toast-out{to{opacity:0;translate:0 8px}}
+@keyframes imk-page-in{from{opacity:0;translate:0 6px}}
+@keyframes imk-dialog-in{from{opacity:0;translate:0 14px;scale:.98}}
+@keyframes imk-dialog-out{to{opacity:0;translate:0 8px;scale:.985}}
+/* The side panels slide out from under their rail and push the preview along; their content keeps its width. */
+@keyframes imk-left-in{from{margin-left:-264px;opacity:.3}}
+@keyframes imk-left-out{to{margin-left:-264px;opacity:.3}}
+@keyframes imk-right-in{from{margin-right:-260px;opacity:.3}}
+@keyframes imk-right-out{to{margin-right:-260px;opacity:.3}}
+/* Opening a project: a moving line over the page, so nothing jumps when it takes a moment. A quick open never shows it. */
+.imk-opening{position:relative;height:0;z-index:19}
+[data-anim=opening]{animation:imk-fade-in .15s ease-out .12s backwards}
+.imk-leave[data-anim=opening]{animation:imk-fade-out .15s ease-in forwards}
+.imk-opening-bar{position:absolute;left:0;right:0;top:0;height:2px;overflow:hidden;background:color-mix(in srgb, var(--accent) 22%, transparent)}
+.imk-opening-bar::after{content:'';position:absolute;top:0;bottom:0;width:34%;background:var(--accent);animation:imk-run 1s ease-in-out infinite}
+.imk-opening-text{position:absolute;left:50%;top:12px;translate:-50% 0;background:var(--card);border:1px solid var(--border);border-radius:4px;box-shadow:0 10px 26px color-mix(in srgb, var(--bg) 50%, transparent);padding:7px 12px;font-size:12px;font-weight:600;white-space:nowrap;max-width:calc(100vw - 32px);overflow:hidden;text-overflow:ellipsis}
+@keyframes imk-run{from{left:-34%}to{left:100%}}
+/* Controls answer the pointer. */
+button{transition:background-color .12s ease,color .12s ease,border-color .12s ease,opacity .12s ease,filter .12s ease,scale .08s ease}
+button:active:not(:disabled){scale:.97}
+input,textarea,select{transition:border-color .12s ease,background-color .12s ease}
+[data-clip]{transition:box-shadow .12s ease,opacity .15s ease}
+[data-track]{transition:height .16s var(--imk-ease)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

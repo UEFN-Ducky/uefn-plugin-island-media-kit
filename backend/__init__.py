@@ -174,3 +174,7 @@ def register(api, agent_jobs=True):
     registration = RegistrationAPI()
     for name, fn in agents.build(api, core).items():
         registration.register_panel_rpc(name, fn)
+    # Links for the panel's own pictures: an agent reads projects with imk_project_get.
+    from .media import panel_open
+    for name, fn in panel_open.build(api, core, actions).items():
+        registration.register_panel_rpc(name, fn)

@@ -25,7 +25,7 @@ clip step N made and `"$N.track"` its lane.
   `var(--purple)`, `var(--bg)`), `font` (Geist, Bungee, Anton, Geist Mono), `weight`, `align`,
   `ty` (vertical 0.05–0.95), `bg`, `outline`, `outlineColor`, `glow`, `out` (length; default 3 s).
 - `clip_patch {"clip_id", "patch": {...}}`: `start`, `in`, `out` (source seconds), `speed`
-  (0.25–4), `volume`, `muted`, `fadeIn`, `fadeOut`, `opacity`, `scale` (0.25–3), `x`/`y`
+  (0.05–100; the slider shows 0.25–4), `volume` (0–10, above 1 is gain), `muted`, `fadeIn`, `fadeOut`, `opacity`, `scale` (0.25–3), `x`/`y`
   (−50..50, % of the frame), `rot` (°), `flip`, `fit` (contain/cover), `exp`/`con`/`sat`/`temp`,
   `blend` (source-over, multiply, screen, overlay, lighten, darken, difference, color-dodge),
   `effect`, `trans`, `transDur` (0.1–2), `transOut`, `transOutDur`, `anim`.

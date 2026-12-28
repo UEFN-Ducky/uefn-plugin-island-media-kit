@@ -79,10 +79,10 @@ window.IMKGizmoMixin=Base=>class extends Base{
       const cx=d.box.center[0]+(x-d.x)/100*W,cy=d.box.center[1]+(y-d.y)/100*H;
       if(Math.abs(cx-W/2)<W*SNAP){x+=(W/2-cx)/W*100;this.gzGuides.push('v')}
       if(Math.abs(cy-H/2)<H*SNAP){y+=(H/2-cy)/H*100;this.gzGuides.push('h')}
-      patch.x=Math.round(clamp(x,-50,50)*10)/10;patch.y=Math.round(clamp(y,-50,50)*10)/10;
+      patch.x=Math.round(clamp(x,-500,500)*10)/10;patch.y=Math.round(clamp(y,-500,500)*10)/10;
     }else if(d.mode==='scale'){
       const r0=Math.hypot(d.start[0]-d.box.pivot[0],d.start[1]-d.box.pivot[1])||1,r1=Math.hypot(p[0]-d.box.pivot[0],p[1]-d.box.pivot[1]),k=r1/r0;
-      if(d.text)patch.size=Math.round(clamp(d.size*k,16,220));else patch.scale=Math.round(clamp(d.scale*k,.25,3)*100)/100;
+      if(d.text)patch.size=Math.round(clamp(d.size*k,4,2000));else patch.scale=Math.round(clamp(d.scale*k,.01,10)*100)/100;
     }else{
       const a0=Math.atan2(d.start[1]-d.box.pivot[1],d.start[0]-d.box.pivot[0]),a1=Math.atan2(p[1]-d.box.pivot[1],p[0]-d.box.pivot[0]);
       let deg=d.rot+(a1-a0)*180/Math.PI;deg=((deg+540)%360)-180;

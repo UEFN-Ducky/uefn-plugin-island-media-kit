@@ -93,13 +93,21 @@ class AudioTests(unittest.TestCase):
                         compile_audio(request,{"m":0},SR, bad if where=="extent" else 1)
 
     def test_speed_and_metadata_bounds(self):
-        for speed in (.25,.5,1,2,4):
+        for speed in (.05,.25,.5,1,2,4,8,100):
             request=fixture(); request["sequence"]["clips"][0]["speed"]=speed
             self.assertTrue(compile_audio(request,{"m":0},SR*3,3)["pitch_preserved"])
-        for speed in (0,.24,4.1,float("nan"),float("inf")):
+        for speed in (0,.04,101,float("nan"),float("inf")):
             request=fixture();request["sequence"]["clips"][0]["speed"]=speed
             with self.assertRaises(ValueError): compile_audio(request,{"m":0},SR*3,3)
         request=fixture();request["media"][0].pop("has_audio")
+        with self.assertRaises(ValueError):compile_audio(request,{"m":0},SR*3,3)
+
+    def test_volume_above_one_is_gain(self):
+        request=fixture();request["sequence"]["clips"][0]["volume"]=4
+        graph=";".join(compile_audio(request,{"m":0},SR*3,3)["graph"])
+        self.assertIn("min(4,max(0,4*",graph)
+        self.assertIn("min(1,max(0,0.25))",graph)
+        request["sequence"]["clips"][0]["volume"]=11
         with self.assertRaises(ValueError):compile_audio(request,{"m":0},SR*3,3)
 
     def test_pcm_actual_observations(self):

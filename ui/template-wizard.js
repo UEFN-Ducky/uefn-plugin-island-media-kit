@@ -1,7 +1,7 @@
 /* Generate video wizard markup, spliced into the panel template before it is compiled. Its styles are
    scoped under .imkwz and use only the panel's colour tokens. */
-window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_WIZARD@@',()=>String.raw`<sc-if value="{{ atOpen }}">
-  <div class="imkwz" sc-camel-on-click="{{ atClose }}">
+window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_WIZARD@@',()=>String.raw`<sc-if value="{{ atOpen }}" leave="">
+  <div class="imkwz" data-anim="shade" sc-camel-on-click="{{ atClose }}">
     <style>
 .imkwz{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px;background:color-mix(in srgb, var(--bg) 72%, transparent);backdrop-filter:blur(3px);font-family:var(--font-ui);font-size:13px;color:var(--fg)}
 .imkwz *{box-sizing:border-box}
@@ -410,9 +410,9 @@ textarea.wz-input{height:auto;min-height:84px;padding:10px 12px;resize:vertical;
         <sc-if value="{{ atShowNext }}"><button class="wz-cta" disabled="{{ atIsBusy }}" sc-camel-on-click="{{ atNext }}">{{ atNextLabel }}</button></sc-if>
         <sc-if value="{{ atIsPlan }}"><button class="wz-cta" disabled="{{ atIsBusy }}" sc-camel-on-click="{{ atBuild }}">{{ atCreateLabel }}</button></sc-if>
       </div>
-      <sc-if value="{{ atPickOpen }}">
+      <sc-if value="{{ atPickOpen }}" leave="">
         <div class="wz-pick-veil" sc-camel-on-click="{{ atPickClose }}"></div>
-        <div class="wz-pick" style="{{ atPickPos }}">
+        <div class="wz-pick" data-anim="menu" style="{{ atPickPos }}">
           <div class="wz-pick-head"><span class="wz-pick-title">{{ atPickTitle }}</span><input class="wz-search" value="{{ atPickQ }}" placeholder="Search…" sc-camel-auto-focus="{{ true }}" sc-camel-spell-check="{{ false }}" sc-camel-on-change="{{ atPickQuery }}" sc-camel-on-key-down="{{ atPickKey }}"></div>
           <div class="wz-pick-list">
             <sc-for list="{{ atPickTop }}" as="o"><button class="wz-opt {{ o.cls }}" sc-camel-on-click="{{ o.onClick }}"><span class="wz-col"><span class="wz-oname">{{ o.name }}</span><small>{{ o.sub }}</small></span><b class="wz-ok">{{ o.mark }}</b></button></sc-for>

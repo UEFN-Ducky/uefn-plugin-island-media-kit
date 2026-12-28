@@ -6,6 +6,8 @@ from fractions import Fraction
 from ..render.spec import CLIP_DEFAULTS
 
 SR = 48000
+SPEED = (.05, 100)   # the same ends as PROPERTY_LIMITS in edit/presets.py
+MAX_VOLUME = 10
 
 def _n(value):
     if isinstance(value, bool) or not math.isfinite(float(value)):
@@ -57,11 +59,11 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
         if not m or not lane:
             raise ValueError("Audio clip source or lane is missing.")
         speed = float(c["speed"]); _n(speed)
-        if not .25 <= speed <= 4:
-            raise ValueError("Clip speed is outside .25 through 4.")
+        if not SPEED[0] <= speed <= SPEED[1]:
+            raise ValueError("Clip speed is outside 0.05 through 100.")
         for field in ("start", "in", "out", "volume", "fadeIn", "fadeOut"):
             _n(c[field])
-        if c["out"] <= c["in"] or min(c["start"], c["in"], c["fadeIn"], c["fadeOut"]) < 0 or not 0 <= c["volume"] <= 1:
+        if c["out"] <= c["in"] or min(c["start"], c["in"], c["fadeIn"], c["fadeOut"]) < 0 or not 0 <= c["volume"] <= MAX_VOLUME:
             raise ValueError("Invalid audio clip interval or gain.")
         length = (c["out"] - c["in"]) / speed
         a = max(origin, c["start"])
@@ -101,7 +103,7 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
             gain += "*min(1,max(0,(n/48000+" + _n(row["local"]) + ")/" + _n(c["fadeIn"]) + "))"
         if c["fadeOut"]:
             gain += "*min(1,max(0,(" + _n(row["length"]-row["local"]) + "-n/48000)/" + _n(c["fadeOut"]) + "))"
-        gain = "min(1,max(0," + gain + "))"
+        gain = "min(" + _n(max(1, c["volume"])) + ",max(0," + gain + "))"
         filters = ["atrim=start=" + _n(row["source_start"]) + ":end=" + _n(row["source_end"]),
             "asetpts=PTS-STARTPTS", "aresample=48000"]
         # WebAudio speakers upmix copies a mono channel at unity to L and R.
