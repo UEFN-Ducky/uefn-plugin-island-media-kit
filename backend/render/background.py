@@ -16,7 +16,7 @@ from .runtime import runtime_status, _helper, _NO_WINDOW
 from .spec import digest
 from .identity import frozen_stat_matches
 from .verifier import _scope
-from ..media.linked import resolve_linked_source, linked_input
+from ..media.linked import OriginalMoved, resolve_linked_source, linked_input
 from ..media import read_chunk_bytes
 import os
 import shutil
@@ -340,7 +340,11 @@ def build(api,core,actions):
                         or not frozen_stat_matches(asset.get("source_stat"),media.get("source_stat"))
                         or asset.get("linked_source_id")!=media.get("linked_source_id")):
                     raise ValueError("Original ingest identity mismatch.")
-                path=resolve_linked_source(data,asset,wait=True)
+                try:
+                    path=resolve_linked_source(data,asset,wait=True)
+                except OriginalMoved as exc:
+                    raise OriginalMoved("\""+str(asset.get("name") or "A recording")+"\" is not where it was, or it was changed. "
+                        "Put it back or find it again in Media, then export once more.") from exc
                 if final:
                     # The pre-encode pass hashed every byte; afterwards the frozen stat
                     # identity (size, mtime, inode) proves the file was not replaced.
@@ -572,13 +576,12 @@ def build(api,core,actions):
                 frames=traceback.extract_tb(exc.__traceback__)
                 current=data.get("job."+job["id"])
                 # The plugin's own sentence (no paths: they are scrubbed) says what to fix.
-                import re as _re
-                detail=_re.sub(r"[A-Za-z]:[\/][^\s]*","[path]",str(exc))[:240] if isinstance(exc,(ValueError,InterruptedError)) else ""
+                detail=re.sub(r"[A-Za-z]:[\\/][^'\"\n]*","[path]",str(exc))[:240] if isinstance(exc,(ValueError,InterruptedError)) else ""
                 current["renderer_failure"]=dict(exception_type=type(exc).__name__,missing_module=missing_dependency(exc),detail=detail,
                     frames=[dict(module=Path(f.filename).name,function=f.name,line=f.lineno) for f in frames[-8:]],
                     phase=state["phase"],encoder=encoder_diagnostic(bytes(diagnostics),proc.returncode if proc else None))
                 data.put("job."+job["id"],current)
-                actions["imk_render_fail"](job["id"],executor,token,"render_failed")
+                actions["imk_render_fail"](job["id"],executor,token,"source_moved" if isinstance(exc,OriginalMoved) else "render_failed")
             except Exception:
                 pass
         finally:

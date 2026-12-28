@@ -106,6 +106,10 @@ def _identity(path):
         raise ValueError("Choose a nonempty regular media file.")
     return dict(size=st.st_size, mtime_ns=st.st_mtime_ns, device=st.st_dev, inode=st.st_ino)
 
+class OriginalMoved(ValueError):
+    """The linked file is not where it was, or is not the same file any more."""
+
+
 def resolve_linked_source(data, asset, wait=False):
     """The original behind a frozen linked asset, stat-checked: the private linked file on
     the PC that linked it, else this PC's copy of the team's chunks (``wait``: rebuild it
@@ -121,7 +125,7 @@ def resolve_linked_source(data, asset, wait=False):
         except (OSError, ValueError):
             pass
         if not asset.get("team_chunks"):
-            raise ValueError("Original linked file changed or moved.")
+            raise OriginalMoved("Original linked file changed or moved.")
     elif not asset.get("team_chunks"):
         raise ValueError("Original link identity is unavailable.")
     return team_copy(data, asset, wait=wait)

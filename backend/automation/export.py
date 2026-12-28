@@ -98,7 +98,10 @@ def build(api, core, actions):
                 return dict(ok=False, code="artifact_unavailable", job_id=job_id, files=[])
         elif job["status"] in ("failed", "cancelled"):
             result["code"] = job["status"]
-        if job["status"] in ("queued", "running"):
+            result["error"] = (job.get("error") or {}).get("message") or "The export was " + job["status"] + "."
+        if job["status"] == "failed":
+            result["text"] = "Export failed: " + result["error"]
+        elif job["status"] in ("queued", "running"):
             result["text"] = ("Export " + job["status"] + " at " + str(int(job.get("progress") or 0)) + "%; call imk_export_sequence again with job_id="
                 + job_id + " (each call waits at most " + str(MAX_WAIT_SECONDS) + " s).")
         else:

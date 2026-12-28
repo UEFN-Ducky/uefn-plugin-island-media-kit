@@ -635,6 +635,8 @@ def sequence_action(video, action, payload=None, make_id=uid):
     if action=='new':
         mode=p.get('mode','trailer')
         q=sequence0(mode,1+sum(x['vMode']==mode for x in sequences),make_id())
+        if str(p.get('name') or '').strip():
+            q['name']=str(p['name']).strip()
         sequences.append(q)
         v=load_sequence(v,sequences,q)
         changed=reset=True

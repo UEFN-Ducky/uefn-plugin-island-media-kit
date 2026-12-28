@@ -302,7 +302,9 @@ def build(api, core):
         error = owned(before, executor, attempt_token)
         if error:
             return error
-        messages = dict(render_failed="The renderer failed; no verified artifact was produced.",
+        why = str((before.get("renderer_failure") or {}).get("detail") or "")
+        messages = dict(render_failed=("The export failed and no file was made. " + why).strip(),
+            source_moved=why or "A recording is not where it was. Put it back or find it again in Media.",
             encoder_unavailable="The approved encoder is unavailable; no output file was produced.",
             source_unavailable="Persisted source media is unavailable.",
             artifact_invalid="Rendered artifact failed inspection.",
@@ -329,6 +331,7 @@ def build(api, core):
         item = copy.deepcopy(before)
         item.update(status="queued" if retry else "interrupted", progress=0, phase="preparing",
             executor="", attempt_token="", lease_until=0, outputs=[], error=None)
+        item.pop("renderer_failure", None)  # the next attempt fails for its own reason
         return save(item, "imk_render_recover", before)
 
     @guard
