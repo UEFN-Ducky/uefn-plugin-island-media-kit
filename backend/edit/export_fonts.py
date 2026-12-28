@@ -5,6 +5,18 @@ import re
 import unicodedata
 from .export_text import font_resources
 
+local_font=None  # backend/text sets it: sha256 -> (bytes, row) of a font added on this PC
+
+def local_faces(clip):
+    """The face of a title set in a font of this PC, in the shape of a bundled one."""
+    wanted=clip["fontFile"]
+    try:
+        raw,row=local_font(wanted["sha256"])
+    except (TypeError,ValueError):
+        raise ValueError('The font "'+str(wanted.get("name") or "Font")+'" is not on this PC. Add it again in the title\'s settings, or pick another font.') from None
+    # Any weight fits: a font with one weight is drawn as it is, never made bold by the browser.
+    return [dict(bytes=raw,sha256=row["sha256"],weight="1 1000",unicodeRange="U+0-10FFFF")]
+
 def runtime_capabilities():
     from PIL import features
     return dict(raqm=features.check_feature("raqm"), woff2=True, synthetic_weight=False)

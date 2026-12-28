@@ -78,6 +78,24 @@ def layout(clip,context,width,height,zoom=1.):
         shadow_blur=size*(.6 if clip.get("glow") else .15),
         shadow_color=clip.get("color") if clip.get("glow") else "color-mix(in srgb, var(--bg) 45%, transparent)")
 
+# Colors a title has when it names none.
+styled_defaults = dict(color="var(--fg-inverse)",outlineColor="var(--bg)")
+
+
+def moment(clip, local, length):
+    """Where a title's moving words are: 0 to 1 while they move, None at rest. ui/text.js moment() is the same."""
+    import re
+    motion = clip.get("tanim")
+    if not motion:
+        return None
+    if motion["kind"]=="highlight":
+        count = len(re.findall(r"\S+",str(clip.get("text") or "")))
+        return (min(count-1,math.floor(max(0.,local)/length*count))+.5)/count if count else None
+    span = min(float(motion.get("dur") or 1),length)
+    at = min(local,length-local) if motion.get("out") else local
+    return None if at>=span else max(0.,at/span)
+
+
 def _rgba(value, colors):
     """Resolve captured Appearance tokens and explicit content colors only."""
     import re
@@ -97,6 +115,10 @@ def _rgba(value, colors):
         row = colors[mix.group(1)]
         share = min(100., float(mix.group(2))) / 100
         return (*row[:3], round(row[3]*share*255))
+    # As CSS writes it, with opacity from 0 to 1 (Pillow reads the fourth number as 0 to 255).
+    css = re.fullmatch(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d*\.?\d+)\s*\)", str(value))
+    if css:
+        return (*(min(255,int(css.group(i))) for i in (1,2,3)), round(min(1.,float(css.group(4)))*255))
     try:
         return ImageColor.getcolor(str(value), "RGBA")
     except (ValueError, TypeError):
@@ -175,7 +197,7 @@ def prepare_text_resources(request, cache_dir, cancel=None):
     titles = []
     for clip in clips:
         check()
-        if clip.get("effect","none") not in ("crash","slow"):
+        if clip.get("effect","none") not in ("crash","slow") and not clip.get("tanim"):
             titles.append((clip,None,[(title_spec(clip,context,width,height,fonts=fonts),[1.])]))
             continue
         rate = Fraction(str(request["output"]["fps"]))
@@ -188,13 +210,19 @@ def prepare_text_resources(request, cache_dir, cancel=None):
             for c in request["sequence"]["clips"])-origin))
         window = clip_window(clip, origin, extent)
         if window is None:
+            if clip.get("effect","none") not in ("crash","slow"):
+                # Only zooming titles may be left out when they are not in the exported part.
+                titles.append((clip,None,[(title_spec(clip,context,width,height,fonts=fonts),[1.])]))
             continue
         duration = window["b"]-window["a"]
         locals_ = [window["local"]+index/float(rate) for index in range(max(1, math.ceil(duration*float(rate))))]
-        clock = [(local,text_zoom(clip,local)) for local in locals_]
+        # A frame is a zoom and where the words are; words that move are drawn as they stand.
+        clock = [(local,(text_zoom(clip,local),moment(clip,local,window["length"]))) for local in locals_]
         outline = layout(clip,context,width,height)["outline_width"]
-        steps = [(title_spec(clip,context,width,height,drawn,min(made),fonts),made)
-                 for drawn,made in title_steps([z for _,z in clock],outline)]
+        steps = [(title_spec(clip,context,width,height,drawn,min(made),fonts),[(z,None) for z in made])
+                 for drawn,made in title_steps([z for _,(z,q) in clock if q is None],outline)]
+        steps += [(title_spec(clip,context,width,height,z,None,fonts,q),[(z,q)])
+                  for z,q in sorted({at for _,at in clock if at[1] is not None})]
         titles.append((clip,dict(rate=rate,local=window["local"],duration=duration,clock=clock),steps))
     layers = draw_titles([spec for _,_,steps in titles for spec,_ in steps],cancel,root)
 
@@ -226,17 +254,18 @@ def prepare_text_resources(request, cache_dir, cancel=None):
             for spec,made in steps:
                 layer = layers[spec["key"]]
                 image = layer.image()
-                def frame(zoom):
+                def frame(moved):
                     # A held zoom is the same picture: made once, written for each of its frames.
                     check()
+                    zoom = moved[0]
                     raw = _png(place(image,layer,spec,zoom,width,height))
                     for index,(local,at) in enumerate(clock):
-                        if at==zoom:
+                        if at==moved:
                             frames[index] = dict(write(root/("text-"+key+"-%06d.png" % index),raw),
                                                  local=local,zoom=zoom)
                 list(pool.map(frame,made))
             resources[clip["id"]] = dict(row,path=frames[0]["path"],sha256=frames[0]["sha256"],
-                layout=layout(clip,context,width,height,clock[-1][1]),
+                layout=layout(clip,context,width,height,clock[-1][1][0]),
                 animation=dict(pattern=str(root/("text-"+key+"-%06d.png")),fps=str(motion["rate"]),
                     frames=frames,local_start=motion["local"],duration=motion["duration"]))
     return dict(resources=resources,observations=[dict(clip_id=cid,candidate=True,

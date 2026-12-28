@@ -11,6 +11,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -33,8 +34,27 @@ _SCRIPT = r"""
   }
   await document.fonts.ready;
   let size=0;
+  const shot=(canvas,left,top)=>{
+    const png=canvas.toDataURL('image/png').split(',')[1];
+    out.push({left:left,top:top,width:canvas.width,height:canvas.height,png:png});
+    size+=png.length;return size>payload.max;
+  };
+  const frame=(canvas,box,region)=>{
+    const left=Math.max(region[0],Math.floor(box[0])), top=Math.max(region[1],Math.floor(box[1]));
+    canvas.width=Math.max(1,Math.min(region[2],Math.ceil(box[2]))-left);
+    canvas.height=Math.max(1,Math.min(region[3],Math.ceil(box[3]))-top);
+    return [left,top];
+  };
   for (const t of payload.titles) {
     const p=t.plan, canvas=document.createElement('canvas'), x=canvas.getContext('2d');
+    if(t.clip) {
+      // A title with its own font, gradient, shadows or moving words: ui/text.js, as in the preview.
+      const how={q:t.q,family:t.family,soft:t.soft};
+      const [left,top]=frame(canvas,IMKText.bounds(x,t.clip,t.width,t.height,t.zoom,how),t.region);
+      x.translate(-left,-top);IMKText.paint(x,t.clip,t.width,t.height,t.zoom,how);
+      if(shot(canvas,left,top))break;
+      continue;
+    }
     const setup=()=>{
       x.font=p.weight+' '+p.size+'px '+t.family;
       x.textAlign=p.align;x.textBaseline='middle';
@@ -60,10 +80,7 @@ _SCRIPT = r"""
         line.x+k.actualBoundingBoxRight,line.y+k.actualBoundingBoxDescent,
         4+Math.max(p.outline_width,p.shadow_blur*2));
     }
-    const left=Math.max(t.region[0],Math.floor(box[0])), top=Math.max(t.region[1],Math.floor(box[1]));
-    const w=Math.max(1,Math.min(t.region[2],Math.ceil(box[2]))-left);
-    const h=Math.max(1,Math.min(t.region[3],Math.ceil(box[3]))-top);
-    canvas.width=w;canvas.height=h;
+    const [left,top]=frame(canvas,box,t.region);
     x.translate(-left,-top);setup();
     if(p.background) {
       x.fillStyle=t.background;
@@ -78,24 +95,49 @@ _SCRIPT = r"""
       x.fillStyle=t.fill;x.fillText(line.text,line.x,line.y);
       x.shadowBlur=0;
     }
-    const png=canvas.toDataURL('image/png').split(',')[1];
-    out.push({left:left,top:top,width:w,height:h,png:png});
-    size+=png.length;if(size>payload.max)break;
+    if(shot(canvas,left,top))break;
   }
   document.getElementById('result').textContent=JSON.stringify({titles:out});
  } catch(e) {document.getElementById('result').textContent=JSON.stringify({error:String(e)});}
 })();
 """
 
-def title_spec(clip, context, width, height, zoom=1., smallest=None, fonts=None):
+# What ui/text.js draws a title from. Any of the second group makes it draw the title at all.
+CLIP_FIELDS = ("text","weight","size","scale","align","ty","x","y","rot","color","outline","outlineColor","bg","glow")
+STYLE_FIELDS = ("gradient","tracking","leading","shadows","fontFile","bgPad","bgRadius","outlineJoin","tanim")
+
+def styled(clip):
+    return any(clip.get(k) not in (None,[]) for k in STYLE_FIELDS)
+
+def painter():
+    """The panel's own title painter: one piece of code draws preview and export."""
+    source=(Path(__file__).resolve().parents[2]/"ui"/"text.js").read_text(encoding="utf-8")
+    return re.sub(r"</(?=script)",r"<\\/",source,flags=re.I)
+
+def _styled_drawing(clip, color, zoom, moment, width, height):
+    from .export_text import styled_defaults
+    own={k:clip[k] for k in CLIP_FIELDS+STYLE_FIELDS if clip.get(k) is not None}
+    own.pop("fontFile",None)
+    own.update({k:color(own.get(k) or default) for k,default in styled_defaults.items()})
+    if own.get("bg"):own["bg"]=color(own["bg"])
+    if own.get("gradient"):own["gradient"]=dict(own["gradient"],stops=[[at,color(c)] for at,c in own["gradient"]["stops"]])
+    if own.get("shadows"):own["shadows"]=[dict(row,color=color(row.get("color") or "#000000")) for row in own["shadows"]]
+    if own.get("tanim"):
+        if moment is None:own.pop("tanim")  # at rest the title is the same whatever moved it there
+        elif own["tanim"]["kind"]=="highlight":
+            own["tanim"]=dict(own["tanim"],color=color(own["tanim"].get("color") or "var(--amber)"))
+    return dict(clip=own,width=width,height=height,zoom=zoom,q=moment,
+                soft=color("color-mix(in srgb, var(--bg) 45%, transparent)"))
+
+def title_spec(clip, context, width, height, zoom=1., smallest=None, fonts=None, moment=None):
     """Everything one title drawing depends on, with ``key`` naming exactly that content.
 
     ``smallest`` is the lowest zoom this drawing is scaled down to: the region then reaches
     past the frame far enough to fill it. ``fonts`` is a dict shared by the titles of one
-    export, so each face is unpacked once.
+    export, so each face is unpacked once. ``moment`` is where moving words are (0 to 1), None at rest.
     """
     from .export_text import font_resources, layout, _rgba
-    from .export_fonts import _coverage
+    from .export_fonts import _coverage, local_faces
     plan=layout(clip,context,width,height,zoom)
     fonts={} if fonts is None else fonts
     identity=(plan["family"],plan["weight"])
@@ -103,8 +145,15 @@ def title_spec(clip, context, width, height, zoom=1., smallest=None, fonts=None)
         rows=font_resources(context,clip)
         fonts[identity]=(rows,set().union(*(_coverage(r["unicodeRange"]) for r in rows)))
     resources,coverage=fonts[identity]
-    if any(ord(c) not in coverage for c in str(clip.get("text") or "") if c not in "\r\n\t"):
-        raise ValueError("Text contains a glyph absent from the exact bundled face.")
+    if clip.get("fontFile"):
+        mine=("local",clip["fontFile"]["sha256"])
+        if mine not in fonts:fonts[mine]=local_faces(clip)
+        # Letters the font does not have come from the bundled one, as in the preview.
+        groups=[fonts[mine],resources]
+    else:
+        if any(ord(c) not in coverage for c in str(clip.get("text") or "") if c not in "\r\n\t"):
+            raise ValueError("Text contains a glyph absent from the exact bundled face.")
+        groups=[resources]
     def color(value):
         r,g,b,a=_rgba(value,context["colors"])
         return "rgba("+",".join(map(str,(r,g,b,a/255)))+")"
@@ -114,15 +163,18 @@ def title_spec(clip, context, width, height, zoom=1., smallest=None, fonts=None)
     spare=2 if reach>1 else 0
     region=[math.floor(cx-cx*reach)-spare,math.floor(cy-cy*reach)-spare,
             math.ceil(cx+(width-cx)*reach)+spare,math.ceil(cy+(height-cy)*reach)+spare] if reach>1 else [0,0,width,height]
-    drawing=dict(plan=dict(plan,lines=[dict(text=row["text"],x=row["x"],y=row["y"]) for row in plan["lines"]]),
-        region=region,fill=color(plan["fill_color"]),outline=color(plan["outline_color"]),
-        shadow=color(plan["shadow_color"] or plan["fill_color"]),
-        background=color(plan["background"]["color"]) if plan["background"] else None)
-    faces=[(r["sha256"],r["weight"],r["unicodeRange"]) for r in resources]
+    if styled(clip):
+        drawing=dict(_styled_drawing(clip,color,zoom,moment,width,height),region=region)
+    else:
+        drawing=dict(plan=dict(plan,lines=[dict(text=row["text"],x=row["x"],y=row["y"]) for row in plan["lines"]]),
+            region=region,fill=color(plan["fill_color"]),outline=color(plan["outline_color"]),
+            shadow=color(plan["shadow_color"] or plan["fill_color"]),
+            background=color(plan["background"]["color"]) if plan["background"] else None)
+    faces=[(r["sha256"],r["weight"],r["unicodeRange"]) for group in groups for r in group]
     key=hashlib.sha256(json.dumps(dict(drawing=drawing,faces=faces,version=LAYER_VERSION),
         sort_keys=True,ensure_ascii=False,allow_nan=False).encode("utf-8")).hexdigest()
-    return dict(key=key,drawing=drawing,resources=resources,plan=plan,zoom=zoom,
-                center=(cx,cy),font_sha256=sorted({r["sha256"] for r in resources}))
+    return dict(key=key,drawing=drawing,groups=groups,plan=plan,zoom=zoom,
+                center=(cx,cy),font_sha256=sorted({r["sha256"] for group in groups for r in group}))
 
 def edge_runtime():
     """Locate only an already installed Microsoft Edge runtime, never PATH."""
@@ -226,15 +278,19 @@ def _stored(path):
 def _draw(specs, cancel):
     """One Edge run: the first drawings of ``specs``, all of them unless they get very big."""
     import html
-    import re
     families={}; faces=[]; titles=[]
     for spec in specs:
-        identity=tuple((r["sha256"],r["weight"],r["unicodeRange"]) for r in spec["resources"])
-        if identity not in families:
-            families[identity]="IMKFrozen"+str(len(families))
-            faces+=[dict(family=families[identity],bytes=base64.b64encode(r["bytes"]).decode("ascii"),
-                         weight=r["weight"],unicodeRange=r["unicodeRange"]) for r in spec["resources"]]
-        titles.append(dict(spec["drawing"],family=families[identity]))
+        used=[]
+        for group in spec["groups"]:
+            identity=tuple((r["sha256"],r["weight"],r["unicodeRange"]) for r in group)
+            if identity not in families:
+                families[identity]="IMKFrozen"+str(len(families))
+                faces+=[dict(family=families[identity],bytes=base64.b64encode(r["bytes"]).decode("ascii"),
+                             weight=r["weight"],unicodeRange=r["unicodeRange"]) for r in group]
+            used.append(families[identity])
+        titles.append(dict(spec["drawing"],family=", ".join(used)))
+    # The function: a font's own text or a title could hold the placeholder, or a backslash.
+    painted="<script>"+painter()+"</script>" if any(t.get("clip") for t in titles) else ""
     runtime=edge_runtime()
     # Disposable profile and document are OS scratch, never user project/data.
     with tempfile.TemporaryDirectory(prefix="imk-canvas-") as folder:
@@ -242,7 +298,7 @@ def _draw(specs, cancel):
         payload=json.dumps(dict(faces=faces,titles=titles,max=MAX_RUN_BYTES),ensure_ascii=True)
         script=_SCRIPT.replace("PAYLOAD",payload.replace("<","\\u003c"))
         page=root/"text.html"
-        page.write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; font-src data:"><pre id="result"></pre><script>'+script+'</script>',encoding="utf-8")
+        page.write_text('<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; font-src data:"><pre id="result"></pre>'+painted+'<script>'+script+'</script>',encoding="utf-8")
         raw=_run([str(runtime),"--headless=new","--disable-gpu","--no-first-run",
             "--no-default-browser-check","--disable-background-networking",
             "--disable-component-update","--disable-extensions",
