@@ -109,6 +109,30 @@ with sync_playwright() as p:
     f.wait_for_function("(i=>i&&i.complete&&i.naturalWidth)(c.imgOf(c.md('m0')))")
 
     label = lambda text: f.get_by_label(text, exact=True)
+
+    def seek(t):
+        f.evaluate("t=>c.seek(t)", t)
+        f.wait_for_function("t=>c.state.t===t", arg=t)
+        f.evaluate("()=>new Promise(r=>c.setState({},r))")
+
+    def comes(get, want, what=""):
+        """The panel can need a moment after a key press on a busy PC."""
+        for _ in range(100):
+            if get() == want:
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError((what, get(), want))
+    second = lambda: f.evaluate(FX % "c0")[1]
+
+    def enter(field, text):
+        """Like a person: into the field first, then the text, then Enter. All in one moment loses the text."""
+        field.focus()
+        f.wait_for_function("!!c.state.numEdit")
+        page.wait_for_timeout(30)
+        field.fill(text)
+        f.wait_for_function("t=>c.state.numEdit&&c.state.numEdit.text===t", arg=text)
+        field.press("Enter")
+        f.wait_for_function("!c.state.numEdit")
     r = f.evaluate(SETTINGS)
     assert not r["dead"], "settings that change nothing: %s" % r["dead"]
     assert not r["still"] and not r["unsteady"], (r["still"], r["unsteady"])
@@ -154,7 +178,7 @@ with sync_playwright() as p:
     page.mouse.up()
     assert ids() == ["bw", "shake", "flash"], ids()
     label("Move Black & white").press("ArrowDown")
-    assert ids() == ["shake", "bw", "flash"]
+    comes(ids, ["shake", "bw", "flash"])
     label("Turn off Black & white").click()
     assert f.evaluate(FX % "c0")[1] == dict(id="bw", on=False)
     label("Turn on Black & white").click()
@@ -169,15 +193,13 @@ with sync_playwright() as p:
     look = lambda: f.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>{const cv=c.canvasRef.current,d=cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data;let n=0;for(let i=0;i<d.length;i+=40)n=(n*31+d[i])%1000000007;r(n)})))")
     before = look()
     label("Strength slider").evaluate("e=>{const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(e,'30');e.dispatchEvent(new Event('input',{bubbles:true}))}")
-    assert f.evaluate(FX % "c0")[1] == dict(id="bw", params=dict(amount=30))
+    comes(second, dict(id="bw", params=dict(amount=30)))
     after = look()
     assert before != after, "the preview follows a slider"
     field = label("Mix")
-    field.fill("250")
-    field.press("Enter")
+    enter(field, "250")
     assert "mix" not in f.evaluate(FX % "c0")[1], "held at 100 %"
-    field.fill("40")
-    field.press("Enter")
+    enter(field, "40")
     f.wait_for_function("%s[1].mix===.4" % (FX % "c0"))
     assert look() != after
 
@@ -208,15 +230,13 @@ with sync_playwright() as p:
 
     # Keyframes: two values, the curve between them, and a key that is taken away again.
     label("Animate: add a keyframe at the playhead: Strength").click()
-    f.evaluate("()=>c.seek(3)")
+    seek(3)
     strength = label("Strength")
-    strength.fill("90")
-    strength.press("Enter")
-    assert f.evaluate(FX % "c0")[1]["anim"] == [dict(t=1, amount=30, ease="inOut"), dict(t=3, amount=90, ease="inOut")]
+    enter(strength, "90")
+    comes(lambda: second().get("anim"), [dict(t=1, amount=30, ease="inOut"), dict(t=3, amount=90, ease="inOut")])
     assert f.locator("[data-fx-key]").count() == 2
-    f.evaluate("()=>c.seek(2)")
-    f.wait_for_function("c.state.t===2")
-    assert strength.input_value() == "60%"
+    seek(2)
+    comes(strength.input_value, "60%")
     if SHOTS:
         SHOTS.mkdir(parents=True, exist_ok=True)
         page.wait_for_timeout(300)
@@ -224,12 +244,11 @@ with sync_playwright() as p:
     f.locator("[data-fx-key]").first.click()
     label("Into this key").select_option("linear")
     label("Remove this keyframe: Strength").click()
-    f.evaluate("()=>c.seek(3)")
+    seek(3)
     label("Remove this keyframe: Strength").click()
-    assert f.evaluate(FX % "c0")[1] == dict(id="bw", mix=.4, params=dict(amount=90)), "the last key leaves its value"
-    label("Until").fill("2")
-    label("Until").press("Enter")
-    assert f.evaluate(FX % "c0")[1]["end"] == 2
+    comes(second, dict(id="bw", mix=.4, params=dict(amount=90)), "the last key leaves its value")
+    enter(label("Until"), "2")
+    comes(lambda: second().get("end"), 2)
 
     # The example: save Impact, use it on another clip, take one part out, keep the first clip as it is.
     label("Preset name").fill("Impact")
