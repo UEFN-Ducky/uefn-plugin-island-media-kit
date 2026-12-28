@@ -18,6 +18,7 @@ const clip=(id,o={})=>({id,mediaId:'m',track:'V1',start:0,in:0,out:4,speed:1,fit
 const main={id:'s1',name:'Trailer 1',aspect:'16:9',vMode:'trailer',lanes:[{id:'V1'}],clips:[clip('a'),clip('b',{start:4}),clip('t',{mediaId:undefined,kind:'text',text:'GO',start:1})]};
 function app(seqs=[main]){const keys=[];const Base=class{state={pid:'p',tab:'video',seqs,seqCur:'s1',media:[{id:'m'}],t:0};tNow=0;onKey=e=>keys.push(e.key);
  setState(u,done){this.state={...this.state,...(typeof u==='function'?u(this.state):u)};done?.()}
+ md(id){return this.state.media.find(m=>m.id===id)}
  seqList(){return this.state.seqs.map(q=>q.id===this.state.seqCur?{...q}:q)} // the open one is a fresh copy every time, as in the panel
  pause(){} switchSeq(id){this.state.seqCur=id} seek(t){this.tNow=t}};
  const c=new(X.mixins.reduce((B,m)=>m(B),Base))();c.keys=keys;return c}
@@ -92,8 +93,21 @@ assert.equal(V.fingerprint({b:[1,.5,-2.25],a:'Ü',c:null,d:{on:true}}),'39ae8789
 // Another project or tab closes it; a project without versions pays for nothing.
 {const c=app();V.open(c);step(16);c.state.pid='other';step(16);assert.equal(c.vrPlayers,null);assert.equal(vals(c).vrOpen,false);const v=vals(app());assert.equal(v.vrCards,undefined);assert.equal(v.vrMany,false)}
 
+// Marking what stays in: a drag on the main video becomes a box of the source, a second one at another moment a key.
+{const c=app();c.state.media=[{id:'m',kind:'video',w:1920,h:1080}];c.toast=()=>{};c.state.clips=main.clips;V.add(c,'9:16');V.open(c);V.seek(c,1);const list=c.seqList;c.seqList=()=>list.call(c).map(q=>q.id==='s1'?{...q,clips:c.state.clips}:q);
+ V.mark(c,[.1,.2,.3,.4]);let row=c.state.clips[0].keep[0];assert.equal(row.name,'Box 1');assert.equal(row.hard,true);assert.deepEqual(plain(row.keys),[{t:1,box:[.1,.2,.3,.4]}]);
+ V.seek(c,3);V.mark(c,[.5,.2,.3,.4]);row=c.state.clips[0].keep[0];assert.equal(row.keys.length,2);assert.ok(Math.abs(V.boxAt(row,2)[0]-.3)<1e-9);
+ // A zoomed clip: the box is where the source is, not where the frame is.
+ c.state.clips=c.state.clips.map(k=>k.id==='a'?{...k,scale:2,keep:undefined}:k);c.state.vrBox=null;V.mark(c,[0,0,.5,.5]);assert.deepEqual(plain(c.state.clips[0].keep[0].keys[0].box),[.25,.25,.25,.25]);
+ V.unmark(c,'Box 1');assert.equal('keep' in c.state.clips[0],false);V.close(c)}
+
+// A layout is drawn pane by pane.
+{const calls=[];ctx.document.createElement=()=>({getContext:()=>({clearRect(){},drawImage:(...a)=>calls.push(a)})});
+ const f=X.source({src:'film',sw:1920,sh:1080},{layout:{kind:'split',ground:false,panes:[{src:[.5,0,.5,.5],dst:[0,0,1,.3]},{src:[0,0,.5,1],dst:[0,.3,1,.7]}]}},{W:720,H:1280},{});
+ assert.equal(f.sw,720);assert.equal(f.sh,1280);assert.deepEqual(calls[0],['film',960,0,960,540,0,0,720,384]);assert.equal(calls.length,2)}
+
 // The markup reads only values that exist.
-{const c=app();V.add(c,'9:16');V.open(c);c.state.vrUp={items:[{format:'9:16',changes:1,conflicts:1,own:0,rows:[{kind:'conflict',part:'look',name:'car'}]}],revision:3};const v=vals(c),html=X.assemble('@@IMK_SLOT_stageBar@@@@IMK_SLOT_dialogs@@'),rows={v:{...v.vrCards[1],...v.vrStrip[0]},a:v.vrAdd[0],o:v.vrFeeds[0],p:v.vrCards[1].parts[0],u:v.vrUpRows[0],l:v.vrUpRows[0].lines[0],z:{label:'',l:'',t:'',w:'',h:''}};
+{const c=app();V.add(c,'9:16');V.open(c);c.state.vrUp={items:[{format:'9:16',changes:1,conflicts:1,own:0,rows:[{kind:'conflict',part:'look',name:'car'}]}],revision:3};const v=vals(c),html=X.assemble('@@IMK_SLOT_stageBar@@@@IMK_SLOT_dialogs@@'),rows={v:{...v.vrCards[1],...v.vrStrip[0]},a:v.vrAdd[0],o:v.vrFeeds[0],p:v.vrCards[1].parts[0],b:{l:'',t:'',w:'',h:'',color:'',name:''},k:{bg:'',name:'',title:'',onPick:1,onDrop:1},u:v.vrUpRows[0],l:v.vrUpRows[0].lines[0],z:{label:'',l:'',t:'',w:'',h:''}};
  for(const[,p]of html.matchAll(/{{ ([\w.]+) }}/g)){const[a,b]=p.split('.');assert.ok(b?b in rows[a]:a in v,'no value for '+p)}V.close(c)}
 // Update: saved first, looked up, conflicts decided, then taken for the versions on show at that revision.
 (async()=>{const c=app();for(const f of ['9:16','1:1'])V.add(c,f);V.open(c);const calls=[],said=[];c.save=async()=>{calls.push('save');return true};c.toast=m=>said.push(m);
@@ -102,6 +116,9 @@ assert.equal(V.fingerprint({b:[1,.5,-2.25],a:'Ü',c:null,d:{on:true}}),'39ae8789
  vals(c).vrStrip[2].onClick();await V.look(c);let v=vals(c);assert.equal(calls[0],'save');assert.equal(calls[1][0],'imk_version_preview');assert.deepEqual(plain(calls[1][1].version_ids),[c.state.seqs[1].id]);
  assert.equal(v.vrUpTitle,'2 changes to bring over · 1 to decide');assert.equal(v.vrUpRows[0].lines[0].name,'map','what has to be decided is on top');assert.equal(v.vrCanUp,false);
  v.vrUpChoices[1].onClick();await V.take(c);const p=calls.find(x=>x[0]==='imk_version_apply')[1];assert.equal(p.resolve,'main');assert.equal(p.expected_revision,7);assert.equal(calls.at(-1),'refresh');assert.equal(c.state.vrUp,null);assert.match(said[0],/2 changes/);
- ctx.IMK.rpc=async()=>({ok:false,error:'The project changed.'});await V.look(c);v=vals(c);assert.equal(v.vrUpError,'The project changed.');assert.equal(v.vrUpBusy,false);V.close(c)
+ ctx.IMK.rpc=async()=>({ok:false,error:'The project changed.'});await V.look(c);v=vals(c);assert.equal(v.vrUpError,'The project changed.');assert.equal(v.vrUpBusy,false);
+ // Framing: every version on show in turn, each at the revision the one before made; what still leaves the picture is said.
+ vals(c).vrStrip[2].onClick();calls.length=0;let rev=10;ctx.IMK.rpc=async(m,p)=>{calls.push([m,p.version_id,p.expected_revision]);return m==='imk_versions_get'?{revision:rev}:{ok:true,revision:++rev,items:[{layout:'split',name:'car',problems:[]},{layout:'crop',name:'map',problems:[{name:'Box 1'}]}]}};
+ await V.frame(c);assert.deepEqual(calls.filter(x=>x[0]==='imk_version_reframe').map(x=>x[2]),[10,11]);v=vals(c);assert.equal(v.vrCards[1].said,'1 × two parts, 1 × crop');assert.equal(v.vrCards[1].bad,'Box 1 leaves the picture in map');assert.equal(v.vrFraming,false);V.close(c)
 console.log('PASS versions: four formats on one clock, own playheads, follow and lock per part, differences, safe areas, keys kept inside, updates from the main video');
 })().catch(e=>{console.error(e);process.exit(1)});

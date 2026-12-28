@@ -1,18 +1,36 @@
 """One edit in many formats and languages: versions that follow the main video, and automatic framing for them."""
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
+import subprocess
+import tempfile
+
 from ..edit import fields
 from ..edit import timeline as tl
-from . import link
+from ..edit.presets import ASPECTS
+from . import link, reframe
 
-fields.register("versions", sequence=dict(version=fields.Field(None, kind="object")))
+fields.register("versions", sequence=dict(version=fields.Field(None, kind="object")),
+                clip=dict(keep=fields.Field([], check=reframe.checked_keep), layout=fields.Field(None, kind="object", check=reframe.checked_layout)))
 
 
-def write(doc, sequences, changed):
-    """Put the videos back; the open one is also what the project shows, and a finished export of a changed one is stale."""
+def watch(ffmpeg, path, start, length):
+    """Small grey pictures of a piece of footage, for what moves in it."""
+    w, h = reframe.GRID
+    run = subprocess.run([str(ffmpeg), "-nostdin", "-v", "error", "-ss", "%.3f" % start, "-t", "%.3f" % (length + .4), "-i", str(path), "-an", "-vf", "fps=%d,scale=%d:%d:flags=area,format=gray" % (reframe.LOOK, w, h),
+                          "-f", "rawvideo", "-"], capture_output=True, timeout=600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if run.returncode or not run.stdout:
+        raise ValueError("The footage could not be read")
+    return run.stdout
+
+
+def write(doc, sequences, changed, looks=True):
+    """Put the videos back; the open one is also what the project shows, and a finished export of one that looks different is stale."""
     video = doc["video"]
     current = next((q for q in sequences if q["id"] == video.get("seqCur")), None)
-    video["exports"] = {k: v for k, v in (video.get("exports") or {}).items() if k not in {q.get("vMode", "trailer") for q in sequences if q["id"] in changed}}
+    if looks:
+        video["exports"] = {k: v for k, v in (video.get("exports") or {}).items() if k not in {q.get("vMode", "trailer") for q in sequences if q["id"] in changed}}
     if current is not None and current["id"] in changed:
         doc["video"] = tl.load_sequence(video, sequences, current)
     else:
@@ -122,4 +140,137 @@ def build(api, core, actions):
         result = core.mutate(project_id, expected_revision, "imk_version_apply", change, origin_id)
         return dict(ok=True, revision=result["revision"], items=report) if result.get("ok") else result
 
-    return {fn.__name__: fn for fn in (imk_versions_get, imk_version_create, imk_version_state, imk_version_preview, imk_version_apply)}
+    def source_file(row, folder):
+        asset = api.data.get("asset." + str(row.get("asset_ref") or ""))
+        if not isinstance(asset, dict) or asset.get("status", "ready") != "ready":
+            raise ValueError("The footage is not ready")
+        if asset.get("storage") == "linked":
+            from ..media.linked import resolve_linked_source
+            return resolve_linked_source(api.data, asset)
+        from ..media import read_chunk_bytes
+        target, whole = Path(folder) / "source.bin", hashlib.sha256()
+        with target.open("wb") as out:
+            for chunk in asset.get("chunks") or []:
+                raw = read_chunk_bytes(api.data, chunk)
+                if not isinstance(raw, bytes):
+                    raise ValueError("The stored file is not complete")
+                out.write(raw)
+                whole.update(raw)
+        if whole.hexdigest() != asset.get("sha256"):
+            raise ValueError("The stored file changed")
+        return target
+
+    def moving(clip, row, frame):
+        """Where the movement is over the clip, or None and why nobody could look."""
+        shot = reframe.Shot(clip, row, frame)
+        first, last = min(shot.at), max(shot.at)
+        try:
+            if last - first > 1800:
+                raise ValueError("The clip is longer than half an hour")
+            from ..render.runtime import _helper
+            pair = _helper()[0]()
+            if not pair:
+                raise ValueError("The video tool is missing")
+            with tempfile.TemporaryDirectory(prefix="imk-frame-") as folder:
+                raw = watch(pair[0], source_file(row, folder), first, last - first)
+            return reframe.aim_of(shot, first, reframe.movement(raw, shot.axis)), ""
+        except Exception as exc:
+            return None, str(exc) if isinstance(exc, ValueError) else type(exc).__name__
+
+    def pinned(clip, main):
+        """The boxes of the clip and of the same clip in the main video."""
+        theirs = next((c for c in main.get("clips") or [] if c["id"] == clip["id"] and c.get("mediaId") == clip.get("mediaId")), {})
+        own = clip.get("keep") or []
+        return own + [r for r in theirs.get("keep") or [] if r["name"] not in {o["name"] for o in own}]
+
+    def pictures(doc, sequences, version_id, clip_ids=()):
+        q = next((x for x in sequences if x["id"] == version_id), None)
+        if q is None:
+            raise ValueError("Unknown version")
+        media = {m["id"]: m for m in doc["video"].get("media") or []}
+        rows = [c for c in q.get("clips") or [] if (media.get(c.get("mediaId")) or {}).get("kind") in ("video", "image") and (not clip_ids or c["id"] in clip_ids)]
+        unknown = set(clip_ids or ()) - {c["id"] for c in rows}
+        if unknown:
+            raise ValueError("Not a picture or video of this version: " + ", ".join(sorted(map(str, unknown))))
+        return q, link.main_of(sequences, version_id), rows, media
+
+    def imk_frame_keep(project_id="", sequence_id="", clip_id="", name="", box=None, time=None, hard=True, remove=False, expected_revision=None, origin_id=""):
+        """Mark what must stay in the picture when a clip is framed for other formats: a face, the target, the timer.
+        box is [left, top, width, height] as shares of the source picture; time is the second in the source video.
+        Call it again with the same name and another time when it moves. hard=false is only nice to have.
+        Mark it in the main video: its versions use it too. remove=true takes the box away."""
+        made = []
+
+        def change(doc):
+            sequences = tl.sequence_list(doc["video"])
+            q, _, rows, _ = pictures(doc, sequences, sequence_id or doc["video"].get("seqCur"), [clip_id])
+            title, keep = str(name or "").strip()[:60], list(rows[0].get("keep") or [])
+            if not title:
+                raise ValueError("Give the box a name, like timer or driver")
+            old = next((r for r in keep if r["name"] == title), None)
+            keep = [r for r in keep if r is not old]
+            if not remove:
+                at = float(rows[0]["in"]) if time is None else time
+                keys = [k for k in (old or {}).get("keys", []) if abs(k["t"] - at) > 1e-3] + [dict(t=at, box=box)]
+                keep.append(dict(old or {}, name=title, hard=bool(hard), keys=keys))
+            fields.apply("clip", rows[0], dict(keep=keep))
+            made[:] = rows[0].get("keep") or []
+            return write(doc, sequences, {q["id"]}, looks=False)
+        result = core.mutate(project_id, expected_revision, "imk_frame_keep", change, origin_id)
+        return dict(ok=True, revision=result["revision"], keep=made) if result.get("ok") else result
+
+    def imk_version_reframe(project_id="", version_id="", clip_ids=None, layout="auto", follow=True, preview=False, expected_revision=None, origin_id=""):
+        """Frame the clips of a version for its format, so that every box marked with imk_frame_keep stays visible.
+        layout auto takes the first that works: crop (moves calmly along), split (two parts under each other), inset
+        (a small part shown on top), full (the whole picture over a soft copy of itself). Without marked boxes the crop
+        follows what moves (follow=false keeps it in the middle). preview=true changes nothing. problems lists a box that
+        still leaves the picture, with its seconds. Timers and scores are shown from the footage, never drawn anew."""
+        try:
+            if layout not in ("auto",) + reframe.LAYOUTS:
+                raise ValueError("layout is auto, " + ", ".join(reframe.LAYOUTS))
+            doc, sequences = project(project_id)
+            if not preview and (expected_revision is None or int(expected_revision) != doc.get("revision")):
+                return dict(ok=False, code="revision_conflict", revision=doc.get("revision"), error="Pass expected_revision: the project is at revision %s." % doc.get("revision"))
+            q, main, rows, media = pictures(doc, sequences, version_id, clip_ids or ())
+            if link.state_of(q, "crop") == "locked":
+                raise ValueError("The crop of this version is locked")
+            frame, done, report = ASPECTS[q.get("aspect", "16:9")], {}, []
+            for clip in rows:
+                row, keep = media[clip["mediaId"]], pinned(clip, main)
+                aim, note = moving(clip, row, frame) if follow and not keep and row["kind"] == "video" and layout in ("auto", "crop") else (None, "")
+                made = reframe.frame_clip(dict(clip, keep=keep), row, frame, layout, aim)
+                # Boxes of the main video stay there: the version is not edited by using them.
+                done[clip["id"]] = {k: v for k, v in dict(made["clip"], keep=clip.get("keep")).items() if k != "keep" or v}
+                report.append(dict(clip_id=clip["id"], name=row.get("name", ""), layout=made["layout"], moves=any("x" in k or "y" in k for k in made["clip"].get("anim") or []), follows="boxes" if keep else "movement" if aim else "nothing",
+                                   tried=made["tried"], problems=made["problems"], **(dict(note="In the middle: " + note) if note else {})))
+            if preview:
+                return dict(ok=True, revision=doc.get("revision"), items=report)
+
+            def change(doc):
+                sequences = tl.sequence_list(doc["video"])
+                q = next(x for x in sequences if x["id"] == version_id)
+                q["clips"] = [done.get(c["id"], c) for c in q["clips"]]
+                if q.get("version") and link.state_of(q, "crop") == "follow":
+                    link.set_states(q, dict(crop="override"))
+                return write(doc, sequences, {version_id})
+            result = core.mutate(project_id, expected_revision, "imk_version_reframe", change, origin_id)
+            return dict(ok=True, revision=result["revision"], items=report) if result.get("ok") else result
+        except Exception as exc:
+            return core._error(exc)
+
+    def imk_version_check(project_id="", version_id=""):
+        """Look at every frame of a version: marked boxes that leave the picture, with their seconds in the video."""
+        try:
+            doc, sequences = project(project_id)
+            q, main, rows, media = pictures(doc, sequences, version_id)
+            frame, problems, marked = ASPECTS[q.get("aspect", "16:9")], [], 0
+            for clip in rows:
+                keep = pinned(clip, main)
+                marked += len(keep)
+                problems += [dict(p, clip_id=clip["id"], start=round(clip["start"] + p["start"], 3), end=round(clip["start"] + p["end"], 3)) for p in (reframe.check(dict(clip, keep=keep), media[clip["mediaId"]], frame) if keep else ())]
+            return dict(ok=True, revision=doc.get("revision"), marked=marked, problems=sorted(problems, key=lambda p: p["start"]))
+        except Exception as exc:
+            return core._error(exc)
+
+    return {fn.__name__: fn for fn in (imk_versions_get, imk_version_create, imk_version_state, imk_version_preview, imk_version_apply,
+                                       imk_frame_keep, imk_version_reframe, imk_version_check)}

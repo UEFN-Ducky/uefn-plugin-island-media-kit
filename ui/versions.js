@@ -11,14 +11,14 @@ const X=window.IMKExt,FORMATS=['16:9','9:16','1:1','4:5'];
 const PICTURE=c=>!['text','audio','adjust'].includes(c.kind);
 const CUTS=new Set('start in out speed track rev ramp hold sampling trans transDur transOut transOutDur mediaId kind seqId group link takes take'.split(' '));
 const SOUND=new Set('volume muted fadeIn fadeOut gainDb pan inserts fadeInCurve fadeOutCurve'.split(' '));
-const CROP=new Set('fit scale x y rot flip crop sx sy ax ay skx sky corners anim'.split(' '));
+const CROP=new Set('fit scale x y rot flip crop sx sy ax ay skx sky corners anim layout'.split(' '));
 const TITLES=new Set('text font weight size color outline outlineColor bg align glow ty x y scale rot anim tanim gradient tracking leading shadows fit flip'.split(' '));
 const partOf=(k,c)=>CUTS.has(k)?'cuts':SOUND.has(k)?'sound':c.kind==='text'?TITLES.has(k)?'titles':'look':CROP.has(k)?'crop':'look';
 const VIDEO={markers:'cuts',inPt:'cuts',outPt:'cuts',target:'cuts',audio:'sound',captions:'captions'};
 const PARTS={cuts:{label:'Cuts'},crop:{label:'Crop'},titles:{label:'Titles'},captions:{label:'Captions'},sound:{label:'Sound'},look:{label:'Look'}};
 const text=v=>v==null?'n':v===true?'t':v===false?'f':typeof v==='number'?String(Math.floor(v*1e6+.5)):typeof v==='string'?'"'+v+'"':Array.isArray(v)?'['+v.map(text).join(',')+']':'{'+Object.keys(v).sort().filter(k=>v[k]!=null).map(k=>k+':'+text(v[k])).join(',')+'}';
 const fingerprint=v=>{const t=text(v);let h=2166136261;for(let i=0;i<t.length;i++)h=Math.imul(h^t.charCodeAt(i),16777619)>>>0;return h.toString(16)};
-const values=(c,part)=>Object.fromEntries(Object.entries(c).filter(([k,v])=>k!=='id'&&v!=null&&partOf(k,c)===part));
+const values=(c,part)=>Object.fromEntries(Object.entries(c).filter(([k,v])=>k!=='id'&&k!=='keep'&&v!=null&&partOf(k,c)===part));
 const videoValues=(q,part)=>Object.fromEntries(Object.entries(VIDEO).filter(([k,p])=>p===part&&q[k]!=null).map(([k])=>[k,q[k]]));
 function baseOf(q){const out={};for(const c of q.clips||[])out[c.id]=Object.fromEntries(['cuts',c.kind==='text'?'titles':'crop','sound','look'].map(p=>[p,fingerprint(values(c,p))]));
  for(const l of q.lanes||[])out['lane:'+l.id]={cuts:fingerprint(l)};out.video=Object.fromEntries(['cuts','sound','captions'].map(p=>[p,fingerprint(videoValues(q,p))]));return out}
@@ -32,7 +32,7 @@ const counted=new WeakMap();
 function differs(main,q,part){const seen=[main.clips,...Object.keys(VIDEO).flatMap(k=>[main[k],q[k]])],key=q.clips||q,last=counted.get(key);
  if(last&&last.seen.every((v,i)=>v===seen[i]))return last.n[part];
  const n={cuts:0,crop:0,titles:0,captions:0,sound:0,look:0},mine=new Map((q.clips||[]).map(c=>[c.id,c]));
- for(const c of main.clips||[]){const o=mine.get(c.id);if(!o){n.cuts++;continue}mine.delete(c.id);const parts=new Set();for(const k of Object.keys({...c,...o}))if(!same(c[k],o[k]))parts.add(partOf(k,c));for(const p of parts)n[p]++}
+ for(const c of main.clips||[]){const o=mine.get(c.id);if(!o){n.cuts++;continue}mine.delete(c.id);const parts=new Set();for(const k of Object.keys({...c,...o}))if(k!=='keep'&&!same(c[k],o[k]))parts.add(partOf(k,c));for(const p of parts)n[p]++}
  n.cuts+=mine.size;for(const p of ['cuts','sound','captions'])if(!same(videoValues(main,p),videoValues(q,p)))n[p]++;
  counted.set(key,{seen,n});return n[part]}
 // The main video of the open one, then its versions in the order of the formats.
@@ -128,7 +128,7 @@ function tick(c){const P=c.vrPlayers;if(!P)return;
  const hear=list.some(q=>q.id===c.state.vrHear)?c.state.vrHear:list[0]?.id,ended=P.frame(now,hear);
  if(ended)c.setState({vrPlay:false,vrT:P.t});else if(P.playing&&now-(c.vrSet||0)>100){c.vrSet=now;c.setState({vrT:P.t})}}
 function open(c){const s=c.state;if(!s.pid||c.vrPlayers)return;if(s.playing)c.pause(QUIET);c.vrPlayers=new Players(c);c.vrPlayers.t=c.tNow||0;
- c.setState({vrOpen:s.pid,vrPlay:false,vrT:c.tNow||0,vrFree:{},vrHear:null,vrUp:null,seqMenu:false,menuOpen:false,histOpen:false},()=>tick(c))}
+ c.setState({vrOpen:s.pid,vrPlay:false,vrT:c.tNow||0,vrFree:{},vrHear:null,vrUp:null,vrPin:false,vrBox:null,vrDrag:null,vrSaid:{},seqMenu:false,menuOpen:false,histOpen:false},()=>tick(c))}
 const close=(c,then)=>c.setState({vrOpen:null,vrPlay:false},()=>{cancelAnimationFrame(c.vrRaf);tick(c);then?.()});
 const toggle=c=>{const P=c.vrPlayers;if(!P)return;P.playing?P.pause():P.play();c.setState({vrPlay:P.playing,vrT:P.t})};
 const seek=(c,t)=>{const P=c.vrPlayers;if(!P)return;P.seek(t);c.setState({vrT:P.t})};
@@ -151,6 +151,44 @@ function upVals(c,s){const up=s.vrUp;if(!up)return{vrUpOpen:false};const items=u
   vrUpRows:items.filter(q=>q.changes||q.conflicts||q.own).map(q=>({format:q.format+(q.language?' · '+q.language:''),lines:[...q.rows].sort((a,b)=>(b.kind==='conflict')-(a.kind==='conflict')).slice(0,8).map(r=>({name:r.name||'Clip',what:(['update','own','conflict'].includes(r.kind)&&!/^Removed/.test(r.why||'')?(PARTS[r.part]?.label||'').toLowerCase()+' ':'')+(r.why?r.why.toLowerCase():KINDS[r.kind]),color:r.kind==='conflict'?'var(--amber)':'var(--muted)'})),more:q.rows.length>8?'and '+(q.rows.length-8)+' more':''})),
   vrUpAsk:conflicts>0,vrUpChoices:seg([['','Decide later'],['main','Take the main video'],['mine','Keep these']],up.resolve||'',k=>c.setState(st=>({vrUp:{...st.vrUp,resolve:k}}))),vrUpCan:!up.busy&&(n>0||conflicts>0&&!!up.resolve),vrUpTake:()=>take(c),vrUpHide:()=>c.setState({vrUp:null})}}
 
+// A layout (split, inset, whole picture on a soft copy) drawn as one picture; backend/versions/reframe.py draws the same panes in the export.
+X.draw({stage:'source',match:c=>!!c.layout?.panes,run({src,sw,sh},clip,{W,H},c){const cv=c.vrLay&&c.vrLay.width===W&&c.vrLay.height===H?c.vrLay:(c.vrLay=mk(W,H)),x=cv.getContext('2d');x.clearRect(0,0,W,H);
+ if(clip.layout.ground){const s=c.vrSoft||(c.vrSoft=mk(160,90)),y=s.getContext('2d'),k=Math.max(W/160,H/90);y.filter='blur(4px)';y.drawImage(src,-8,-4.5,176,99);y.filter='none';x.filter='brightness(.6)';x.drawImage(s,(W-160*k)/2,(H-90*k)/2,160*k,90*k);x.filter='none'}
+ for(const{src:a,dst:b}of clip.layout.panes)x.drawImage(src,a[0]*sw,a[1]*sh,a[2]*sw,a[3]*sh,b[0]*W,b[1]*H,b[2]*W,b[3]*H);return{src:cv,sw:W,sh:H}}});
+
+// What must stay in the picture: boxes dragged on the main video, kept on the clip in shares of its source.
+function boxAt(row,t){if(t<(row.from??-1e9)-1e-6||t>(row.to??1e9)+1e-6)return null;const k=row.keys;if(t<=k[0].t)return k[0].box;for(let i=1;i<k.length;i++)if(t<k[i].t){const p=(t-k[i-1].t)/(k[i].t-k[i-1].t);return k[i-1].box.map((v,j)=>v+(k[i].box[j]-v)*p)}return k[k.length-1].box}
+// The picture on top at this moment and how the frame looks at it: [middle, seen] of the source, across and down.
+function under(c,q,t){const[W,H]=ASPECTS[q.aspect]||ASPECTS['16:9'];for(const l of (q.lanes||[]).filter(l=>!l.hide))for(const k of q.clips||[]){const p=t-k.start,m=k.track===l.id&&p>=0&&p<clen(k)&&PICTURE(k)?c.md(k.mediaId):null;if(!m||m.kind==='audio'||!m.w)continue;
+  const A=k.anim?.length&&window.IMKAnim?window.IMKAnim.at(k,p).clip:k,fit=A.fit==='cover'?Math.max(W/m.w,H/m.h):Math.min(W/m.w,H/m.h),sx=W/(m.w*fit*A.scale),sy=H/(m.h*fit*A.scale);
+  return{clip:k,at:X.at(k,p),flat:!A.rot&&!A.flip&&!k.layout,view:[.5-(A.x||0)/100*sx,sx,.5-(A.y||0)/100*sy,sy]}}return null}
+const toSource=(v,r)=>{const x=v[0]-v[1]/2+r[0]*v[1],y=v[2]-v[3]/2+r[1]*v[3],l=clamp(x,0,1),t=clamp(y,0,1),w=clamp(x+r[2]*v[1],0,1)-l,h=clamp(y+r[3]*v[3],0,1)-t;return[l,t,w,h].map(n=>Math.round(n*1e5)/1e5)};
+const toFrame=(v,b)=>[(b[0]-v[0]+v[1]/2)/v[1],(b[1]-v[2]+v[3]/2)/v[3],b[2]/v[1],b[3]/v[3]];
+function patchClip(c,seqId,id,patch){const put=list=>list.map(k=>{if(k.id!==id)return k;const n={...k,...patch};for(const p in patch)if(patch[p]===undefined)delete n[p];return n});
+ c.setState(s=>s.seqCur===seqId?{clips:put(s.clips)}:{seqs:s.seqs.map(q=>q.id===seqId?{...q,clips:put(q.clips||[])}:q)})}
+function mark(c,rect){const main=family(c)[0],P=c.vrPlayers,u=main&&P&&under(c,main,P.at(main.id,{length:length(main)}));if(!u){c.toast('There is no picture here');return}if(!u.flat){c.toast('Mark it where the clip is not turned or mirrored');return}
+ const box=toSource(u.view,rect);if(box[2]<.005||box[3]<.005)return;const keep=u.clip.keep||[],old=keep.find(r=>r.name===c.state.vrBox);let n=1;while(keep.some(r=>r.name==='Box '+n))n++;
+ const name=old?old.name:'Box '+n,keys=[...(old?.keys||[]).filter(k=>Math.abs(k.t-u.at)>.02),{t:Math.round(u.at*1e4)/1e4,box}].sort((a,b)=>a.t-b.t);
+ patchClip(c,main.id,u.clip.id,{keep:[...keep.filter(r=>r!==old),{...(old||{hard:true}),name,keys}]});c.setState({vrBox:name})}
+function unmark(c,name){const main=family(c)[0],u=under(c,main,c.vrPlayers.at(main.id,{length:length(main)}));if(!u)return;const keep=(u.clip.keep||[]).filter(r=>r.name!==name);patchClip(c,main.id,u.clip.id,{keep:keep.length?keep:undefined});if(c.state.vrBox===name)c.setState({vrBox:null})}
+const share=e=>{const r=e.currentTarget.getBoundingClientRect();return[clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1)]};
+function pinVals(c,s,main){const out={vrPin:!!s.vrPin,vrPinToggle:()=>{const P=c.vrPlayers;if(P?.playing)toggle(c);c.setState({vrPin:!s.vrPin,vrDrag:null})},vrPinBg:s.vrPin?ACC:'transparent',vrPinColor:s.vrPin?INK:'var(--fg)',vrPinBoxes:[],vrPinRects:[],
+  onPinDown:e=>{e.preventDefault();const[x,y]=share(e);try{e.currentTarget.setPointerCapture(e.pointerId)}catch(_){}c.setState({vrDrag:[x,y,x,y]})},onPinMove:e=>{if(!c.state.vrDrag)return;const[x,y]=share(e);c.setState(st=>({vrDrag:[st.vrDrag[0],st.vrDrag[1],x,y]}))},
+  onPinUp:()=>{const v=c.state.vrDrag;if(!v)return;c.setState({vrDrag:null});mark(c,[Math.min(v[0],v[2]),Math.min(v[1],v[3]),Math.abs(v[2]-v[0]),Math.abs(v[3]-v[1])])}};
+ const P=c.vrPlayers,u=P&&under(c,main,clamp(P.t+(P.free[main.id]||0),0,Math.max(0,length(main)-.02)));if(!u)return out;const keep=u.clip.keep||[];
+ const rects=u.flat?keep.map(r=>[r.name,boxAt(r,u.at)]).filter(r=>r[1]).map(([name,b])=>[name,toFrame(u.view,b)]):[],d=s.vrDrag;
+ if(d)rects.push(['',[Math.min(d[0],d[2]),Math.min(d[1],d[3]),Math.abs(d[2]-d[0]),Math.abs(d[3]-d[1])]]);
+ return Object.assign(out,{vrPinRects:rects.map(([name,b])=>({name,l:b[0]*100+'%',t:b[1]*100+'%',w:b[2]*100+'%',h:b[3]*100+'%',color:name===s.vrBox||!name?'var(--accent)':'var(--amber)'})),
+  vrPinBoxes:keep.map(r=>({name:r.name,bg:r.name===s.vrBox?'var(--bg-hover)':'transparent',title:'Pick it, go to another moment and drag again when it moves',onPick:()=>c.setState({vrBox:r.name===s.vrBox?null:r.name}),onDrop:()=>unmark(c,r.name)}))})}
+// Frame the versions on show: the marked boxes stay in, without any the crop follows what moves.
+const LAID={crop:'crop',split:'two parts',inset:'small part on top',full:'whole picture'};
+async function frame(c){const pid=c.state.pid,todo=shown(c).filter(q=>q.version&&stateOf(q,'crop')!=='locked'&&(q.clips||[]).some(PICTURE));if(!todo.length||c.state.vrFraming){if(!todo.length)c.toast('The crop of every version here is locked');return}
+ c.setState({vrFraming:true});const said={};try{if(await c.save()!==true)throw Error('Save the project first.');let rev=(await IMK.rpc('imk_versions_get',{project_id:pid,sequence_id:todo[0].id})).revision;
+  for(const q of todo){const r=await IMK.rpc('imk_version_reframe',{project_id:pid,version_id:q.id,expected_revision:rev});if(r?.ok===false)throw Error(r.error||'The versions could not be framed.');rev=r.revision;
+   const n={};for(const i of r.items)n[i.layout]=(n[i.layout]||0)+1;const bad=r.items.flatMap(i=>i.problems.map(p=>p.name+' leaves the picture in '+(i.name||'a clip')));
+   said[q.id]={text:Object.entries(n).map(([k,v])=>v+' × '+LAID[k]).join(', '),bad:[...new Set(bad)].slice(0,3).join(' · ')}}
+  await IMK.projects.refresh?.(true)}catch(e){c.toast(e.message)}if(c.state.pid===pid)c.setState({vrFraming:false,vrSaid:said})}
+
 X.mixin(Base=>class extends Base{
  // While the comparison is open its keys are the only ones: a Delete must not reach the timeline behind it.
  onKey=(before=>e=>{if(!isOpen(this))return before?.(e);const tg=e.target,mod=e.ctrlKey||e.metaKey;if(mod&&/^[zy]$/i.test(e.key))return before?.(e);if(mod||e.altKey)return;
@@ -166,7 +204,7 @@ X.vals((c,s)=>{const out={vrOpen:isOpen(c,s),vrShow:()=>open(c),vrStop:e=>e.stop
  const ratio=q=>{const[w,h]=ASPECTS[q.aspect]||ASPECTS['16:9'];return w/h},sum=list.reduce((a,q)=>a+ratio(q),0),have=new Set(all.map(q=>q.aspect||'16:9'));
  let covered=false;
  const cards=list.map(q=>{const[w,h]=ASPECTS[q.aspect]||ASPECTS['16:9'],child=q!==main,loose=q.id in (s.vrFree||{}),own=clamp(t+((s.vrFree||{})[q.id]||0),0,length(q)),z=zones(feed,q.aspect||'16:9',w/h);if(z.length)covered=true;
-  return{key:q.id,ref:P?P.ref(q.id):null,w:String(w),h:String(h),ar:w+' / '+h,grow:String(Math.round(w/h*1000)/1000),name:q.name||'Video',format:(q.aspect||'16:9')+(q.version?.lang?' · '+q.version.lang:''),role:child?'':'Main video',isMain:!child,length:fmtT(length(q)),
+  return{key:q.id,ref:P?P.ref(q.id):null,w:String(w),h:String(h),ar:w+' / '+h,grow:String(Math.round(w/h*1000)/1000),name:q.name||'Video',format:(q.aspect||'16:9')+(q.version?.lang?' · '+q.version.lang:''),role:child?'':'Main video',isMain:!child,pin:!child&&!!s.vrPin,said:(s.vrSaid||{})[q.id]?.text||'',bad:(s.vrSaid||{})[q.id]?.bad||'',length:fmtT(length(q)),
    zones:z.map(([label,x,y,zw,zh])=>({label,l:x*100+'%',t:y*100+'%',w:zw*100+'%',h:zh*100+'%'})),
    parts:child?Object.entries(PARTS).map(([part,p])=>{const st=stateOf(q,part),n=differs(main,q,part);return{key:part,label:p.label,icon:STATES[st][0],title:p.label+' '+STATES[st][1]+(n?' · differs from the main video':' · same as the main video')+'. Click to change.',differs:n>0,
     bg:st==='follow'?'transparent':'var(--bg-hover)',color:st==='follow'?'var(--fg-dim)':'var(--fg)',onClick:()=>setState(c,q.id,part,NEXT[st])}}):[],
@@ -174,10 +212,10 @@ X.vals((c,s)=>{const out={vrOpen:isOpen(c,s),vrShow:()=>open(c),vrStop:e=>e.stop
    canFree:list.length>1,loose,freeLabel:loose?'Own time':'Together',freeTitle:loose?'Play it at the same time as the others again':'Give this one its own playhead',onFree:()=>unhook(c,q.id),own:String(own),max:String(length(q)),ownLabel:fmtT(own),onOwn:e=>shift(c,q.id,+e.target.value),
    onEdit:()=>{const at=P?P.at(q.id,{length:length(q)}):0;close(c,()=>{c.switchSeq(q.id);c.seek(at)})}}});
  const kept=all.slice(1).reduce((a,q)=>a+Object.keys(q.version?.states||{}).length,0);
- return Object.assign(out,upVals(c,s),{vrCanUp:all.length>1&&!s.vrUp,vrUp:()=>look(c),vrTitle:'Versions of '+(main.name||'Video'),vrInfo:all.length<2?'Add a format to see it beside the main video.':all.length+' formats'+(kept?' · '+kept+' part'+(kept===1?'':'s')+' kept apart from the main video':' · everything follows the main video'),
+ return Object.assign(out,upVals(c,s),pinVals(c,s,main),{vrCanFrame:all.length>1,vrFrame:()=>frame(c),vrFrameLabel:s.vrFraming?'Framing…':'Frame automatically',vrFraming:!!s.vrFraming,vrCanUp:all.length>1&&!s.vrUp,vrUp:()=>look(c),vrTitle:'Versions of '+(main.name||'Video'),vrInfo:all.length<2?'Add a format to see it beside the main video.':all.length+' formats'+(kept?' · '+kept+' part'+(kept===1?'':'s')+' kept apart from the main video':' · everything follows the main video'),
   vrStrip:all.map(q=>{const on=list.includes(q),only=on&&list.length===1,n=q===main?0:Object.keys(PARTS).filter(p=>differs(main,q,p)).length;return{key:q.id,label:(q.aspect||'16:9')+(q.version?.lang?' · '+q.version.lang:''),sub:q===main?'Main':n?n+' different':'Same',title:(q.name||'Video')+(only?'':on?' · click to hide':' · click to show'),pressed:String(on),bg:on?'var(--accent)':'transparent',color:on?'var(--fg-inverse)':'var(--fg-dim)',onClick:()=>{if(!only)c.setState(st=>({vrHide:{...(st.vrHide||{}),[q.id]:on}}))}}}),
   vrAdd:FORMATS.filter(f=>!have.has(f)).map(f=>({key:f,label:'+ '+f,title:'Make a '+f+' version that follows the main video',onClick:()=>add(c,f)})),
   vrFeeds:seg(Object.entries(FEEDS).map(([k,f])=>[k,f.label]),feed,k=>c.setState({vrFeed:k})),vrFeedNote:feed==='off'?'':covered?(feed==='title'?'Keep titles inside this area':'Estimated: apps change this'):'Not used by the formats on show',
   vrCards:cards,vrWidth:'min(100%, calc((100vh - 330px) * '+sum.toFixed(3)+'))',vrToggle:()=>toggle(c),vrGlyph:s.vrPlay?'❚❚':'▶',vrPlayLabel:s.vrPlay?'Pause all':'Play all',vrTime:tc(t),vrEnd:tc(end),vrT:String(t),vrMax:String(end),vrSeek:e=>seek(c,+e.target.value),vrClose:()=>close(c)})});
-window.IMKVersions={PARTS,fingerprint,baseOf,look,take,family,differs,make,zones,stateOf,Players,open,close,toggle,seek,shift,unhook,add,setState,tick};
+window.IMKVersions={PARTS,fingerprint,baseOf,look,take,under,mark,unmark,frame,boxAt,family,differs,make,zones,stateOf,Players,open,close,toggle,seek,shift,unhook,add,setState,tick};
 })();

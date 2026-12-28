@@ -3,7 +3,10 @@ import copy
 import importlib
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import types
 import unittest
 
@@ -40,10 +43,10 @@ class Linked(unittest.TestCase):
         self.assertTrue(f.core.mutate(f.pid, f.doc()["revision"], "fixture", fill)["ok"])
         self.tools = versions.build(f.api, f.core, f.actions)
 
-    def call(self, name, **kw):
-        if name not in ("imk_versions_get", "imk_version_preview"):
+    def call(self, tool, **kw):
+        if tool not in ("imk_versions_get", "imk_version_preview"):
             kw.setdefault("expected_revision", self.f.doc()["revision"])
-        return self.tools[name](project_id=self.f.pid, **kw)
+        return self.tools[tool](project_id=self.f.pid, **kw)
 
     def make(self, fmt="9:16", **kw):
         r = self.call("imk_version_create", sequence_id=self.main, format=fmt, **kw)
@@ -200,6 +203,182 @@ class Linked(unittest.TestCase):
             self.assertEqual(set(keys), set(getattr(link, name)), name)
         # The same line is in tests/ui/versions.test.cjs.
         self.assertEqual(link.fingerprint(dict(b=[1, .5, -2.25], a="Ü", c=None, d=dict(on=True))), "39ae8789")
+
+
+reframe = importlib.import_module("versions_checks.versions.reframe")
+FFMPEG = shutil.which("ffmpeg")
+WIDE, TALL = dict(id="m", w=1920, h=1080, kind="video", duration=60.), (720, 1280)
+QUIET = dict(creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def box(name, *keys, hard=True, **more):
+    return dict(name=name, hard=hard, keys=[dict(t=t, box=list(b)) for t, b in keys], **more)
+
+
+class Framing(unittest.TestCase):
+    def test_a_moving_subject_stays_in_every_frame_and_the_crop_moves_calmly(self):
+        car = box("car", (0, (.05, .5, .1, .2)), (2, (.05, .5, .1, .2)), (6, (.8, .5, .1, .2)), (8, (.8, .5, .1, .2)))
+        made = reframe.frame_clip(clip("a", "m", 0, 0, 8, keep=[car]), WIDE, TALL)
+        self.assertEqual((made["layout"], made["problems"]), ("crop", []))
+        shot = reframe.Shot(made["clip"], WIDE, TALL)
+        middles = [shot.middle(made["clip"], t) for t in shot.ts]
+        steps = [b - a for a, b in zip(middles, middles[1:])]
+        self.assertGreaterEqual(min(steps), -1e-4, "never back and forth")
+        self.assertLess(max(steps) * 30, .19, "no faster than the car itself")
+        self.assertLess(len(made["clip"]["anim"]), 60)
+        # The check is a real one: a crop that stands still loses it.
+        still = dict(made["clip"], anim=[], x=0)
+        self.assertGreater(reframe.check(still, WIDE, TALL)[0]["frames"], 100)
+
+    def test_small_moves_leave_the_crop_standing(self):
+        shake = box("face", *((i / 4, (.4 + .03 * (i % 2), .3, .1, .2)) for i in range(20)))
+        made = reframe.frame_clip(clip("a", "m", 0, 0, 5, keep=[shake]), WIDE, TALL)
+        self.assertEqual((made["layout"], made["clip"].get("anim")), ("crop", None))
+
+    def test_the_crop_starts_again_at_a_cut_inside_the_clip(self):
+        media = dict(WIDE, scenes=[dict(start=0, end=2), dict(start=2, end=4)])
+        rows = [box("left", (0, (.1, .4, .1, .1)), to=1.99), box("right", (2, (.8, .4, .1, .1)), **{"from": 2.})]
+        made = reframe.frame_clip(clip("a", "m", 0, 0, 4, keep=rows), media, TALL)
+        self.assertEqual((made["layout"], made["problems"]), ("crop", []))
+        shot = reframe.Shot(made["clip"], media, TALL)
+        self.assertLess(shot.middle(made["clip"], 1.9), .3)
+        self.assertGreater(shot.middle(made["clip"], 2.05), .7)
+        self.assertAlmostEqual(shot.middle(made["clip"], .1), shot.middle(made["clip"], 1.9), places=3)
+
+    def test_timer_and_driver_at_opposite_edges_become_a_split(self):
+        rows = [box("driver", (0, (.02, .45, .25, .5))), box("timer", (0, (.84, .03, .13, .08)))]
+        made = reframe.frame_clip(clip("a", "m", 0, 0, 4, keep=rows), WIDE, TALL)
+        self.assertEqual((made["layout"], made["problems"]), ("split", []))
+        self.assertIn("does not fit in the crop", made["tried"][0]["why"])
+        top, below = made["clip"]["layout"]["panes"]
+        self.assertGreater(top["src"][0] + top["src"][2], .97, "the timer is above, as in the picture")
+        self.assertEqual((top["dst"], below["dst"]), ([0, 0, 1, .3], [0, .3, 1, .7]))
+        for pane in (top, below):
+            shape = pane["src"][2] * 1920 / (pane["src"][3] * 1080)
+            self.assertAlmostEqual(shape, pane["dst"][2] * 720 / (pane["dst"][3] * 1280), places=3, msg="nothing is stretched")
+        self.assertEqual(reframe.frame_clip(clip("a", "m", 0, 0, 4, keep=rows), WIDE, TALL, "inset")["problems"], [])
+        self.assertEqual(reframe.frame_clip(clip("a", "m", 0, 0, 4, keep=rows), WIDE, TALL, "full")["problems"], [])
+        # Asked for the crop all the same: it says what is cut and when.
+        forced = reframe.frame_clip(clip("a", "m", 0, 0, 4, keep=rows), WIDE, TALL, "crop")
+        self.assertTrue(forced["problems"])
+        self.assertEqual(forced["problems"][0]["start"], 0)
+
+    def test_something_wide_or_too_fast_shows_the_whole_picture(self):
+        wide = reframe.frame_clip(clip("a", "m", 0, 0, 4, keep=[box("scoreboard", (0, (.1, .1, .8, .1)))]), WIDE, TALL)
+        self.assertEqual((wide["layout"], wide["problems"], wide["clip"]["layout"]["ground"]), ("full", [], True))
+        dash = box("car", (0, (.02, .4, .1, .1)), (1, (.02, .4, .1, .1)), (1.4, (.85, .4, .1, .1)))
+        fast = reframe.frame_clip(clip("a", "m", 0, 0, 3, keep=[dash]), WIDE, TALL)
+        self.assertEqual(fast["layout"], "full")
+        self.assertIn("too fast", fast["tried"][0]["why"])
+
+    def test_other_shapes_and_retimed_clips(self):
+        high = dict(WIDE, w=1080, h=1920)
+        climber = box("climber", (0, (.4, .85, .1, .1)), (8, (.4, .02, .1, .1)))
+        made = reframe.frame_clip(clip("a", "m", 0, 0, 8, keep=[climber], speed=2), high, (1280, 720))
+        self.assertEqual((made["layout"], made["problems"]), ("crop", []))
+        self.assertTrue(all("y" in k and k["t"] <= 4 for k in made["clip"]["anim"]))
+        same = reframe.frame_clip(clip("a", "m", 0, 0, 4), WIDE, (1280, 720))
+        self.assertEqual((same["layout"], same["clip"]["x"], same["clip"].get("anim")), ("crop", 0, None))
+
+    def test_boxes_are_checked(self):
+        for bad in ([.9, .1, .2, .1], [0, 0, 0, 1], [0, 0, 1], "x", [0, 0, float("nan"), 1]):
+            with self.assertRaises(ValueError):
+                reframe.checked_box(bad)
+        with self.assertRaises(ValueError):
+            reframe.frame_clip(clip("a", "m", 0, 0, 4), WIDE, TALL, "split")
+
+    def test_what_moves_is_found(self):
+        w, h = reframe.GRID
+
+        def picture(at):
+            return bytes(200 if at <= i % w < at + 6 and 10 < i // w < 20 else 40 for i in range(w * h))
+        raw = b"".join(picture(4 + 2 * i) for i in range(25))
+        seen = reframe.steady(reframe.movement(raw, 0))
+        self.assertLess(seen[2], .3)
+        self.assertGreater(seen[-1], .75)
+        self.assertIsNone(reframe.steady(reframe.movement(picture(9) * 6, 0)), "nothing moves")
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_the_export_shows_the_panes_where_they_belong(self):
+        graph = importlib.import_module("versions_checks.render.graph")
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source.png"
+            # Left third red, middle green, right third blue.
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=0x00FF00:s=960x540", "-vf", "drawbox=0:0:320:540:red:fill,drawbox=640:0:320:540:blue:fill", "-frames:v", "1", str(source)], check=True, **QUIET)
+
+            def drawn(layout, places):
+                made = dict(clip("a", "m", 0, 0, 1), fit="cover", kind="image", layout=layout)
+                request = dict(output=dict(width=360, height=640, fps="10", container="mp4"), range=dict(start=0, duration=.5), media=[dict(id="m", kind="image", w=960, h=540)],
+                               sequence=dict(clips=[made], lanes=[dict(id="V1", main=True)]))
+                plan = graph.compile_graph(request, dict(m=source))
+                run = subprocess.run([FFMPEG, "-v", "error", *plan["input_arguments"], "-filter_complex", plan["filter_complex"] + ";[vout]format=rgb24[seen]", "-map", "[seen]", "-frames:v", "1", "-f", "rawvideo", "-", "-map", "[aout]", "-f", "null", "-"], capture_output=True, **QUIET)
+                self.assertEqual(run.returncode, 0, run.stderr[:900])
+                return [tuple(run.stdout[(int(y * 640) * 360 + int(x * 360)) * 3:][:3]) for x, y in places]
+
+            def near(got, want):
+                self.assertTrue(all(abs(a - b) < 40 for a, b in zip(got, want)), (got, want))
+            split = dict(kind="split", ground=False, panes=[dict(src=[.70, .2, .2, .2 * (16 / 9) / (360 / 192)], dst=[0, 0, 1, .3]), dict(src=[0, 0, .3, .3 * (16 / 9) / (360 / 448)], dst=[0, .3, 1, .7])])
+            above, below, edge = drawn(split, [(.5, .15), (.5, .6), (.02, .98)])
+            near(above, (0, 0, 255))
+            near(below, (255, 0, 0))
+            near(edge, (255, 0, 0))
+            full = dict(kind="full", ground=True, panes=[dict(src=[0, 0, 1, 1], dst=[0, .3418, 1, .3164])])
+            left, middle, right, ground = drawn(full, [(.1, .5), (.5, .5), (.9, .5), (.5, .1)])
+            near(left, (255, 0, 0))
+            near(middle, (0, 255, 0))
+            near(right, (0, 0, 255))
+            self.assertTrue(100 < ground[1] < 190 and ground[0] < 90, ("a darker copy behind it", ground))
+
+    def test_no_layout_leaves_an_export_as_it_was(self):
+        request = dict(sequence=dict(clips=[clip("a", "m", 0, 0, 1)], lanes=[]), output={}, media=[])
+        self.assertIs(reframe.expand(request), request)
+
+
+class FramingTools(unittest.TestCase):
+    setUp, call, make, row, clips, edit, patch, apply = (getattr(Linked, n) for n in ("setUp", "call", "make", "row", "clips", "edit", "patch", "apply"))
+
+    def test_boxes_marked_in_the_main_video_frame_its_versions(self):
+        tall = self.make()
+        for name, place in (("driver", [.02, .45, .25, .5]), ("timer", [.84, .03, .13, .08])):
+            r = self.call("imk_frame_keep", sequence_id=self.main, clip_id="a", name=name, box=place)
+            self.assertTrue(r["ok"], r)
+        self.assertEqual({p["name"] for p in self.call_read("imk_version_check", version_id=tall)["problems"]}, {"driver", "timer"})
+        docs = copy.deepcopy(self.f.data.docs)
+        seen = self.call_read("imk_version_reframe", version_id=tall, preview=True)
+        self.assertEqual(self.f.data.docs, docs)
+        self.assertEqual([(i["clip_id"], i["layout"]) for i in seen["items"]], [("a", "split"), ("b", "crop")])
+        self.assertIn("In the middle", seen["items"][1]["note"], "footage that can't be read is framed in the middle, and it says so")
+        self.assertTrue(self.call("imk_version_reframe", version_id=tall)["ok"])
+        self.assertEqual(self.call_read("imk_version_check", version_id=tall)["problems"], [])
+        self.assertEqual(self.clips(tall)["a"]["layout"]["kind"], "split")
+        self.assertNotIn("layout", self.clips(self.main)["a"])
+        # An update from the main video leaves the framing alone.
+        self.patch(self.main, "a", exp=1.3, x=9)
+        self.apply()
+        self.assertEqual((self.clips(tall)["a"]["layout"]["kind"], self.clips(tall)["a"]["exp"], self.clips(tall)["a"]["x"]), ("split", 1.3, 0))
+        self.call("imk_version_state", version_id=tall, states=dict(crop="locked"))
+        self.assertFalse(self.call("imk_version_reframe", version_id=tall)["ok"])
+        gone = self.call("imk_frame_keep", sequence_id=self.main, clip_id="a", name="timer", remove=True)
+        self.assertEqual([r["name"] for r in gone["keep"]], ["driver"])
+
+    def call_read(self, tool, **kw):
+        return self.tools[tool](project_id=self.f.pid, **kw)
+
+    @unittest.skipUnless(FFMPEG, "needs ffmpeg")
+    def test_real_footage_is_followed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            film = Path(folder) / "film.mkv"
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=0x202020:s=640x360:r=15:d=4", "-f", "lavfi", "-i", "color=white:s=60x60:r=15:d=4", "-filter_complex", "[0][1]overlay=x='20+t*130':y=150", "-c:v", "ffv1", str(film)], check=True, **QUIET)
+            row = dict(WIDE, w=640, h=360, duration=4.)
+            shot = reframe.Shot(clip("a", "m", 0, 0, 4), row, TALL)
+            aim = reframe.aim_of(shot, 0., reframe.movement(versions.watch(FFMPEG, film, 0, 4), 0))
+        made = reframe.frame_clip(clip("a", "m", 0, 0, 4), row, TALL, "auto", aim)
+        self.assertEqual(made["layout"], "crop")
+        self.assertLess(shot.middle(made["clip"], .3), .32)
+        self.assertGreater(shot.middle(made["clip"], 3.7), .62)
+        # The square itself never leaves the picture.
+        square = box("square", (0, (20 / 640, .42, 60 / 640, .16)), (4, (540 / 640, .42, 60 / 640, .16)))
+        self.assertEqual(reframe.check(dict(made["clip"], keep=[square]), row, TALL), [])
 
 
 if __name__ == "__main__":

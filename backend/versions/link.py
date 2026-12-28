@@ -19,7 +19,7 @@ STATES = ("follow", "override", "locked")
 CUTS = frozenset(("start", "in", "out", "speed", "track", "rev", "ramp", "hold", "sampling", "trans", "transDur", "transOut", "transOutDur",
                   "mediaId", "kind", "seqId", "group", "link", "takes", "take"))
 SOUND = frozenset(("volume", "muted", "fadeIn", "fadeOut", "gainDb", "pan", "inserts", "fadeInCurve", "fadeOutCurve"))
-CROP = frozenset(("fit", "scale", "x", "y", "rot", "flip", "crop", "sx", "sy", "ax", "ay", "skx", "sky", "corners", "anim"))
+CROP = frozenset(("fit", "scale", "x", "y", "rot", "flip", "crop", "sx", "sy", "ax", "ay", "skx", "sky", "corners", "anim", "layout"))
 TITLES = frozenset(("text", "font", "weight", "size", "color", "outline", "outlineColor", "bg", "align", "glow", "ty", "x", "y", "scale", "rot",
                     "anim", "tanim", "gradient", "tracking", "leading", "shadows", "fit", "flip"))
 # The video's own values; everything else on it (name, format, checks) belongs to the version.
@@ -60,7 +60,8 @@ def fingerprint(value):
 
 
 def values(clip, part):
-    return {k: v for k, v in clip.items() if k != "id" and v is not None and part_of(k, clip) == part}
+    # Marked boxes (keep) are no edit: a version reads the main video's.
+    return {k: v for k, v in clip.items() if k not in ("id", "keep") and v is not None and part_of(k, clip) == part}
 
 
 def prints(clip):

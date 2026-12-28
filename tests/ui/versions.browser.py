@@ -96,6 +96,24 @@ with sync_playwright() as p:
     still = frame.evaluate(GREYS)
     assert max(still) - min(still) <= 2, "paused, all show the same moment: %s" % still
 
+    # Marking what stays in, with the mouse on the main video.
+    frame.get_by_role("button", name="Mark what stays in").click()
+    r = frame.locator("[data-pin]").bounding_box()
+    page.mouse.move(r["x"] + r["width"] * .7, r["y"] + r["height"] * .1)
+    page.mouse.down()
+    page.mouse.move(r["x"] + r["width"] * .8, r["y"] + r["height"] * .2)
+    page.mouse.move(r["x"] + r["width"] * .9, r["y"] + r["height"] * .3)
+    page.mouse.up()
+    box = frame.evaluate("c.state.clips.find(q=>q.id==='a').keep[0].keys[0].box")
+    assert all(abs(a - b) < .01 for a, b in zip(box, (.7, .1, .2, .2))), box
+    assert frame.locator("[data-box]").count() == 1
+
+    # A layout as the framing makes it: the whole picture over a darker copy of itself, in one version only.
+    frame.evaluate("()=>new Promise(r=>c.setState(s=>({seqs:s.seqs.map(q=>q.aspect==='9:16'?{...q,clips:q.clips.map(k=>k.id==='a'?{...k,layout:{kind:'full',ground:true,panes:[{src:[0,0,1,1],dst:[0,.3418,1,.3164]}]}}:k)}:q)}),r))")
+    page.wait_for_timeout(300)
+    inside, ground = frame.evaluate("(()=>{const cv=document.querySelector(\"[data-version='9:16'] canvas\"),x=cv.getContext('2d');return[.4,.1].map(y=>x.getImageData(360,1280*y|0,1,1).data[0])})()")
+    assert abs(inside - still[0]) <= 3 and abs(ground - still[0] * .6) < 8, (still[0], inside, ground)
+
     frame.get_by_role("button", name="TikTok").click()
     frame.get_by_role("button", name="Titles follows the main video").nth(0).click()
     assert frame.locator("[data-version='9:16'] [data-zone]").count() == 3 and frame.locator("[data-version='16:9'] [data-zone]").count() == 0
