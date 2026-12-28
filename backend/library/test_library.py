@@ -23,6 +23,7 @@ library = importlib.import_module("library_checks.library")
 index = importlib.import_module("library_checks.library.index")
 search = importlib.import_module("library_checks.library.search")
 ocr = importlib.import_module("library_checks.library.ocr")
+speech = importlib.import_module("library_checks.speech.transcribe")
 linked = importlib.import_module("library_checks.media.linked")
 runtime = importlib.import_module("library_checks.render.runtime")
 HIDE = dict(creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -80,8 +81,7 @@ class Project:
         assert out["ok"], out
 
     def say(self, *words):
-        self.data.put("transcript." + self.pid + ".run", dict(words=[
-            dict(start=at, end=at + .4, text=text, confidence=sure) for at, text, sure in words]))
+        self.data.put("transcript." + self.pid + ".run", speech.columns([(at, at + .4, text, sure) for at, text, sure in words], 60))
 
     def find(self, query="", **kw):
         out = self.call["imk_footage_search"](self.pid, query, **kw)
@@ -115,6 +115,15 @@ class Finding(unittest.TestCase):
         self.assertGreater(phrase[0]["confidence"], phrase[-1]["confidence"])
         self.assertEqual(box.find("shortcutt")["items"][0]["at"], 20.5)
         self.assertEqual(box.find("elephant")["total"], 0)
+
+    def test_a_corrected_word_is_found_by_its_right_spelling(self):
+        box = Project(document())
+        box.say((7, "tilted", .9), (7.5, "flowers", None))
+        doc = box.data.get("transcript." + box.pid + ".run")
+        speech.put_fix(doc, 1, 1, "Towers")
+        box.data.put("transcript." + box.pid + ".run", doc)
+        self.assertEqual([r["at"] for r in box.find("towers")["items"]], [7.5])
+        self.assertEqual(box.find("flowers")["total"], 0)
 
     def test_evidence_at_one_moment_is_one_stronger_hit(self):
         loud = [-30.] * 120
@@ -170,6 +179,151 @@ class Finding(unittest.TestCase):
         self.assertEqual(out["not_searched"], [dict(media_id="run", name="Run", what=["footage", "words"])])
         old = Project(document(version=0)).find("loud")
         self.assertIn("footage", old["not_searched"][0]["what"])
+
+
+class Order(unittest.TestCase):
+    def setUp(self):
+        self.box = Project()
+        self.box.edit(lambda p: p["video"]["media"].extend([
+            dict(id="fight", name="Boss fight", kind="video", asset_ref="b" * 32, duration=90, size=9),
+            dict(id="song", name="Theme", kind="audio", asset_ref="c" * 32, duration=30, size=5)]))
+        for aid, sha in (("b", "0"), ("c", "1")):
+            self.box.data.put("asset." + aid * 32, dict(id=aid * 32, status="ready", sha256=sha * 64))
+
+    def do(self, call, /, ok=True, **kw):
+        out = self.box.call["imk_library_" + call](self.box.pid, **kw)
+        self.assertEqual(out["ok"], ok, out)
+        return out
+
+    def ids(self, **kw):
+        return [r["media_id"] for r in self.do("list", **kw)["items"]]
+
+    def undo(self, record):
+        for step in record["inverse"]:
+            out = self.box.call[step["command"]](**step["params"])
+            self.assertTrue(out["ok"], out)
+
+    def test_filter_gameplay_with_four_stars(self):
+        self.do("folder", name="Gameplay")
+        self.do("set", media_ids=["run", "fight"], fields=dict(folder="gameplay"))
+        self.do("set", media_ids="fight", fields=dict(stars=4, add_tags=["Boss", "boss"], color="red", favourite=True))
+        self.do("set", media_ids="run", fields=dict(stars=2))
+        self.assertEqual(self.ids(folder="Gameplay", stars=4), ["fight"])
+        self.assertEqual(self.ids(folder="Gameplay"), ["run", "fight"])
+        self.assertEqual(self.ids(tag="BOSS"), ["fight"])
+        self.assertEqual(self.ids(query="bos fig"), ["fight"])
+        self.assertEqual(self.ids(color="red", show="favourites"), ["fight"])
+        self.assertEqual(self.ids(kind="audio"), ["song"])
+        self.assertEqual(self.ids(sort="stars"), ["fight", "run", "song"])
+        self.assertEqual(self.ids(sort="name"), ["fight", "run", "song"])
+        self.assertEqual(self.do("list")["tags"], ["Boss"])
+
+    def test_used_and_duplicates(self):
+        self.box.edit(lambda p: p["video"]["seqs"][0].update(clips=[dict(id=str(n), mediaId="run", start=n) for n in range(2)]))
+        row = self.do("list")["items"][0]
+        self.assertEqual([u["clips"] for u in row["used"]], [2])
+        self.assertEqual(self.ids(show="unused"), ["fight", "song"])
+        self.assertEqual(self.ids(show="duplicates"), ["run", "fight"])
+        self.assertEqual(row["duplicates"], ["fight"])
+
+    def test_undo_and_defaults(self):
+        made = self.do("folder", name="Best")["item"]["id"]
+        self.do("set", media_ids="run", fields=dict(folder=made, stars=5))
+        before = self.box.data.get("library." + self.box.pid)
+        self.assertEqual(self.do("folder", folder_id=made, remove=True)["freed"], 1)
+        self.undo(self.box.records[-1])
+        self.assertEqual(self.box.data.get("library." + self.box.pid), before)
+        self.do("set", media_ids="run", fields=dict(folder="", stars=0))
+        self.assertEqual(self.box.data.get("library." + self.box.pid)["items"], {}, "a default is not stored")
+        self.undo(self.box.records[-1])
+        self.assertEqual(self.box.data.get("library." + self.box.pid), before)
+
+    def test_refusals(self):
+        self.do("folder", name="A")
+        for kw in (dict(fields=dict(stars=9)), dict(fields=dict(color="pink")), dict(fields=dict(folder="nope")), dict(fields=dict(x=1)), dict()):
+            self.do("set", ok=False, media_ids="run", **kw)
+        self.do("set", ok=False, media_ids="ghost", fields=dict(stars=1))
+        self.do("folder", ok=False, name="a")
+        self.do("folder", ok=False, name="  ")
+        self.do("list", ok=False, folder="nope")
+        self.box.data.read_only = True
+        self.do("folder", ok=False, name="B")
+
+
+class Moved(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="imk-moved-test-")
+        self.addCleanup(self.tmp.cleanup)
+        self.home = Path(self.tmp.name) / "takes"
+        self.home.mkdir()
+        self.file = self.home / "run.mp4"
+        self.file.write_bytes(b"real footage" * 5000)
+        self.box = Project(path=self.file, source_kind="linked", linked_source_id="a" * 32)
+        asset = dict(self.box.data.get("asset." + "a" * 32), size=self.file.stat().st_size, name="run.mp4")
+        self.box.data.put("asset." + "a" * 32, asset)
+        self.box.edit(lambda p: p["video"]["media"][0].update(source_stat=asset["source_stat"]))
+
+    def state(self):
+        return self.box.call["imk_library_list"](self.box.pid)["items"][0]["state"]
+
+    def relink(self, **kw):
+        out = self.box.call["imk_library_relink"](self.box.pid, **kw)
+        self.assertTrue(out["ok"], out)
+        job = out["item"]
+        for _ in range(200):
+            if job["status"] != "running":
+                return job
+            time.sleep(.05)
+            job = self.box.call["imk_library_relink_status"](job["id"])["item"]
+        self.fail(job)
+
+    def ready(self, path):
+        self.assertEqual(self.state(), "ready")
+        asset = self.box.data.get("asset." + "a" * 32)
+        self.assertEqual(linked.resolve_linked_source(self.box.data, asset), path)
+        row = self.box.core.get_project(self.box.pid)["video"]["media"][0]
+        self.assertEqual(row["source_stat"], contracts.lossless_source_stat(asset["source_stat"]), "the row still saves")
+
+    def test_a_moved_and_renamed_file_is_found(self):
+        self.assertEqual(self.state(), "ready")
+        moved = self.home / "old" / "take 7.mp4"
+        moved.parent.mkdir()
+        self.file.rename(moved)
+        decoy = self.home / "run.mp4"
+        decoy.write_bytes(b"fake footage" * 5000)
+        self.assertEqual(self.state(), "missing")
+        job = self.relink()
+        self.assertEqual([(f["media_id"], f["file"]) for f in job["found"]], [("run", "take 7.mp4")], job)
+        self.assertNotIn(self.tmp.name, str(job), "the place stays private")
+        self.ready(moved)
+
+    def test_a_renamed_folder_and_a_touched_file(self):
+        os.utime(self.file, (1, 1))
+        self.assertEqual(self.state(), "missing")
+        self.assertEqual(len(self.relink()["found"]), 1)
+        self.home.rename(self.home.with_name("renamed"))
+        self.assertEqual(len(self.relink(media_id="run")["found"]), 1)
+        self.ready(self.home.with_name("renamed") / "run.mp4")
+
+    def test_another_place_and_a_wrong_file(self):
+        with tempfile.TemporaryDirectory() as other:
+            wrong, right = Path(other) / "a.mp4", Path(other) / "deep" / "b.mp4"
+            right.parent.mkdir()
+            wrong.write_bytes(b"fake footage" * 5000)
+            before = self.box.data.items()
+            shutil.move(self.file, right)
+            self.assertEqual(self.relink()["found"], [])
+            self.assertEqual(self.box.data.items(), before)
+            self.assertFalse(self.box.call["imk_library_relink"](self.box.pid, path="nowhere.mp4")["ok"])
+            self.assertEqual(self.relink(path=str(wrong))["found"][0]["file"], "b.mp4", "looks beside the picked file")
+            self.ready(right)
+
+    def test_a_failed_change_leaves_everything_as_it_was(self):
+        self.file.rename(self.home / "new.mp4")
+        before = self.box.data.items()
+        with patch.object(self.box.core, "mutate", return_value=dict(ok=False, code="storage_error")):
+            self.assertEqual(self.relink()["status"], "failed")
+        self.assertEqual(self.box.data.items(), before)
 
 
 class Listening(unittest.TestCase):

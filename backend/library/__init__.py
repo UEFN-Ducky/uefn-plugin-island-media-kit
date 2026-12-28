@@ -1,9 +1,9 @@
-"""The media library: search inside the footage. Everything runs on this PC."""
+"""The media library: order in the media (organize.py) and search inside the footage. Everything
+runs on this PC."""
 from __future__ import annotations
 import copy
 import hashlib
 import json
-import math
 import tempfile
 import threading
 import time
@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 
 from . import index as footage
+from . import organize
 from . import search as finder
 
 STORE = "library.index."
@@ -19,20 +20,15 @@ STORE = "library.index."
 def spoken_words(data, project_id, row):
     """The transcript of one source as [{start, end, text, confidence}] in source seconds.
 
-    The only place search touches transcripts: it expects ``transcript.<project>.<media>`` with
-    ``words``, and without one says so in ``not_searched``. A corrected spelling wins."""
+    Read through Speech's own reader, so a corrected spelling wins. Without a transcript search
+    says so in ``not_searched``."""
     doc = data.get("transcript." + project_id + "." + str(row.get("id")))
-    rows = []
-    for word in (doc or {}).get("words") or []:
-        if not isinstance(word, dict) or word.get("deleted"):
-            continue
-        text = str(word.get("fixed") or word.get("text") or word.get("word") or "").strip()
-        start, end = word.get("start"), word.get("end")
-        if text and all(isinstance(v, (int, float)) and math.isfinite(v) for v in (start, end)) and end >= start:
-            sure = word.get("confidence")
-            rows.append(dict(start=float(start), end=float(end), text=text,
-                             confidence=min(1., max(0., float(sure))) if isinstance(sure, (int, float)) else .7))
-    return sorted(rows, key=lambda w: w["start"])
+    if not isinstance(doc, dict):
+        return []
+    from ..speech.transcribe import rows_of
+    return sorted((dict(start=word["start"], end=word["end"], text=word["text"],
+                        confidence=.7 if word.get("confidence") is None else word["confidence"] / 100)
+                   for word in rows_of(doc) if word.get("text")), key=lambda w: w["start"])
 
 
 def build(api, core, actions=None):
@@ -270,5 +266,5 @@ def build(api, core, actions=None):
         except Exception as exc:
             return refuse(exc)
 
-    return {f.__name__: f for f in (imk_footage_index, imk_footage_status, imk_footage_cancel,
-                                    imk_footage_forget, imk_footage_search)}
+    return dict(organize.build(api, core), **{f.__name__: f for f in (
+        imk_footage_index, imk_footage_status, imk_footage_cancel, imk_footage_forget, imk_footage_search)})
