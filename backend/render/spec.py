@@ -103,26 +103,23 @@ def make_request(project, sequence_id, kind, render_context=None, resolution=0):
     b = number(seq["outPt"], "Range out", 0) if seq.get("outPt") is not None else max(ends)
     if b <= a or b > max(ends) + .000001:
         raise ValueError("Export range must lie within the timeline.")
-    if kind in ("prores", "mp4") and not native:
-        # Stills, text and music only: there is no source rate to keep, so deliver at 30 fps.
-        native.add("30")
-    if kind in ("prores", "mp4") and len(native) != 1:
-        raise ValueError("These clips were recorded at different frame rates (" + ", ".join(sorted(native)) +
-            " fps). Use recordings with one frame rate in a sequence, or export WebM.")
+    from ..retime.rates import output_rate
+    # The WebM review copy stays at 30 fps unless this video has a rate of its own.
+    rate = output_rate(native if kind in DELIVERY_KINDS else (), seq.get("fps") or "", kind)
     width, height = output_size(aspect, kind, resolution)
-    output = dict(container="webm", fps="30", width=width, height=height,
+    output = dict(container="webm", fps=rate, width=width, height=height,
         video_bitrate=8000000, chunk_ms=250,
         mime_candidates=["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"])
     if kind == "prores":
         output = dict(container="mov", video_codec="prores", encoder="prores_ks", profile=3,
-            codec_tag="apch", pixel_format="yuv422p10le", fps=next(iter(native)),
+            codec_tag="apch", pixel_format="yuv422p10le", fps=rate,
             fps_mode="passthrough", width=width, height=height,
             audio_codec="pcm_s16le", channels=2, master=True)
     elif kind == "mp4":
         # Shareable H.264/AAC delivery (social posts, Discord, previews). Epic's Discover
         # trailer master stays ProRes MOV; this is the same timeline in an MP4 everyone plays.
         output = dict(container="mp4", video_codec="h264", pixel_format="yuv420p",
-            fps=next(iter(native)), fps_mode="passthrough", width=width, height=height,
+            fps=rate, fps_mode="passthrough", width=width, height=height,
             audio_codec="aac", channels=2, master=False,
             loudness=dict(integrated=-14, true_peak=-1.5, lra=11))
     request = dict(schema_version=1, sequence=seq, media=list(selected.values()),

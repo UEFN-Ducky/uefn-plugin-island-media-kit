@@ -53,7 +53,7 @@ def static_composite(graph,current,layer,output,c,index,w,h,fps,extent,origin):
         graph.append("["+layer+"]lut=a='val*"+num(alpha)+"'["+adjusted+"]")
         layer=adjusted
     start=float(c["start"])-origin
-    span=(float(c["out"])-float(c["in"]))/float(c["speed"])
+    span=hooks.clip_length(c)
     enable="gte(t,"+num(max(0,start))+")*lt(t,"+num(start+span)+")"
     composite(graph,current,layer,output,index,dict(blend=c.get("blend","source-over"),x="0",y="0",enable=enable),w,h,fps,num(extent))
     return True
@@ -208,15 +208,19 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         window=clip_window(c,float(c["start"]), hooks.clip_length(c)) if held else clip_window(c,origin,extent)
         length=window["length"]; a=window["a"]; b=window["b"]; local=window["local"]
         start=window["source_start"]; end=window["source_end"]
+        clock=hooks.clock_of(c); own=hooks.touched(c)
         if held:
             local=max(0,length-.001)
             start=max(float(c["in"]),float(c["out"])-1)
             end=max(start+.000001,float(c["out"])-.04+.000001)
+            if clock:
+                # Backwards or after a freeze, the last picture is not the one before the out point.
+                last=hooks.source_at(c,max(0,length-1/float(fps)))
+                start,end=max(0.,last-1),last+.000001
             a=origin
         sw,sh=int(m["w"]),int(m["h"])
         ctx=hooks.Context(prefix=prefix,w=w,h=h,fps=fps,extent=extent,origin=origin,length=length,local=local,clock="(T+"+num(local if held else origin-float(c["start"]))+")",
             colors=colors,media=m,held=held,num=num,input=own_input,request=request)
-        clock=hooks.clock_of(c); own=hooks.touched(c)
         factor=max(w/sw,h/sh) if c["fit"]=="cover" else min(w/sw,h/sh)
         baked_text=c["id"] in raster_text_ids
         # Keyframed motion (edit/anim.py): scale, rotation and opacity on the layer below,
@@ -224,8 +228,10 @@ def compile_graph(request, paths, text_resources=None, defer_text_resources=Fals
         anim=[] if held else list(c.get("anim") or [])
         moving=anim_bounds(anim) if anim else None
         bound=1 if baked_text else zoom_bound(c["effect"],length)
-        tw=max(1,round(sw*factor*float(c["scale"])*bound))
-        th=max(1,round(sh*factor*float(c["scale"])*bound))
+        fit_w,fit_h=sw*factor,sh*factor
+        sw,sh,area_w,area_h=hooks.picture(c,sw,sh)
+        tw=max(1,round(fit_w*area_w*float(c["scale"])*bound))
+        th=max(1,round(fit_h*area_h*float(c["scale"])*bound))
         shift=(0.,0.); resize="scale="+str(tw)+":"+str(th)+":flags=bilinear"
         if tw>2*w or th>2*h:
             if not baked_text and not anim and not float(c["rot"]) and (c["effect"] or "none")=="none":

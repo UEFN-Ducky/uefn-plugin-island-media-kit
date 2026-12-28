@@ -16,7 +16,6 @@ import sys
 import tempfile
 import types
 import unittest
-from unittest import mock
 import wave
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -122,11 +121,6 @@ class Fields(unittest.TestCase):
                 self.patch(**bad)
 
 
-def own_length(graph, current, layer, output, c, *rest, real=graphmod.static_composite):
-    """graph.static_composite shows a clip for (out - in) / speed. Until it asks hooks.clip_length, these tests do."""
-    return real(graph, current, layer, output, dict(c, **{"in": 0, "out": hooks.clip_length(c), "speed": 1}), *rest)
-
-
 @unittest.skipUnless(FFMPEG, "needs FFmpeg")
 class Export(unittest.TestCase):
     @classmethod
@@ -162,8 +156,7 @@ class Export(unittest.TestCase):
         rows = [dict(id="m" + (str(i) if i else ""), kind="video", w=W, h=H, fps=rate, has_audio=False) for i, rate in enumerate(media)]
         request = dict(output=dict(width=W, height=H, fps=fps, container="webm"), range=dict(start=start, duration=seconds), media=rows,
                        sequence=dict(lanes=[dict(id="V1")], clips=clips))
-        with mock.patch.object(graphmod, "static_composite", own_length):
-            plan = graphmod.compile_graph(request, {m["id"]: str(self.videos[m["fps"]]) for m in rows})
+        plan = graphmod.compile_graph(request, {m["id"]: str(self.videos[m["fps"]]) for m in rows})
         last = len(clips) - 1
         graph = plan["filter_complex"].rsplit(";", 1)[0] + ";[aout]anullsink;[mix%d]trim=end_frame=%d,format=rgb24[vout]" % (last, plan["frame_count"])
         raw = run([*plan["input_arguments"], "-filter_complex", graph, "-map", "[vout]", "-an", "-f", "rawvideo", "pipe:1"])
@@ -188,6 +181,15 @@ class Export(unittest.TestCase):
             with self.subTest(case):
                 c = clip(**case)
                 self.right(self.frames([c]), c)
+
+    def test_the_picture_held_under_a_transition_is_the_last_one_played(self):
+        for case in (dict(rev=True), dict(hold=[dict(t=2, d=1)], out=2.5), dict(ramp=SLOW), {}):
+            with self.subTest(case):
+                one = clip(**case)
+                end = hooks.clip_length(one)
+                two = clip(id="b", start=end, trans="cross", transDur=.5, out=1)
+                got = self.frames([one, two], start=max(0, end - .5), seconds=1)
+                self.assertAlmostEqual(self.number(got[15]), hooks.source_at(one, end) * 30, delta=2.1)
 
     def test_a_part_of_the_timeline_from_the_middle_of_the_clip(self):
         for case in (dict(ramp=SLOW, start=1), dict(rev=True, ramp=SLOW, start=1, **{"in": 1.5}), dict(hold=[dict(t=2, d=1)], start=1, **{"in": 1.2})):

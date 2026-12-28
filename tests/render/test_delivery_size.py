@@ -19,6 +19,19 @@ class DeliverySize(unittest.TestCase):
         self.assertEqual((spec.make_request(project(), "s", "webm")["output"]["width"], spec.make_request(project(), "s", "webm")["output"]["height"]), (1280, 720))
         self.assertEqual((spec.make_request(project("9:16"), "s", "mp4")["output"]["width"], spec.make_request(project("9:16"), "s", "mp4")["output"]["height"]), (1080, 1920))
 
+    def test_recordings_of_different_rates_share_one(self):
+        mixed = project()
+        video = mixed["video"]
+        video["media"].append(dict(video["media"][0], id="n", fps="30"))
+        video["seqs"][0]["clips"].append(dict(id="d", mediaId="n", track="V1", start=20, **{"in": 0, "out": 5}))
+        rate = lambda p, kind: spec.make_request(p, "s", kind)["output"]["fps"]
+        self.assertEqual([rate(project(), kind) for kind in ("prores", "mp4", "webm")], ["60", "60", "30"])
+        self.assertEqual((rate(mixed, "mp4"), rate(mixed, "webm")), ("60", "30"))
+        with self.assertRaisesRegex(ValueError, "Epic wants"):
+            rate(mixed, "prores")
+        video["seqs"][0]["fps"] = "24"
+        self.assertEqual((rate(mixed, "mp4"), rate(mixed, "webm")), ("24", "24"))
+
     def test_text_metrics_scale_with_output(self):
         clip = dict(id="t", text="HI", size=56, align="center")
         context = dict(text_metrics=[dict(clip_id="t", lines=[dict(width=100, actualBoundingBoxLeft=50, actualBoundingBoxRight=50, actualBoundingBoxAscent=20, actualBoundingBoxDescent=5)])])

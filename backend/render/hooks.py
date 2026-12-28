@@ -8,6 +8,10 @@ layer(stage, fn, match)   stage "source": the clip's own pixels, before scaling 
                                 "placed": the full output frame with the clip in place, effects drawn
     fn(clip, ctx) returns a list; each item is an ffmpeg filter ("hflip"), or wire(graph, src, dst) for a
     branch of its own: append clauses to graph that read [src] and end in [dst].
+    last=True runs it after the other features of its stage.
+size(fn, match)           fn(clip, w, h) -> (pixels wide, pixels high, area wide, area high): the "source" filters hand on a
+    picture of that many pixels, showing an area that many times wider and higher than the clip's own picture, around
+    the same middle. Fit, scale, rotation and position stay those of the clip's own picture.
 overlay(fn)               fn(request, ctx) -> list like above, over the finished picture (captions)
 audio(stage, fn, match)   "clip": fn(clip, ctx) -> filters after gain and fades; "master": fn(request, ctx) -> filters on the mix
 timing(match, length, source, video, audio)   another clock for a clip:
@@ -23,7 +27,7 @@ LAYER = ("source", "grade", "placed")
 AUDIO = ("clip", "master")
 _layers = {stage: [] for stage in LAYER}
 _audio = {stage: [] for stage in AUDIO}
-_overlays, _clocks, _prepares = [], [], []
+_overlays, _clocks, _prepares, _sizes, _last = [], [], [], [], set()
 
 
 def _add(rows, key, row):
@@ -45,8 +49,23 @@ def prepared(request):
     return request
 
 
-def layer(stage, fn, match=None):
+def layer(stage, fn, match=None, last=False):
     _add(_layers[stage], _key(fn), (match, fn))
+    if last:
+        _last.add(_key(fn))
+    _layers[stage].sort(key=lambda row: row[0] in _last)
+
+
+def size(fn, match=None):
+    _add(_sizes, _key(fn), (match, fn))
+
+
+def picture(clip, w, h):
+    """The picture after the source stage: pixels wide and high, and how much more than the clip's own it shows."""
+    for _, match, fn in _sizes:
+        if match is None or match(clip):
+            return fn(clip, w, h)
+    return w, h, 1., 1.
 
 
 def overlay(fn):

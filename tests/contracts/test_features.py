@@ -1,6 +1,7 @@
 """A feature adds its tool, clip field and export filter without touching a shared file."""
 import copy
 import json
+import re
 import sys
 import types
 import unittest
@@ -21,7 +22,7 @@ from imk_runtime.render import graph as graphmod, hooks
 class Features(unittest.TestCase):
     def setUp(self):
         self.keep = {k: list(v) for k, v in hooks._layers.items()}, list(hooks._overlays), {k: list(v) for k, v in hooks._audio.items()}, list(hooks._clocks), copy.copy(fields.TABLES["clip"])
-        self.prepares = list(hooks._prepares)
+        self.prepares, self.sizes, self.last = list(hooks._prepares), list(hooks._sizes), set(hooks._last)
 
     def tearDown(self):
         layers, overlays, audio, clocks, clip = self.keep
@@ -31,7 +32,9 @@ class Features(unittest.TestCase):
         for k in audio:
             hooks._audio[k][:] = audio[k]
         hooks._clocks[:] = clocks
-        hooks._prepares[:] = self.prepares
+        hooks._prepares[:], hooks._sizes[:] = self.prepares, self.sizes
+        hooks._last.clear()
+        hooks._last.update(self.last)
         fields.TABLES["clip"].clear()
         fields.TABLES["clip"].update(clip)
 
@@ -114,6 +117,23 @@ class Features(unittest.TestCase):
         self.assertLess(text.index("crop=iw/2:ih"), text.index("scale=", text.index("crop=iw/2:ih")))
         self.assertIn("alphamerge", text)
         self.assertIn("mask.png", got["input_arguments"])
+
+    def test_a_source_filter_can_hand_on_a_larger_picture(self):
+        plain = self.compile()["filter_complex"]
+
+        def frame(clip, ctx):
+            return ["pad=2*iw:ih:iw/2:0"]
+
+        def key(clip, ctx):
+            return ["colorkey=lime"]
+        hooks.layer("source", frame, match=lambda c: c.get("demo"), last=True)
+        hooks.layer("source", key, match=lambda c: c.get("demo"))
+        hooks.size(lambda clip, w, h: (2 * w, h, 2., 1.), match=lambda c: c.get("demo"))
+        self.assertEqual(self.compile()["filter_complex"], plain, "a clip without the field exports as before")
+        text = self.compile(demo=1)["filter_complex"]
+        self.assertLess(text.index("colorkey=lime"), text.index("pad=2*iw"), "the shape comes after the keying")
+        width, height = map(int, re.search(r"colorkey=lime,pad=2\*iw:ih:iw/2:0,scale=(\d+):(\d+)", text).groups())
+        self.assertIn("scale=%d:%d:" % (width // 2, height), plain, "twice the area, the clip itself as large as before")
 
     def test_a_request_is_prepared_in_order_before_it_is_drawn(self):
         seen = []
