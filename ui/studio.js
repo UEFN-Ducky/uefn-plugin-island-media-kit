@@ -229,7 +229,7 @@ window.IMKStudioMixin=Base=>class extends Base{
       const most=MOST_KBPS[id(t)];if(most&&kbps>most)stop.push((t.label||id(t))+' takes at most '+num(most)+' kbps and '+preset+' sends '+num(kbps)+'. Pick a lower quality.')}
     return{stop,call:{preset,source:kind==='file'?{kind,path}:kind==='window'?{kind:'screen',window:win}:{kind},overlay:over?{path:over,x:+(s.stOverlayX||0),y:+(s.stOverlayY||0)}:null,services:ready.map(id)},
       lines:[['Picture',kind==='screen'?'The whole screen, with everything on it':kind==='window'?'Only the window “'+win+'”':kind==='file'?path:'Test pattern'],
-        ['Sound',kind==='file'?'The sound of the video':kind==='test'?'A test tone':'None: screen and window streams are silent'],
+        ['Sound',kind==='file'?'The sound of the video':kind==='test'?'A test tone':(kind==='window'?'The sound of that app':'Everything this computer plays')+', and a microphone if one is set for streaming'],
         ['Overlay',over||'None'],['Quality',preset+', '+num(kbps)+' kbps'],['Sent to',ready.map(t=>t.label||id(t)).join(', ')||'Nobody yet'],
         ['Upload',((kbps+SOUND_KBPS)*ready.length/1000).toFixed(1)+' Mbps']]}}
   stGoLive=()=>this.setState({stReview:true,stError:''});

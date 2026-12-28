@@ -145,7 +145,7 @@ const did=m=>calls.filter(x=>x[0]===m);
   await panel('live').stStartLive();assert.equal(started(),0,'nothing starts without the review');
   // 4b. Go live only shows what will be sent; Start sends exactly that.
   panel('live').stGoLive();assert.equal(started(),0);bk=panel('live');assert.equal(bk.stReview,true);assert.equal(bk.stAsk,false);
-  assert.deepEqual(Object.fromEntries(bk.stPlanLines.map(x=>[x.k,x.v])),{Picture:'Only the window “Unreal Editor for Fortnite”',Sound:'None: screen and window streams are silent',Overlay:'C:/o.webm',Quality:'1080p30, 6,000 kbps','Sent to':'YouTube',Upload:'6.2 Mbps'});
+  assert.deepEqual(Object.fromEntries(bk.stPlanLines.map(x=>[x.k,x.v])),{Picture:'Only the window “Unreal Editor for Fortnite”',Sound:'The sound of that app, and a microphone if one is set for streaming',Overlay:'C:/o.webm',Quality:'1080p30, 6,000 kbps','Sent to':'YouTube',Upload:'6.2 Mbps'});
   bk.stOnSourceWindow({target:{value:''}});assert.match(stops(),/title of the window/);assert.equal(panel('live').stCantStart,true);await panel('live').stStartLive();assert.equal(started(),0,'an empty window never becomes the desktop');
   panel('live').stOnSourceWindow({target:{value:'Unreal Editor for Fortnite'}});
   c.setState(st=>({stTargets:[...st.stTargets,{service:'kick',label:'Kick',enabled:true,has_key:true}],stLimits:{},stPreset:'1080p60'}));assert.match(stops(),/Kick takes at most 8,000 kbps/);
