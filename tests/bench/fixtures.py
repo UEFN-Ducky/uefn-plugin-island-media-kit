@@ -134,7 +134,7 @@ def cases(seconds=30, long_seconds=3600):
     each = s / len(mixed)
     out.append(case("rate-mixed", "5 Mixed footage", "all four in one timeline, last one at 2x",
                     [sequence([clip("m%d" % i, name, i * each, each, speed=2 if i == 3 else 1) for i, name in enumerate(mixed)])], mixed,
-                    kind="webm", resolution=720, frames=[0, *around(each, 30.), *around(3 * each, 30.)], refuses="mp4"))
+                    kind="webm", resolution=720, frames=[0, *around(each, 30.), *around(3 * each, 30.)], refuses="prores"))
     window = min(10., long_seconds / 3)
     marks = dict(start=0, middle=(long_seconds / 2) // 5 * 5, end=(long_seconds - window) // 5 * 5)
     if long_seconds < 60:

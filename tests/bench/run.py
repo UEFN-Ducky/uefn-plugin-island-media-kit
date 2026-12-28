@@ -113,7 +113,9 @@ def timed_round(job):
                                  disk_mb=round((folder_size(host.tmp) - before) / 1e6, 1), encoder=files[0]["encoder"])
         if case.get("refuses"):
             refused = start_export(host, pid, targets[0], dict(case, kind=case["refuses"]))
-            result["refused"] = refused.get("ok") is False
+            result["refused"] = refused_for_rate(refused)
+            if refused.get("job_id"):
+                host.tools["imk_render_cancel"](job_id=refused["job_id"])
         if case.get("cancels"):
             result["cancel_ok"] = cancel_one(host, pid, targets, case)
         keep = Path(job["keep"])
@@ -124,6 +126,12 @@ def timed_round(job):
         return result
     finally:
         host.close()
+
+
+def refused_for_rate(out):
+    """Refused because of the frame rates, not for another reason."""
+    said = json.dumps(out, default=str).lower()
+    return out.get("ok") is False and ("rate" in said or "fps" in said)
 
 
 def stored_project(host, pid):
@@ -463,7 +471,7 @@ def warnings(cases):
             out.append("%s: other programs used %d %% of the processor, so these times are not reliable. Close them and run again." % (name, row["busy_percent"]))
         for phase in ("cold", "warm", "seek"):
             factor, word = row.get(phase) or (None, "")
-            if word == "slower":
+            if word == "slower" and row["busy_percent"] <= BUSY:
                 out.append("%s: %s is %.0f %% slower." % (name, phase, (factor - 1) * 100))
         for version, entry in row["versions"].items():
             if entry.get("error"):
@@ -475,7 +483,7 @@ def warnings(cases):
             if entry.get("drift_ms") == []:
                 out.append("%s, %s: no flash and click pair found." % (name, version))
             if entry.get("refused") is False:
-                out.append("%s, %s: a mixed-rate MP4 was not refused." % (name, version))
+                out.append("%s, %s: Epic's trailer file was not refused for its mixed frame rates." % (name, version))
             if entry.get("cancel_ok") is False:
                 out.append("%s, %s: cancelling one export touched the others." % (name, version))
             if (entry.get("preview") or {}).get("error"):

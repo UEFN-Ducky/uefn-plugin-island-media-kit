@@ -1,4 +1,5 @@
 """The benchmark's own sums and fixtures. Run: py -3 -m unittest discover -s tests/bench -p "test_*.py" """
+import importlib.util
 import json
 import sys
 import tempfile
@@ -8,9 +9,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import fixtures  # noqa: E402
-import run  # noqa: E402
 from pictures import difference, sheet  # noqa: E402
 from PIL import Image  # noqa: E402
+
+# By its path: all tests share one process, and "run" is a name others may use.
+_spec = importlib.util.spec_from_file_location("imk_bench_run", HERE / "run.py")
+run = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(run)
 
 
 def result(median, runs=5, **extra):
@@ -42,7 +47,14 @@ class Sums(unittest.TestCase):
         for part in ("warm is 31 % slower", "40.0 ms apart", "was not refused", "cancelling one export"):
             self.assertIn(part, said)
         self.assertEqual(run.warnings([dict(label="ok", busy_percent=5, warm=(1.0, ""), cold=(1.0, ""), versions={"a": good, "b": good})]), [])
-        self.assertIn("not reliable", run.warnings([dict(label="ok", busy_percent=80, versions={})])[0])
+        busy = run.warnings([dict(label="ok", busy_percent=80, seek=(1.5, "slower"), versions={})])
+        self.assertEqual(len(busy), 1)  # a busy PC proves nothing slower
+        self.assertIn("not reliable", busy[0])
+
+    def test_only_a_refusal_for_the_frame_rates_counts(self):
+        self.assertTrue(run.refused_for_rate(dict(ok=False, error="Use recordings with one frame rate.")))
+        self.assertFalse(run.refused_for_rate(dict(ok=False, error="The video is too short.")))
+        self.assertFalse(run.refused_for_rate(dict(ok=True, job_id="a")))
 
     def test_the_report_never_lands_in_the_repo(self):
         with self.assertRaises(SystemExit):
