@@ -178,24 +178,49 @@ def test_a_live_source_is_neither_late_nor_jerky(studio, monkeypatch):
     assert late[len(late) // 2] < .3 and late[int(len(late) * .9)] < .6, (late[len(late) // 2], late[-10:])
 
 
-def test_sound_of_a_video_stays_with_its_picture(studio):
-    """A flash and a beep at the same moment in the file leave the program together."""
-    clip = studio.tmp / "sync.mp4"
-    subprocess.run([FFMPEG, "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=30,drawbox=c=white:t=fill:enable='gte(t,1)'",
-                    "-f", "lavfi", "-i", "aevalsrc='gte(t,1)*sin(2*PI*880*t)*0.5':s=48000", "-t", "2", "-c:v",
-                    engine.pick_encoder(FFMPEG), "-pix_fmt", "yuv420p", "-c:a", "aac", str(clip)], check=True,
+def clap(studio, name, picture_s, sound_s):
+    """A video whose picture turns white and whose tone starts at 1 s, on in the program; what leaves it."""
+    clip = studio.tmp / (name + ".mp4")
+    subprocess.run([FFMPEG, "-loglevel", "error",
+                    "-f", "lavfi", "-t", str(picture_s), "-i", "color=black:s=320x180:r=30,drawbox=c=white:t=fill:enable='gte(t,1)'",
+                    "-f", "lavfi", "-t", str(sound_s), "-i", "aevalsrc='gte(t,1)*sin(2*PI*880*t)*0.5':s=48000",
+                    "-c:v", engine.pick_encoder(FFMPEG), "-pix_fmt", "yuv420p", "-c:a", "aac", str(clip)], check=True,
                    creationflags=engine.NO_WINDOW)
-    save(studio, "Sync", dict(kind="video", path=str(clip)))
+    save(studio, name, dict(kind="video", path=str(clip)))
     seen, middle = [], H // 2 * W + W // 2
     studio.show.sinks.append(types.SimpleNamespace(
         put=lambda f, pcm: seen.append((f[middle] > 128, max(array.array("h", pcm)) > 3000))))
-    assert shown(studio, "Sync")
-    time.sleep(5.5)
+    assert shown(studio, name)
+    return seen
+
+
+def apart(seen):
+    """(frame, how many frames its sound is away) for every time the picture turned white."""
     picture = [i for i in range(1, len(seen)) if seen[i][0] and not seen[i - 1][0]]
     sound = [i for i in range(1, len(seen)) if seen[i][1] and not seen[i - 1][1]]
     assert len(picture) >= 2 and len(sound) >= 2, (picture, sound)
-    apart = sorted(min(abs(p - s) for s in sound) for p in picture)
-    assert apart[len(apart) // 2] <= 5, (picture, sound)  # within 170 ms, on a busy PC too
+    return [(p, min((s - p for s in sound), key=abs)) for p in picture]
+
+
+def test_sound_of_a_video_stays_with_its_picture(studio):
+    """A flash and a beep at the same moment in the file leave the program together."""
+    seen = clap(studio, "Sync", 2, 2)
+    time.sleep(5.5)
+    gaps = sorted(abs(g) for _, g in apart(seen))
+    assert gaps[len(gaps) // 2] <= 5, apart(seen)  # within 170 ms, on a busy PC too
+
+
+@pytest.mark.parametrize("sound_s", [2, 1.8])
+def test_a_loop_still_claps_on_the_picture_after_a_minute(studio, sound_s):
+    """Each loop's sound is a little shorter than its picture: nothing of that may add up."""
+    seen = clap(studio, "Loop", 2, sound_s)
+    time.sleep(60)
+    gaps = apart(seen)
+    assert len(gaps) >= 20, gaps
+    for part in (gaps[:len(gaps) // 3], gaps[-(len(gaps) // 3):]):  # the end is as good as the start
+        near_ = sorted(abs(g) for _, g in part)
+        assert near_[len(near_) // 2] <= 2, gaps
+    assert sum(abs(g) <= 5 for _, g in gaps) >= len(gaps) * .9, gaps  # 170 ms; a busy PC may hold a picture back
 
 
 def test_text_is_safe_and_counts_down(studio):

@@ -7,7 +7,7 @@ the very next frame. Sound comes from the scene and from any number of inputs, m
 A scene spec is a dict: ``inputs`` (ffmpeg input args), ``graph`` (a filter graph ending in [v], yuv420p
 at the program's size and rate), ``audio`` (a map such as "1:a", or None), and optionally ``name``,
 ``watch`` (a function that is False once a bound window is gone), ``exclusive`` (devices only one ffmpeg
-can hold, such as a camera), ``audio_delay_ms`` (how far its sound runs ahead of the picture), ``levels`` ({input id: {gain_db, mute}}), ``close`` (a clean-up function) and
+can hold, such as a camera), ``levels`` ({input id: {gain_db, mute}}), ``close`` (a clean-up function) and
 ``remake`` (a function that gives the same spec anew, to come back to the scene after a privacy stop).
 """
 from __future__ import annotations
@@ -128,8 +128,8 @@ class Sound:
                 keep = int((self.HOLD + self.delay_ms / 1000) * RATE) * 4
                 del self.box[:(len(self.box) - keep) // 4 * 4]
 
-    def take(self, samples):
-        """The next ``samples`` as int16 stereo, or None for silence."""
+    def take(self, samples, at=0.0):
+        """The next ``samples`` as int16 stereo, or None for silence. ``at``: when the program plays them."""
         with self.lock:
             if not self.flowing:
                 if len(self.box) < int((self.HOLD + self.delay_ms / 1000) * RATE) * 4:
@@ -163,6 +163,112 @@ class Sound:
         return dict(id=self.id, label=self.label, kind=self.kind, mute=self.mute, gain_db=self.gain_db,
                     delay_ms=self.delay_ms, peak_db=round(self.peak_db, 1), silent=now - self.heard > SILENT_AFTER,
                     clipping=now - self.clipped < 2 if self.clipped else False, error=self.error)
+
+
+class FilmSound(Sound):
+    """A scene's own sound, held to its picture.
+
+    Both leave one ffmpeg on one timeline: frame k belongs to sample k * RATE / fps, whenever either of
+    them gets here. So what plays follows from the frames, not from when the sound arrived. A small error
+    is made up by playing a touch faster or slower, a large one by fading over to the right place.
+    """
+
+    PAST = 2.3     # seconds kept after they were played: a longer delay goes back into them
+    AHEAD = 3.0    # seconds kept that were not played yet
+    LOOK = 2.0     # seconds of frames that tell when the picture's time began
+    JUMP = 0.1     # seconds of error that are too much to make up slowly
+    PACE = 0.008   # the most it plays faster or slower
+
+    def __init__(self, fps, **kw):
+        super().__init__(**kw)
+        self.fps = fps
+        self.first = 0     # the sample number at the start of the box
+        self.place = 0     # the next one to play
+        self.fixing = False
+        self.arrivals = collections.deque()
+        self.origin = None  # when frame 0 was, or would have been, on time
+
+    def frame(self, number, now):
+        """A frame arrived. The least delayed one of the last seconds tells the time; late ones do not."""
+        with self.lock:
+            self.arrivals.append((now, now - number / self.fps))
+            while now - self.arrivals[0][0] > self.LOOK:
+                self.arrivals.popleft()
+            self.origin = min(start for _, start in self.arrivals)
+
+    def set(self, name, value):
+        setattr(self, name, value)  # a new delay is an error to make up like any other
+
+    def feed(self, data):
+        with self.lock:
+            self.box += data
+            end = self.first + len(self.box) // 4
+            keep = end - int((self.PAST + self.AHEAD) * RATE)
+            if self.flowing:
+                keep = max(keep, self.place - int(self.PAST * RATE))
+            if keep > self.first:
+                del self.box[:(keep - self.first) * 4]
+                self.first = keep
+
+    def _cut(self, start, count):
+        """``count`` samples from ``start`` as floats, or None when they are not all here."""
+        at = (start - self.first) * 4
+        if at < 0 or at + count * 4 > len(self.box):
+            return None
+        np = _numpy()
+        return np.frombuffer(bytes(self.box[at:at + count * 4]), dtype="<i2").astype(np.float32).reshape(-1, 2)
+
+    def _read(self, length, samples):
+        """``length`` samples from the present place, drawn out or pressed to ``samples``."""
+        np = _numpy()
+        raw = self._cut(self.place, length + 1)
+        if raw is None:
+            return None
+        if length == samples:
+            return raw[:samples]
+        spots = np.arange(samples) * (length / samples)
+        left = spots.astype(np.int64)
+        part = (spots - left).astype(np.float32)[:, None]
+        return raw[left] * (1 - part) + raw[left + 1] * part
+
+    def take(self, samples, at=0.0):
+        np = _numpy()
+        with self.lock:
+            if self.origin is None:
+                return None
+            # a frame shows for the first time with the first tick after it came: half a frame later on average
+            target = (at - self.origin - 1 / self.fps - 0.01 - self.delay_ms / 1000) * RATE
+            fade = np.linspace(0, 1, samples, dtype=np.float32)[:, None]
+            if not self.flowing:
+                out = self._cut(int(target), samples)
+                if out is None:
+                    return None
+                self.flowing, self.fixing, self.place = True, False, int(target) + samples
+                return (out * fade).ravel()
+            error = target - self.place
+            if abs(error) > self.JUMP * RATE:
+                old, new = self._read(samples, samples), self._cut(int(target), samples)
+                if new is None and old is None:
+                    self.flowing = False
+                    return None
+                self.flowing, self.fixing = new is not None, False
+                self.place = int(target) + samples
+                return ((0 if old is None else old * (1 - fade)) + (0 if new is None else new * fade)).ravel()
+            self.fixing = abs(error) > (0.002 if self.fixing else 0.01) * RATE
+            most = samples * self.PACE
+            length = samples + (round(max(-most, min(most, error * 0.1))) if self.fixing else 0)
+            out = self._read(length, samples)
+            if out is None:  # the sound did not come in time: fade out what is here
+                self.flowing = False
+                here = min(samples, self.first + len(self.box) // 4 - self.place)
+                rest = self._cut(self.place, here) if here > 1 else None
+                if rest is None:
+                    return None
+                out = np.zeros((samples, 2), dtype=np.float32)
+                out[:here] = rest * np.linspace(1, 0, here, dtype=np.float32)[:, None]
+                return out.ravel()
+            self.place += length
+            return out.ravel()
 
 
 class Input(Sound):
@@ -249,8 +355,7 @@ class Feed:
         self.latest, self.ready, self.stopped = None, threading.Event(), False
         self.frames, self.at = 0, time.monotonic()
         self.began, self.lines = time.monotonic(), collections.deque(maxlen=5)
-        self.sound = Sound(id="scene", label=self.name or "Scene", kind="scene",
-                           delay_ms=spec.get("audio_delay_ms")) if spec.get("audio") else None
+        self.sound = FilmSound(fps, id="scene", label=self.name or "Scene", kind="scene") if spec.get("audio") else None
         cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *spec["inputs"],
                "-filter_complex", spec["graph"], "-map", "[v]", "-an", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]
         door = None
@@ -292,6 +397,8 @@ class Feed:
                 if self.stopped:  # a privacy stop: this frame must never be seen
                     return
                 self.latest, self.at = frame, time.monotonic()
+                if self.sound:
+                    self.sound.frame(self.frames, self.at)
                 self.frames += 1
                 self.ready.set()
         except (OSError, ValueError):
@@ -542,7 +649,7 @@ class Program:
             sound.set("delay_ms", max(0, min(2000, int(delay_ms))))
         return sound.info()
 
-    def _mix(self, samples, feed, fade, mixed):
+    def _mix(self, samples, feed, fade, mixed, at):
         np = _numpy()
         total = np.zeros(samples * 2, dtype=np.float32)
         parts = [(s, 1.0) for s in self.sounds.values()]
@@ -552,7 +659,7 @@ class Program:
             parts.append((fade[0].sound, 1.0 - mixed))
         levels = (feed.spec.get("levels") if feed else None) or {}
         for sound, share in parts:
-            data = sound.take(samples)
+            data = sound.take(samples, at)
             if data is None:
                 sound.meter(0)
                 continue
@@ -608,7 +715,7 @@ class Program:
                 self.late += int(-ahead * self.fps)
                 began, n = now, 0
             frame, feed, fade, mixed = self._frame(now)
-            pcm = self._mix(samples, feed, fade, mixed)
+            pcm = self._mix(samples, feed, fade, mixed, began + n / self.fps)
             with self.lock:
                 if self.privacy and feed is not None:  # hidden while this frame was being made
                     frame, pcm = self.slate, bytes(len(pcm))

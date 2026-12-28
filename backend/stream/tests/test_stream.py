@@ -24,6 +24,7 @@ try:
 except RuntimeError:
     FFMPEG = None
 pytestmark = pytest.mark.skipif(not FFMPEG, reason="ffmpeg not found")
+RATE = program.RATE
 
 
 def free_port():
@@ -309,6 +310,48 @@ def test_sound_inputs_are_mixed_with_levels(tmp_path):
         assert wait_for(lambda: show.info()["master"]["peak_db"] < -60, 5)
     finally:
         show.stop()
+
+
+def film(seconds, change, delay_ms=0):
+    """A FilmSound played in made-up time: the tone's samples and, per tick, how far it is from its picture in ms.
+    ``change(sound, tick)`` returns how late (s) that tick's frame comes."""
+    import numpy as np
+    sound = program.FilmSound(30, id="scene", delay_ms=delay_ms)
+    tone = (np.sin(np.arange(RATE * (seconds + 1)) * 2 * np.pi * 200 / RATE) * 10000).astype("<i2")
+    pcm, out, off = np.repeat(tone, 2).tobytes(), [], []
+    for tick in range(seconds * 30):
+        at = 100 + tick / 30
+        sound.frame(tick, at + change(sound, tick))
+        sound.feed(pcm[tick * 6400:(tick + 1) * 6400] if tick else pcm[:RATE])  # a quarter second ahead
+        if tick:
+            sound.feed(b"")
+        got = sound.take(1600, at)
+        out.append(np.zeros(1600) if got is None else got[::2])
+        off.append((at - sound.origin - 1 / 30 - .01 - sound.delay_ms / 1000 - (sound.place - 1600) / RATE) * 1000)
+    return np.concatenate(out), off
+
+
+def test_a_scene_sound_slides_to_its_picture_without_a_jump():
+    import numpy as np
+    step = 10000 * 2 * math.pi * 200 / RATE * 1.05  # the steepest the tone itself gets
+    out, off = film(20, lambda _s, tick: 0 if tick < 90 else .06)  # the picture falls 60 ms behind for good
+    assert max(abs(o) for o in off[155:165]) > 30 and max(abs(o) for o in off[-60:]) < 10.5
+    assert np.abs(np.diff(out[RATE:])).max() < step
+    out, off = film(12, lambda _s, tick: 0 if tick < 90 else .5)  # half a second: faded over, no click
+    assert max(abs(o) for o in off[-60:]) < 10.5 and np.abs(np.diff(out[RATE:])).max() < step * 1.3
+    out, off = film(8, lambda _s, tick: .4 if tick % 10 else 0)  # late frames alone change nothing
+    assert max(abs(o) for o in off[30:]) < 1
+
+
+def test_a_scene_sounds_own_delay_adds_to_that():
+    def later(sound, tick):
+        if tick == 60:
+            sound.set("delay_ms", 1000)
+        return 0
+    import numpy as np
+    out, off = film(8, later)
+    start = lambda delay: np.nonzero(np.abs(film(3, lambda *_: 0, delay)[0]) > 500)[0][0] / RATE  # noqa: E731
+    assert abs(off[-1]) < 1 and abs(start(500) - start(0) - .5) < .04
 
 
 def test_clock_keeps_real_time():

@@ -28,7 +28,7 @@ SOURCES = ("window", "screen", "camera", "picture", "video", "text", "browser")
 SAFE = ("picture", "video", "text")  # all a privacy scene may hold: nothing live
 FITS = ("contain", "cover", "stretch")
 MOST = 12
-AHEAD = .25  # seconds a video file is read ahead of time; its sound is held back by the same
+AHEAD = .25  # seconds a video file is read ahead of time, so its sound is here before its picture
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -286,7 +286,8 @@ def _spec(scene, width, height, fps, folder, closers):
         place = "%d+(%d-w)/2:%d+(%d-h)/2" % (left, bw, top, bh) if bw and bh else "%d:%d" % (left, top)
         chains.append("[%s][s%d]overlay=%s:eof_action=repeat[%s]" % (last, n, place, out))
         if kind == "video" and not s["mute"] and engine._has_sound(s["path"]):
-            chains.append("[@%d:a:0]aresample=48000,aformat=channel_layouts=stereo,volume=%.2fdB[a%d]" % (n, s["gain_db"], n))
+            # async keeps the sound's own times: a loop's sound is shorter or longer than its picture
+            chains.append("[@%d:a:0]aresample=48000:async=1000:first_pts=0,aformat=channel_layouts=stereo,volume=%.2fdB[a%d]" % (n, s["gain_db"], n))
             sounds.append("[a%d]" % n)
         last = out
     for _order, n, more in sorted(opening, key=lambda o: o[:2]):
@@ -300,7 +301,6 @@ def _spec(scene, width, height, fps, folder, closers):
         chains.append("%samix=inputs=%d:normalize=0[a]" % ("".join(sounds), len(sounds)))
         audio = "[a]"
     return dict(name=scene.get("name") or "", inputs=args, graph=";".join(chains), audio=audio,
-                audio_delay_ms=int((AHEAD - engine.program.Sound.HOLD) * 1000) if audio else 0,
                 exclusive=exclusive, own_sound=heard, levels=scene.get("levels") or {},
                 watch=(lambda: all(w() for w in watches)) if watches else None)
 
