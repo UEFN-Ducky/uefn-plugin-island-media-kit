@@ -50,7 +50,7 @@ const kit={Bk:vm.runInContext('Bk',ctx),S:(label,key)=>({label,key}),SG:(label,o
   p.tNow=50;p.rtFreeze('a');assert.equal(p.said.length,1);assert.ok(!('hold' in first(p)))}
 // Reversed and back; ready curves; linked sound gets the same change; ripple closes the gap again.
 {const p=new Panel([clip({link:'x'}),clip({id:'s',track:'A1',link:'x'}),clip({id:'b',start:4})],{ripple:true}),pick=(label,v)=>tab(p).find(b=>b.label===label).fn(v);
-  pick('Direction',true);assert.equal(p.state.clips.filter(c=>c.rev).length,2);near(E.at(first(p),0),4);pick('Direction',false);assert.ok(!('rev' in first(p)));
+  pick('Direction',true);assert.equal(p.state.clips.filter(c=>c.rev).length,2);near(E.at(first(p),0),4);pick('Direction',false);assert.ok(!('rev' in first(p)));pick('Slow parts in the export','flow');assert.equal(first(p).sampling,'flow');pick('Slow parts in the export','sharp');assert.ok(!('sampling' in first(p)));
   p.tNow=2;pick('','slow');near(R.speedAt(first(p),2),.3);const L=E.length(first(p));assert.ok(L>5);const of=id=>p.state.clips.find(c=>c.id===id);near(E.length(of('s')),L);near(of('b').start,L,1e-4);pick('','off');near(of('b').start,4,1e-4)}
 // A locked track keeps its clip; with ripple a track in sync moves along; the speed buttons still set the speed.
 {const p=new Panel([clip()],{lanes:[{id:'V1',main:true,lock:true}]});p.tNow=2;p.rtFreeze('a');assert.ok(!('hold' in first(p)));assert.equal(p.said.length,1)}

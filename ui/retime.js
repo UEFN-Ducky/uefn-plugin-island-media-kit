@@ -4,6 +4,7 @@
      rev   true                      plays from out to in
      ramp  [{t, v, e}]               t: source seconds, v: times the clip's speed, e: the way to the next point, 'smooth', 'hold' (jump) or straight
      hold  [{t, d}]                  the picture at source second t stands still for d seconds
+     sampling                        slow parts in the export: 'blend' or 'flow' instead of whole frames
    Everything is tied to the source, so a trim or a split never moves the curve over the footage.
    Between two points the speed runs straight over the source: the time that takes, and where the source is after
    a given time, are exact formulas. A smooth stretch is SMOOTH straight ones. */
@@ -46,7 +47,7 @@ function when(c,s){for(const q of pieces(c)){const lo=Math.min(q.a,q.b),hi=Math.
 
 // ---------- edits ----------
 // A clip with the patch; what is back at its default is not stored.
-function put(c,patch){const n={...c,...patch};if(!n.rev)delete n.rev;for(const k of ['ramp','hold'])if(!n[k]?.length)delete n[k];else if(patch[k])n[k]=patch[k].map(q=>({...q,t:r4(q.t)})).sort((a,b)=>a.t-b.t);return n}
+function put(c,patch){const n={...c,...patch};if(!n.rev)delete n.rev;if(n.sampling==='sharp')delete n.sampling;for(const k of ['ramp','hold'])if(!n[k]?.length)delete n[k];else if(patch[k])n[k]=patch[k].map(q=>({...q,t:r4(q.t)})).sort((a,b)=>a.t-b.t);return n}
 // Cut at p seconds into the clip: [what plays before, what plays after]. A freeze that is cut goes on in the second one.
 function cut(c,p){const s=lim(source(c,p),c.in+EDGE,c.out-EDGE),A=[],B=[];
  for(const h of c.hold||[]){if(h.t<c.in-1e-6||h.t>c.out+1e-6)continue;const at=when(c,h.t);if(at+h.d<=p+1e-6)A.push(h);else if(at>=p-1e-6)B.push(h);else{A.push({t:h.t,d:p-at});B.push({t:h.t,d:at+h.d-p})}}
@@ -150,7 +151,9 @@ EXT.mixin(Base=>class extends Base{
     out.push(Bk('rtrow',{name:'Point '+((c.rev?R.length-1-i:i)+1),fields:[this.rtField(key+'t',when(c,q.t),'Seconds into the clip',Math.min(a,b),Math.max(a,b),'s',p=>this.rtPoint(c.id,i,{t:source(c,p)})),this.rtField(key+'v',lim(q.v*sp,...SPEED),'Speed at this point',...SPEED,'×',v=>this.rtPoint(c.id,i,{v:r4(v/sp)}))],onRemove:()=>this.rtRemove(c.id,i)}));
     const j=c.rev?i-1:i;if(j>=0&&j<R.length-1)out.push(SG('To the next point',[['smooth','Smooth'],['linear','Straight'],['hold','Jump']],R[j].e||'linear',e=>this.rtPoint(c.id,j,{e})))}
    out.push(SG('Direction',[[false,'Forward'],[true,'Reversed']],!!c.rev,rev=>this.rtEdit(c.id,{rev})));
-   if(video){out.push(Bk('button',{label:'Freeze',text:'Freeze here for 1 s',onClick:()=>this.rtFreeze(c.id)}));
+   if(video){out.push(SG('Slow parts in the export',[['sharp','Sharp'],['blend','Blended'],['flow','Calculated']],c.sampling||'sharp',sampling=>this.rtEdit(c.id,{sampling})));
+    if(c.sampling)out.push(Bk('note',{text:c.hold?.length?'A clip with a freeze keeps whole frames.':c.sampling==='flow'?'Slow to export. Can smear around HUD text, particles, cuts and fast edges.':'Mixes two frames where there is none in between.'}));
+    out.push(Bk('button',{label:'Freeze',text:'Freeze here for 1 s',onClick:()=>this.rtFreeze(c.id)}));
     (c.hold||[]).forEach((h,n)=>{if(h.t<c.in-1e-6||h.t>c.out+1e-6)return;const all=c.hold;out.push(Bk('rtrow',{name:'At '+when(c,h.t).toFixed(2)+'s',fields:[this.rtField(c.id+'.h'+n,h.d,'How long the picture stands still',.05,600,'s',d=>this.rtEdit(c.id,{hold:all.map((x,j)=>j===n?{...x,d:r4(d)}:x)}))],onRemove:()=>this.rtEdit(c.id,{hold:all.filter((_,j)=>j!==n)})}))})}
    out.push(Bk('note',{text:'Clip length on timeline: '+L.toFixed(2)+'s.'+(c.rev?' The preview plays reversed clips without sound.':'')}));return out}
 });
