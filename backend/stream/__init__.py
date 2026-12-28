@@ -8,7 +8,7 @@ from __future__ import annotations
 import threading
 import time
 
-from . import engine, inputs, profiles, program, targets
+from . import engine, hotkey, inputs, profiles, program, targets
 
 OPTIONS = "stream.options"
 CONNECT_WAIT = 12.0  # how long Go live waits to say which services really took the stream
@@ -174,12 +174,13 @@ def build(api, core, actions=None) -> dict:
     def imk_stream_status() -> dict:
         """Live-stream health: state, fps, upload_kbps, dropped frames, reconnects, sound levels, the microphone
         (mic, muted) and services: for each its state, bitrate_kbps, health (good, weak, bad), dropped,
-        reconnects and the reason when it is not good."""
+        reconnects and the reason when it is not good. hide_key {key, active, reason}: the key that hides
+        everything from inside any program while a stream runs."""
         streamer, mic = live["streamer"], _options()["mic"] or {}
         sound = dict(mic=(mic.get("device") or "default") if mic.get("on") else "", muted=bool(mic.get("muted")))
         if not streamer:
             show = program.current()
-            return dict(ok=True, state="offline", services=[], upload_kbps=0, **sound,
+            return dict(ok=True, state="offline", services=[], upload_kbps=0, hide_key=dict(hotkey.IDLE), **sound,
                         **({"program": show.info()} if show else {}))
         return dict(ok=True, preset=live["preset"], **sound, **streamer.stats())
 

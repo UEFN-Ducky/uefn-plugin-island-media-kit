@@ -19,7 +19,7 @@ try:
 except ImportError:  # imported as the top-level ``stream`` package (its tests)
     from capture import command as capture_command, wayland
 
-from . import program, rtmp
+from . import hotkey, program, rtmp
 from .profiles import PRESETS  # noqa: F401  (the panel and tests read them here)
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -453,7 +453,7 @@ class Streamer:
         self.restarts = self.skipped = 0
         self.frames = 0
         self.offset, self.last_ts = 0, 0
-        self.setup_lock = threading.Lock()
+        self.hide_key = hotkey.HideKey(lambda: show.hide("Hidden by you."), self._note)  # as the button does
         rows = {r["service"]: r for r in plan["services"]}
         self.targets = [Destination(t["name"], t["server"], t["key"], rows[t["name"]], scrub, self._note,
                                     lambda: bool(show.privacy), max_backoff, max_reconnects) for t in targets]
@@ -529,11 +529,13 @@ class Streamer:
 
     def _run(self):
         try:
+            self.hide_key.start()
             self._supervise()
         except Exception as exc:  # whatever went wrong, nothing of the stream may keep running
             self._note(f"The stream ended: {type(exc).__name__}")
             self.ended = "failed"
         finally:
+            self.hide_key.stop()
             for t in self.targets:
                 t.stop()
             self._drop_encoder()
@@ -605,5 +607,5 @@ class Streamer:
             encoder=self.encoder_name, encoder_restarts=self.restarts, encodes=len(self.plan["encodes"]),
             upload_needed_kbps=self.plan["upload_needed_kbps"], speed=speed,
             out_time_s=round(out_us / 1e6, 1) if out_us else None, services=rows, targets=rows,
-            recent_errors=list(self.errors[-5:]), program=self.show.info(),
+            recent_errors=list(self.errors[-5:]), hide_key=self.hide_key.info(), program=self.show.info(),
         )

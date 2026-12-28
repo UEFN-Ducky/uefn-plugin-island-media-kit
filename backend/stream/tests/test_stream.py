@@ -14,7 +14,10 @@ import psutil
 import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
-from stream import engine, profiles, program, rtmp  # noqa: E402
+from stream import engine, hotkey, profiles, program, rtmp  # noqa: E402
+
+# Tests never take the real key from the person at this PC: Ctrl+Alt+Shift+F24 stands in for it.
+hotkey.MODS, hotkey.VK = 0x0001 | 0x0002 | 0x0004, 0x87
 
 try:
     FFMPEG = engine.find_ffmpeg()
