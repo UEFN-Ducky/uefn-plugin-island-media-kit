@@ -53,7 +53,7 @@ class Features(unittest.TestCase):
         lane = SimpleNamespace(build=lambda api, core, actions: dict(imk_demo_ping=imk_demo_ping, imk_demo_quiet=imk_demo_quiet))
         broken = SimpleNamespace(build=lambda *a: 1 / 0)
         original, actions = features.modules, {}
-        features.modules = lambda: [("broken", broken), ("demo", lane)]
+        features.modules = lambda log=None: [("broken", broken), ("demo", lane)]
         try:
             added = features.install(api, None, actions, lambda fn: fn)
         finally:
@@ -61,6 +61,25 @@ class Features(unittest.TestCase):
         self.assertEqual(added, ["imk_demo_ping", "imk_demo_quiet"])
         self.assertEqual((set(tools), set(rpcs), set(nodes), set(actions)), ({"imk_demo_ping"}, set(added), {"island-media-kit.imk_demo_ping"}, {"imk_demo_ping"}))
         self.assertIn("broken is off", logs[0])
+
+    def test_a_lane_that_does_not_import_leaves_the_rest_on(self):
+        real, logs = features.importlib.import_module, []
+
+        def load(name, package=None):
+            if name == ".speech":
+                raise SyntaxError("half written")
+            if name == ".audio":
+                raise ModuleNotFoundError("No module named 'numpy'", name="numpy")
+            return real(name, package)
+        features.importlib = SimpleNamespace(import_module=load)
+        try:
+            names = [name for name, _ in features.modules(logs.append)]
+            with self.assertRaises(ModuleNotFoundError):
+                features.modules()
+        finally:
+            features.importlib = sys.modules["importlib"]
+        self.assertIn("edit.migrate", names)
+        self.assertEqual(sorted(line.split(" is off")[0] for line in logs), ["Feature audio", "Feature speech"])
 
     def test_a_field_is_checked_and_its_default_not_stored(self):
         fields.register("demo", clip=dict(gleam=fields.Field(0, 0, 5)))

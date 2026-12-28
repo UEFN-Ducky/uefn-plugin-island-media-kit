@@ -131,7 +131,7 @@ def read_backup(data, project_id, number):
 
 
 def build(api, core, actions):
-    def imk_project_version_restore(project_id="", version=1, expected_revision=None, origin_id=""):
+    def imk_project_version_restore(project_id: str = "", version: int = 1, expected_revision: int | None = None, origin_id: str = "") -> dict:
         """Put a project back to how it was saved before its upgrade to a newer version. Edits made since
         are undone; Changes can bring them back."""
         return core.restore_version(project_id, version, expected_revision, origin_id)
