@@ -10,6 +10,11 @@ import uuid
 from . import fields
 from .presets import CLIP0, SK, CLIP_KEYS, EFFECTS, TRANS, FILTERS, TEXTP, ASPECTS, FONTS, BLENDS, lanes0, sequence0, OUTROS
 
+fields.register('edit',
+    clip=dict(group=fields.Field(''), link=fields.Field(''), seqId=fields.Field('')),
+    lane=dict(solo=fields.Field(False), sync=fields.Field(False), name=fields.Field('', check=lambda v: v.strip()[:60]),
+              height=fields.Field(0, 0, 240), color=fields.Field(''), bus=fields.Field('')))
+
 def uid():
     return uuid.uuid4().hex[:12]
 
@@ -21,8 +26,14 @@ def number(value, label='time'):
 def clamp(value, low, high):
     return max(low, min(high, value))
 
+def own_clock(clip):
+    """The clock of a clip a feature times itself (a ramp, reverse, freeze), or None."""
+    from ..render.hooks import clock_of
+    return clock_of(clip)
+
 def length(clip):
-    return (clip['out'] - clip['in']) / clip['speed']
+    clock = own_clock(clip)
+    return float(clock['length'](clip)) if clock else (clip['out'] - clip['in']) / clip['speed']
 
 def end(clip):
     return clip['start'] + length(clip)
@@ -58,7 +69,17 @@ def resolve(clips):
 
 def tidy(state):
     used = {c['track'] for c in state['clips']}
-    state['lanes'] = [l for l in state['lanes'] if l.get('main') or l['id'] in used]
+    state['lanes'] = [l for l in state['lanes'] if l.get('main') or l.get('name') or l['id'] in used]
+
+def synced(state):
+    """Tracks that move along when another one ripples; a locked one stays."""
+    return {l['id'] for l in state['lanes'] if l.get('sync') and not l.get('lock')}
+
+def shift(state, tracks, start, by):
+    """Move every clip on these tracks that starts at ``start`` or later."""
+    for c in state['clips']:
+        if c['track'] in tracks and c['start'] >= start-1e-3:
+            c['start'] = max(0, c['start']+by)
 
 def free_at(state, clip, track_ids):
     for ident in track_ids:
@@ -133,7 +154,7 @@ def validate(state):
 def clip_patch(state, ident, patch):
     clips = unlocked(state, [ident])
     added = fields.known('clip')
-    if not isinstance(patch, dict) or set(patch)-CLIP_KEYS-added or set(patch)&{'id','mediaId','track','kind'}:
+    if not isinstance(patch, dict) or set(patch)-CLIP_KEYS-added or set(patch)&{'id','mediaId','track','kind','seqId'}:
         raise ValueError('Unsupported clip patch')
     extra = {k: patch[k] for k in patch if k in added}
     patch = {k: v for k, v in patch.items() if k not in added}
@@ -303,11 +324,11 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
             if not ctx.get('ripple',False):
                 out = min(out, o['in']+(following-o['start'])*o['speed'])
             delta = (out-o['out'])/o['speed']
+            if ctx.get('ripple',False):
+                shift(dict(clips=[c for c in base if c['id'] != ident]), {o['track']}|synced(s), end(o), delta)
             for c in base:
                 if c['id'] == ident:
                     c['out'] = out
-                elif ctx.get('ripple',False) and c['track'] == o['track'] and c['start'] >= end(o)-1e-3:
-                    c['start'] += delta
         else:
             edge = snap_time(s, o['start']+dt, ctx, [ident])
             low = o['in']-(o['start']-previous)*o['speed']
@@ -371,11 +392,8 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
             if c['id'] not in hit:
                 clips.append(c)
                 continue
-            cut=c['in']+(t-c['start'])*c['speed']
-            a,b=deepcopy(c),deepcopy(c)
-            a.update(out=cut,fadeOut=0)
-            b.update({'id':make_id(),'start':t,'in':cut,'fadeIn':0,'trans':'none'})
-            clips.extend([a,b])
+            from .ops.common import cut
+            clips.extend(cut(c,t,make_id))
         s['clips']=resolve(clips)
         sel=[]
     elif action == 'delete':
@@ -383,10 +401,9 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         removed=unlocked(s,ids)
         s['clips']=[c for c in s['clips'] if c['id'] not in ids]
         if p.get('ripple',ctx.get('ripple',False)):
-            for r in sorted(removed,key=lambda c:c['start'],reverse=True):
-                for c in s['clips']:
-                    if c['track']==r['track'] and c['start']>=end(r)-1e-3:
-                        c['start']-=length(r)
+            from .ops.common import close_up
+            close_up(s,[(r['track'],r['start'],end(r)) for r in removed])
+            s['clips']=resolve(s['clips'])
         tidy(s)
         sel=[]
     elif action == 'duplicate':
@@ -407,9 +424,8 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         a,span=number(p['start']),number(p['length'])
         if span<0:
             raise ValueError('Gap length must be nonnegative')
-        for c in s['clips']:
-            if c['track']==track and c['start']>=a+span-1e-3:
-                c['start']-=span
+        shift(s,{track}|synced(s),a+span,-span)
+        s['clips']=resolve(s['clips'])
     elif action == 'marker_add':
         s['markers']=sorted([m for m in s.get('markers',[]) if abs(m-t)>.05]+[t])
     elif action == 'marker_remove':
@@ -429,9 +445,12 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         history='none'
     elif action == 'track_toggle':
         target=lane(s,p['track'])
-        if not target or p['key'] not in ('lock','mute','hide'):
+        if not target or p['key'] not in ('lock','mute','hide','solo','sync'):
             raise ValueError('Unknown track or setting')
-        target[p['key']]=not target.get(p['key'],False)
+        if p['key'] in ('solo','sync'):
+            fields.apply('lane',target,{p['key']:not target.get(p['key'],False)})
+        else:
+            target[p['key']]=not target.get(p['key'],False)
         history='none'
     elif action == 'place_media':
         m=media(s,p['media_id'])
@@ -497,7 +516,10 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         s.setdefault('ga',{})[str(index)]=p['value']
         history='none'
     else:
-        raise ValueError('Unknown timeline action')
+        from . import ops
+        if action not in ops.OPS:
+            raise ValueError('Unknown timeline action')
+        sel,ui=ops.run(s,action,p,ctx,make_id)
     validate(s)
     return dict(state=s,selection=sel,historyEffect=history,uiEffects=ui)
 
