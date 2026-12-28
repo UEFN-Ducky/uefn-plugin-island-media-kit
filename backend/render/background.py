@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from .graph import compile_graph, UnsupportedComposition
 from .graph_file import managed_graph, graph_arguments
+from . import parts
 from ..edit.export_text import prepare_text_resources
 from .runtime import runtime_status, _helper, _NO_WINDOW
 from .spec import digest
@@ -46,6 +47,7 @@ _CHUNK=8*1024*1024
 _SLOT=threading.BoundedSemaphore(1)
 _ACTIVE=set()
 _PENDING=set()
+_LINE=[]  # exports waiting for the encoder, the first come first
 _LOCK=threading.RLock()
 
 _TEXT_RESOURCE_MAX=128*1024*1024
@@ -190,7 +192,8 @@ def build(api,core,actions):
             compile_graph(job["request"],{m["id"]:"original" for m in job["request"]["media"]},defer_text_resources=True)
             scope=_scope(data)
             if wait:
-                while not _SLOT.acquire(timeout=.25):
+                while not (_LINE[:1] in ([],[job["id"]]) and _SLOT.acquire(timeout=.25)):
+                    time.sleep(.05)
                     current=data.get("job."+job["id"])
                     if (_scope(data)!=scope or not api.is_enabled() or data.scope().get("readOnly")
                             or not isinstance(current,dict) or current.get("status") not in ("queued","interrupted")):
@@ -202,14 +205,16 @@ def build(api,core,actions):
                     _SLOT.release(); acquired=False
                     return dict(ok=False,code="queued_attempt_ended")
                 job=current["item"]
-            elif not _SLOT.acquire(blocking=False):
+            elif _LINE or not _SLOT.acquire(blocking=False):
                 with _LOCK:
                     if job["id"] not in _PENDING:
                         _PENDING.add(job["id"])
+                        _LINE.append(job["id"])
                         try:
                             threading.Thread(target=wait_job,args=(job["id"],),daemon=True).start()
                         except Exception:
                             _PENDING.discard(job["id"])
+                            _LINE.remove(job["id"])
                             return dict(ok=False,code="background_worker_unavailable")
                 return dict(ok=True,item=job,background=True,queued=True,status_tool="imk_render_get",cancel_tool="imk_render_cancel")
             else:
@@ -252,6 +257,8 @@ def build(api,core,actions):
         finally:
             with _LOCK:
                 _PENDING.discard(job_id)
+                if job_id in _LINE:
+                    _LINE.remove(job_id)
 
     def imk_render_background_start(job_id=""):
         """Schedule a queued render, waiting in the backend when the encoder is busy."""
@@ -400,27 +407,14 @@ def build(api,core,actions):
             paths=verified_sources()
             folder=Path(api.local_dir("render-cache"))
             folder.mkdir(parents=True,exist_ok=True)
-            text_plan=prepare_text_resources(job["request"],folder,cancel=lambda: stop.is_set())
-            check()
-            text_proof=verify_text_resources(job["request"],text_plan["resources"],folder,check)
-            plan=compile_graph(job["request"],paths,text_resources=text_plan["resources"])
             binaries,_=_helper()
             pair=binaries()
             if not pair:
                 raise ValueError("Managed encoder unavailable.")
-            folder=Path(api.local_dir("render-cache"))
-            folder.mkdir(parents=True,exist_ok=True)
             container={"prores":"mov","mp4":"mp4"}.get(job["kind"],"webm")
             output=folder/(job["id"]+"-"+token+"."+container)
             if output.exists():
                 raise ValueError("Attempt output already exists.")
-            graph_context=managed_graph(plan["filter_complex"],folder)
-            graph_path=graph_context.__enter__()
-            cores=str(max(2,min(16,os.cpu_count() or 2)))
-            base_argv=[str(pair[0]),"-nostdin","-hide_banner","-v","error","-xerror","-y",
-                "-filter_complex_threads",cores,*plan["input_arguments"],
-                *graph_arguments(graph_path),"-map","[vout]","-map","[aout]",
-                "-frames:v",str(plan["frame_count"]),"-threads",cores]
             codec_options=[]
             if job["kind"]=="prores":
                 codec_options.append(("prores_ks",["-c:v","prores_ks","-profile:v","3","-pix_fmt","yuv422p10le",
@@ -438,13 +432,39 @@ def build(api,core,actions):
                     lossless=job["request"]["output"].get("lossless",False))+["-c:a","libopus","-b:a","192k"]))
             if not codec_options:
                 raise ValueError("No managed encoder for this export kind.")
+            def titles(part):
+                drawn=prepare_text_resources(part,folder,cancel=lambda: stop.is_set())
+                check()
+                return dict(drawn,proof=verify_text_resources(part,drawn["resources"],folder,check))
+            def share(done):
+                with state_lock:
+                    state.update(phase="encoding",progress=min(84,5+79*done))
+            # Parts of earlier exports are used again; what can't be divided is made in one go below.
+            undivided=[]
+            joined=parts.make(job["request"],paths,folder,pair,codec_options,output,titles,check,share,stop,undivided.append)
+            if joined:
+                plan=compile_graph(job["request"],paths,defer_text_resources=True)
+                text_plan=dict(resources={},observations=joined["observations"])
+                text_proof=dict(resource_count=len(joined["observations"]),candidate=True,by_part=True)
+            else:
+                text_plan=titles(job["request"])
+                text_proof=text_plan["proof"]
+                plan=compile_graph(job["request"],paths,text_resources=text_plan["resources"])
+                graph_context=managed_graph(plan["filter_complex"],folder)
+                graph_path=graph_context.__enter__()
+                base_argv=[str(pair[0]),"-nostdin","-hide_banner","-v","error","-xerror","-y",
+                    "-filter_complex_threads",parts.CORES,*plan["input_arguments"],
+                    *graph_arguments(graph_path),"-map","[vout]","-map","[aout]",
+                    "-frames:v",str(plan["frame_count"]),"-threads",parts.CORES]
             tail=["-ar","48000","-ac","2","-fps_mode","passthrough",
                 "-progress","pipe:1","-nostats","-f",container,str(output)]
-            with state_lock:
-                state.update(phase="encoding",progress=5)
-            check()
-            verify_text_resources(job["request"],text_plan["resources"],folder,check)
-            encoder_attempts=[]
+            if not joined:
+                with state_lock:
+                    state.update(phase="encoding",progress=5)
+                check()
+                verify_text_resources(job["request"],text_plan["resources"],folder,check)
+            encoder_attempts=[a if a["ok"] else dict(encoder=a["encoder"],ok=False,exit_code=a["exit_code"],
+                diagnostic=encoder_diagnostic(a["said"],a["exit_code"])) for a in joined["attempts"]] if joined else []
             fault=threading.Event()
             def progress_reader():
                 try:
@@ -482,7 +502,7 @@ def build(api,core,actions):
                     fault.set()
                 finally:
                     proc.stderr.close()
-            for attempt_index,(encoder_name,codec_args) in enumerate(codec_options):
+            for attempt_index,(encoder_name,codec_args) in enumerate([] if joined else codec_options):
                 argv=base_argv+codec_args+tail
                 fault.clear()
                 del diagnostics[:]
@@ -515,7 +535,8 @@ def build(api,core,actions):
                 state["encoder_attempts"]=encoder_attempts
             check()
             verified_sources(final=True)
-            verify_text_resources(job["request"],text_plan["resources"],folder,check)
+            if not joined:
+                verify_text_resources(job["request"],text_plan["resources"],folder,check)
             verified_at=int(time.time()*1000)
             for source in sources:
                 source["verified_after"]=verified_at
@@ -552,6 +573,7 @@ def build(api,core,actions):
                     frame_count=plan["frame_count"],sample_count=plan["sample_count"],
                     text_observations=text_plan["observations"],text_resource_integrity=text_proof,
                     encoder=next((a["encoder"] for a in encoder_attempts if a.get("ok")),None),
+                    parts=dict(count=joined["parts"],reused=joined["reused"]) if joined else dict(count=1,reused=0,why=str((undivided or [""])[-1])[:80]),
                     panel_independent=True))
             data.put("asset."+aid,asset)
             api.changeset.record(command="imk_render_background_start",kind="asset",ident=aid,
