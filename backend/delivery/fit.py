@@ -44,16 +44,18 @@ def arguments(name, bitrate):
 
 def measure(ffprobe, path):
     """What the file really is, read back from its own packets."""
-    run = subprocess.run([str(ffprobe), "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
-        "stream=codec_name,width,height,avg_frame_rate,bit_rate,nb_read_packets:format=duration,size", "-of", "json", str(path)],
+    run = subprocess.run([str(ffprobe), "-v", "error", "-count_packets", "-show_entries",
+        "stream=codec_type,codec_name,width,height,avg_frame_rate,bit_rate,nb_read_packets,sample_rate,channels:format=duration,size", "-of", "json", str(path)],
         capture_output=True, text=True, timeout=300, creationflags=_NO_WINDOW)
     try:
         got = json.loads(run.stdout)
-        stream, whole = got["streams"][0], got["format"]
+        stream, whole = next(s for s in got["streams"] if s["codec_type"] == "video"), got["format"]
+        sound = next((s for s in got["streams"] if s["codec_type"] == "audio"), {})
         return dict(codec=stream["codec_name"], width=stream["width"], height=stream["height"],
             fps=float(Fraction(stream["avg_frame_rate"])), frames=int(stream["nb_read_packets"]),
-            duration=float(whole["duration"]), size=int(whole["size"]), video_bitrate=int(stream.get("bit_rate") or 0))
-    except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
+            duration=float(whole["duration"]), size=int(whole["size"]), video_bitrate=int(stream.get("bit_rate") or 0),
+            audio_codec=sound.get("codec_name") or "", audio_rate=int(sound.get("sample_rate") or 0), channels=int(sound.get("channels") or 0))
+    except (ValueError, KeyError, StopIteration, TypeError, ZeroDivisionError):
         raise ValueError("The new file could not be read back.") from None
 
 
@@ -126,90 +128,6 @@ def write(pair, encoders, source, target, fps=0, bitrate=0, progress=None, stop=
         finally:
             part.unlink(missing_ok=True)
     raise ValueError(problem)
-
-
-class Fits:
-    """The second passes of this PC, one at a time. An id names its result, so asking twice makes one file."""
-
-    def __init__(self, data, actions, tools):
-        self.data, self.actions, self.tools = data, actions, tools
-        self.jobs, self.lock, self.slot = {}, threading.Lock(), threading.Lock()
-
-    def show(self, fit_id):
-        with self.lock:
-            job = self.jobs.get(fit_id)
-            if job:
-                return {k: v for k, v in job.items() if k != "stop"}
-        path = (self.data.get("export.saved") or {}).get("fit." + fit_id)
-        if path and Path(path).is_file():
-            return dict(id=fit_id, status="succeeded", progress=100, path=path, size=Path(path).stat().st_size, error="")
-        return None
-
-    def start(self, job_id, fps, bitrate, filename):
-        fps, bitrate = check_choice(fps, bitrate)
-        if not (fps or bitrate):
-            raise ValueError("Choose a frame rate or a bitrate; without one the export is already the file.")
-        fit_id = "%s-%d-%d" % (job_id, fps, bitrate)
-        known = self.show(fit_id)
-        if known and known["status"] in ("queued", "running", "succeeded") and (known["status"] != "succeeded" or Path(known["path"]).is_file()):
-            return known
-        got = self.actions["imk_render_get"](job_id)
-        if not got.get("ok"):
-            raise ValueError(got.get("error") or "This export is not known.")
-        job = got["item"]
-        if job["kind"] != "mp4" or job["status"] != "succeeded" or not job.get("outputs"):
-            raise ValueError("Only a finished MP4 export can be written at another rate.")
-        asset = self.data.get("asset." + str(job["outputs"][0].get("asset_ref"))) or {}
-        source = asset.get("local_output_path")
-        if not source or not Path(source).is_file():
-            raise ValueError("The finished export is no longer on this PC; export it again.")
-        folder = self.actions["imk_export_folder"]()
-        if not folder.get("ok"):
-            raise ValueError(folder.get("error") or "The export folder is not available.")
-        from ..render.background import safe_name
-        name = safe_name(filename or "export") + ("_%dfps" % fps if fps else "") + ("_%gMbps" % (bitrate / 1e6) if bitrate else "")
-        row = dict(id=fit_id, status="queued", progress=0, path="", size=0, error="", stop=threading.Event())
-        with self.lock:
-            self.jobs[fit_id] = row
-        threading.Thread(target=self.run, args=(row, source, Path(folder["folder"]), name, fps, bitrate), daemon=True, name="imk-delivery-fit").start()
-        return self.show(fit_id)
-
-    def run(self, row, source, folder, name, fps, bitrate):
-        def put(**values):
-            with self.lock:
-                row.update(values)
-        with self.slot:
-            try:
-                if row["stop"].is_set():
-                    raise InterruptedError()
-                put(status="running")
-                folder.mkdir(parents=True, exist_ok=True)
-                target, n = folder / (name + ".mp4"), 2
-                while target.exists():
-                    target, n = folder / ("%s (%d).mp4" % (name, n)), n + 1
-                pair, encoders = self.tools()
-                made = write(pair, encoders, source, target, fps, bitrate, lambda v: put(progress=v), row["stop"])
-                # The same record imk_export_reveal reads, so Show in folder opens this file too.
-                record = dict(self.data.get("export.saved") or {})
-                record["fit." + row["id"]] = str(target)
-                self.data.put("export.saved", record)
-                put(status="succeeded", progress=100, path=str(target), size=made["size"], video_bitrate=made["video_bitrate"], fps=made["fps"])
-            except InterruptedError:
-                put(status="cancelled")
-            except (ValueError, OSError, subprocess.SubprocessError) as exc:
-                put(status="failed", error=str(exc) if isinstance(exc, ValueError) else "The file could not be written to the export folder.")
-
-    def cancel(self, fit_id):
-        with self.lock:
-            row = self.jobs.get(fit_id)
-            if row and row["status"] in ("queued", "running"):
-                row["stop"].set()
-        return self.show(fit_id)
-
-    def stop(self):
-        with self.lock:
-            for row in self.jobs.values():
-                row["stop"].set()
 
 
 def managed_tools():

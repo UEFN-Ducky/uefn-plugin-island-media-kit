@@ -1,4 +1,5 @@
 """Delivery: every rule has a source, Epic's modes stay apart, presets and size limits hold."""
+import copy
 import datetime
 import importlib
 import json
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -152,8 +154,10 @@ class Tools(unittest.TestCase):
         rows = TOOLS["imk_delivery_rows"]
         good = dict(place="tiktok", sequence_id="s", kind="mp4", resolution=1080)
         self.assertEqual(rows("p")["rows"], [])
-        self.assertTrue(rows("p", [dict(good, extra=1)], {"k": dict(id="j", sig="x", size=5, path="y")})["ok"])
-        self.assertEqual(rows("p"), dict(ok=True, rows=[good], jobs={"k": dict(id="j", sig="x", size=5)}))
+        self.assertTrue(rows("p", [dict(good, extra=1)])["ok"])
+        self.assertTrue(rows("p", texts=dict(title=" Near miss ", tags=""))["ok"])
+        self.assertEqual(rows("p"), dict(ok=True, rows=[good], texts=dict(title="Near miss")))
+        self.assertFalse(rows("p", texts=dict(title="x" * 201))["ok"])
         chosen = dict(good, fps=30, video_bitrate=8000000)
         self.assertEqual(rows("q", [chosen])["rows"], [chosen])
         self.assertEqual(rows("q", [dict(good, fps=0, video_bitrate=0)])["rows"], [good])
@@ -191,46 +195,228 @@ class Fit(unittest.TestCase):
             else:
                 self.skipTest("no H.264 encoder works here")
             original = source.read_bytes()
-            docs = {"asset.a": dict(local_output_path=str(source))}
-            data = types.SimpleNamespace(get=docs.get, put=docs.__setitem__)
-            job = dict(kind="mp4", status="succeeded", outputs=[dict(asset_ref="a")])
-            actions = dict(imk_render_get=lambda i: dict(ok=True, item=job), imk_export_folder=lambda: dict(ok=True, folder=str(folder / "out")))
-            fits = delivery.fit.Fits(data, actions, lambda: (pair, encoders))
-
-            def finish(row):
-                end = time.time() + 120
-                while row["status"] in ("queued", "running") and time.time() < end:
-                    time.sleep(.05)
-                    row = fits.show(row["id"])
-                return row
-            made = finish(fits.start("j", 30, 3000000, "driving_wide"))
-            self.assertEqual((made["status"], made["error"]), ("succeeded", ""))
-            self.assertEqual(Path(made["path"]).name, "driving_wide_30fps_3Mbps.mp4")
-            real = delivery.fit.measure(pair[1], made["path"])
+            target = folder / "copy.mp4"
+            real = delivery.fit.write(pair, encoders, source, target, 30, 3000000)
+            self.assertEqual((real["audio_codec"], real["channels"]), ("aac", 1))
             self.assertEqual((real["width"], real["height"], round(real["fps"]), real["frames"]), (1280, 720, 30, 120))
             self.assertLess(real["video_bitrate"], 3000000 * 1.25)
             self.assertGreater(real["video_bitrate"], 3000000 * .5)
             self.assertEqual(source.read_bytes(), original, "the export stays as it is")
-            # Asked again, also after a restart: the same file, not a second one.
-            again = delivery.fit.Fits(data, actions, None)
-            self.assertEqual(again.start("j", 30, 3000000, "driving_wide")["path"], made["path"])
-            job["status"] = "running"
-            with self.assertRaises(ValueError):
-                fits.start("other", 30, 0, "x")
-            job["status"] = "succeeded"
-            with self.assertRaises(ValueError):
-                fits.start("j", 0, 0, "x")
-            # A stopped one leaves nothing behind.
-            with fits.slot:
-                waiting = fits.start("j", 24, 0, "stopped")
-                fits.cancel(waiting["id"])
-            self.assertEqual(finish(waiting)["status"], "cancelled")
-            self.assertEqual([p.name for p in (folder / "out").iterdir()], ["driving_wide_30fps_3Mbps.mp4"])
+            # A stopped one ends in the middle and leaves nothing behind.
+            stop = threading.Event()
+            with self.assertRaises(InterruptedError):
+                delivery.fit.write(pair, encoders, source, folder / "stopped.mp4", 24, 0, lambda v: stop.set(), stop)
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ["cache.mp4", "copy.mp4"])
             # More frames than the recording has are refused with the reason.
-            subprocess.run([pair[0], "-v", "error", "-y", "-i", made["path"], "-c", "copy", str(source)], check=True, creationflags=delivery.fit._NO_WINDOW)
-            failed = finish(fits.start("j", 60, 0, "up"))
-            self.assertEqual(failed["status"], "failed")
-            self.assertIn("only repeat", failed["error"])
+            with self.assertRaisesRegex(ValueError, "only repeat"):
+                delivery.fit.write(pair, encoders, target, folder / "up.mp4", 60, 0)
+
+
+LOG = """[blackdetect @ 0x1] black_start:0 black_end:1.5 black_duration:1.5
+[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 0
+[freezedetect @ 0x2] lavfi.freezedetect.freeze_duration: 1.5
+[freezedetect @ 0x2] lavfi.freezedetect.freeze_end: 1.5
+[freezedetect @ 0x2] lavfi.freezedetect.freeze_start: 6
+[silencedetect @ 0x3] silence_start: 2.5
+[silencedetect @ 0x3] silence_end: 5 | silence_duration: 2.5
+[Parsed_ebur128_1 @ 0x4] Summary:
+
+  Integrated loudness:
+    I:         -27.3 LUFS
+    Threshold: -37.5 LUFS
+
+  True peak:
+    Peak:       -0.1 dBFS
+"""
+
+
+class Checks(unittest.TestCase):
+    def test_log_becomes_findings_on_the_timeline(self):
+        found, measured = delivery.batch.qc.read_log(LOG, 10, True, 100)
+        self.assertEqual([(f["rule"], f.get("t")) for f in found], [("black", 100), ("frozen", 106), ("silence", 102.5), ("loudness", None), ("peak", None)])
+        self.assertIn("4.0 s", found[1]["message"])
+        self.assertEqual(measured, dict(loudness=-27.3, peak=-.1))
+        silent, _ = delivery.batch.qc.read_log("silence_start: 0\nI: -70.0 LUFS", 10)
+        self.assertEqual([f["rule"] for f in silent], ["no_sound"])
+
+    def test_captions(self):
+        qc, pack = delivery.batch.qc, delivery.batch.pack
+        cues = [dict(start=1, end=3, text="Go -> left"), dict(start=2.5, end=2.6, text="This is far too long for a tenth of a second"), dict(start=11, end=20, text="end"), dict(start=40, end=41, text="outside")]
+        tracks, unread = qc.caption_tracks(dict(captions=dict(tracks=[dict(lang="es", cues=cues), dict(lang="en"), dict(cues=cues, hide=True)])), 2, 12)
+        self.assertEqual((unread, tracks[0]["lang"], [(c["start"], round(c["end"], 3)) for c in tracks[0]["cues"]]), (1, "es", [(0, 1), (.5, .6), (9, 10)]))
+        self.assertEqual([(f["rule"], f.get("t")) for f in qc.check_captions(tracks, unread, 2)], [("captions_unread", None), ("caption_speed", 2.5), ("caption_overlap", 2.5)])
+        self.assertEqual(qc.caption_tracks({}, 0, 5), ([], 0))
+        self.assertEqual(pack.srt([dict(start=0, end=3661.5, text="a\n\nb --> c")]), "1\n00:00:00,000 --> 01:01:01,500\na\nb → c\n")
+        self.assertIn("00:00.000 --> 00:00:01.000\n&lt;b> &amp;", pack.vtt([dict(start=0, end=1, text="<b> &")]))
+        self.assertEqual(pack.file_stem("Driving!", 42, "short A", 1080, 1920, "es"), "Driving_r042_short-A_es_1080x1920")
+
+    def test_facts_from_the_edit(self):
+        def facts(clips, **more):
+            seq = dict(clips=[dict({"track": "V1", "mediaId": "m", "in": 0, "out": 5, "speed": 1}, **c) for c in clips], lanes=[dict(id="V1", main=True), dict(id="T"), dict(id="H", hide=True)], **more)
+            return delivery.batch.qc.timeline_facts(dict(sequence=seq, media=[dict(id="m", kind="video")], range=dict(start=0, end=5)))
+        plain = facts([dict(start=0)])
+        self.assertEqual((plain["overlays"], plain["single_take"], plain["speed"], plain["extra_audio"]), (False, True, 1, False))
+        text = dict(start=1, kind="text", track="T", text="This is not sponsored, endorsed, or administered by Epic Games, Inc.")
+        self.assertTrue(facts([dict(start=0), text])["epic_line"])
+        self.assertFalse(facts([dict(start=0), dict(text, track="H")])["overlays"])
+        self.assertEqual(facts([dict(start=0, speed=2)])["speed"], 2)
+        self.assertEqual(facts([dict(start=0, rev=True)])["speed"], 0)
+        self.assertTrue(facts([dict(start=0), dict(start=9)])["single_take"], "outside the exported part")
+
+
+@unittest.skipUnless(find_ffmpeg(), "no FFmpeg on this PC")
+class Batch(unittest.TestCase):
+    """The whole run on a real file; only the timeline export itself is replaced by a finished clip."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pair = find_ffmpeg()
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.clip = Path(cls.temp.name) / "cache.mp4"
+        quiet = dict(capture_output=True, creationflags=delivery.fit._NO_WINDOW)
+        listed = subprocess.run([cls.pair[0], "-hide_banner", "-encoders"], text=True, **quiet).stdout
+        for name in importlib.import_module("delivery_checks.render.runtime").H264_ENCODERS:
+            # 1 s black, then movement; sound only in the first two seconds.
+            if " " + name + " " in listed and subprocess.run([cls.pair[0], "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=360x640:r=30:d=5,drawbox=t=fill:c=black:enable='lt(t,1)'",
+                    "-f", "lavfi", "-i", "sine=d=5:r=48000,volume=0:enable='gt(t,2)'", *delivery.fit.arguments(name, 0), "-c:a", "aac", "-ac", "2", str(cls.clip)], **quiet).returncode == 0:
+                cls.encoders = [name]
+                return
+        raise unittest.SkipTest("no H.264 encoder works here")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def setUp(self):
+        self.docs, self.jobs, self.logs, self.hold = {"asset.a": dict(local_output_path=str(self.clip))}, {}, [], set()
+        self.out = Path(tempfile.mkdtemp(dir=self.temp.name))
+        cues = [dict(start=2, end=4, text="Take the shortcut")]
+        lanes = [dict(id="V1", main=True)]
+        self.project = dict(id="p", name="Driving", revision=42, video=dict(media=[dict(id="m", kind="video", fps="30", has_audio=True)], seqs=[
+            dict(id=i, name=n, aspect="9:16", lanes=lanes, captions=dict(tracks=[dict(lang="es", cues=cues)]),
+                 clips=[{"id": "c", "mediaId": "m", "track": "V1", "start": 1, "in": 0, "out": 5, "speed": 1}]) for i, n in (("a", "shortA"), ("b", "shortB"))]))
+        self.docs["delivery.p"] = dict(texts=dict(title="Near miss", description="One second left."), rows=[
+            dict(place="tiktok", sequence_id="a", kind="mp4", resolution=1080), dict(place="bluesky", sequence_id="a", kind="mp4", resolution=1080, fps=24),
+            dict(place="youtube_shorts", sequence_id="b", kind="mp4", resolution=1080)])
+        self.core = types.SimpleNamespace(get_project=lambda pid: copy.deepcopy(self.project) if pid == "p" else None,
+                                          data=types.SimpleNamespace(get=lambda k: copy.deepcopy(self.docs.get(k)), put=self.docs.__setitem__))
+        self.actions = dict(imk_render_create=self.create, imk_render_background_start=lambda i: dict(ok=True), imk_render_get=self.job,
+                            imk_render_cancel=self.cancel, imk_export_folder=lambda: dict(ok=True, folder=str(self.out)))
+        self.batches = self.open()
+
+    def open(self):
+        return delivery.batch.Batches(types.SimpleNamespace(log=self.logs.append), self.core, self.actions, lambda: (self.pair, self.encoders), .02)
+
+    def create(self, project_id, sequence_id, kind, expected_revision, origin_id, render_context, resolution):
+        self.assertEqual(expected_revision, self.project["revision"])
+        self.assertTrue(render_context)
+        seq = next(q for q in self.project["video"]["seqs"] if q["id"] == sequence_id)
+        job = dict(id="j%d" % (len(self.jobs) + 1), status="queued", progress=0, outputs=[dict(asset_ref="a")], sequence_id=sequence_id,
+            request=dict(sequence=copy.deepcopy(seq), media=self.project["video"]["media"], range=dict(start=1, end=6, duration=5),
+                         output=dict(width=360, height=640, container="mp4"), source=dict(revision=self.project["revision"])))
+        self.jobs[job["id"]] = job
+        return dict(ok=True, item=job)
+
+    def job(self, job_id):
+        job = self.jobs[job_id]
+        if job["status"] == "queued" and job["sequence_id"] not in self.hold:
+            job["status"] = "succeeded"
+        return dict(ok=True, item=copy.deepcopy(job))
+
+    def cancel(self, job_id):
+        self.jobs[job_id]["status"] = "cancelled"
+        return dict(ok=True)
+
+    def finish(self, batches=None):
+        end = time.time() + 120
+        while time.time() < end:
+            got = (batches or self.batches).status("p")
+            if not got["running"]:
+                return got
+            time.sleep(.05)
+        self.fail("still running")
+
+    def test_folders_checks_and_one_place_again_alone(self):
+        good, self.actions["imk_render_background_start"] = self.actions["imk_render_background_start"], lambda i: dict(ok=self.jobs[i]["sequence_id"] != "b", error="No encoder is free.")
+        self.batches.export("p", [])
+        got = self.finish()
+        self.assertEqual({p: i["status"] for p, i in got["items"].items()}, dict(tiktok="succeeded", bluesky="succeeded", youtube_shorts="failed"), (got, self.logs))
+        self.assertEqual(got["items"]["youtube_shorts"]["error"], "No encoder is free.")
+        self.assertEqual(len(self.jobs), 2, "TikTok and Bluesky share one export")
+        root = self.out / "Driving_r042"
+        stem = "Driving_r042_shortA_360x640"
+        self.assertEqual(sorted(p.name for p in (root / "TikTok").iterdir()), sorted([stem + ".mp4", stem + "_cover.jpg", stem + "_es.srt", stem + "_es.vtt", "checklist.txt", "text.txt"]))
+        self.assertEqual(round(delivery.fit.measure(self.pair[1], root / "Bluesky" / (stem + "_24fps.mp4"))["fps"]), 24)
+        self.assertIn("00:00:01,000 --> 00:00:03,000\nTake the shortcut", (root / "TikTok" / (stem + "_es.srt")).read_text("utf-8"))
+        found = {f["rule"]: f for f in got["items"]["tiktok"]["findings"]}
+        self.assertAlmostEqual(found["black"]["t"], 1, delta=.1, msg="on the timeline, where the export starts at 1 s")
+        self.assertAlmostEqual(found["silence"]["t"], 3, delta=.2)
+        self.assertNotIn("bytes_max", found, "measured and within the limit")
+        page = (root / "TikTok" / "checklist.txt").read_text("utf-8")
+        self.assertIn("0:00  Black picture", page)
+        self.assertNotIn(str(self.out), page)
+        listed = json.loads((root / "manifest.json").read_text("utf-8"))
+        self.assertEqual([d["place"] for d in listed["deliveries"]], ["tiktok", "bluesky"])
+        for f in listed["deliveries"][0]["files"]:
+            self.assertEqual(delivery.batch.pack.sha256(root / f["name"]), f["sha256"])
+        self.assertNotIn(json.dumps(str(self.out))[1:-1], (root / "manifest.json").read_text("utf-8"))
+        # Only the failed place runs again, and joins the same folder.
+        self.actions["imk_render_background_start"] = good
+        before = got["items"]["tiktok"]["finished"]
+        self.project["revision"] = 43
+        self.batches.export("p", ["youtube_shorts"])
+        got = self.finish()
+        self.assertEqual((got["items"]["youtube_shorts"]["status"], got["items"]["tiktok"]["finished"], len(self.jobs)), ("succeeded", before, 3))
+        self.assertEqual(len(json.loads((root / "manifest.json").read_text("utf-8"))["deliveries"]), 3)
+        self.assertIn(got["items"]["youtube_shorts"]["path"], self.docs["export.saved"].values())
+        # An edit shows at once; so does a file that was moved away.
+        self.project["video"]["seqs"][0]["clips"][0]["out"] = 4
+        got = self.batches.status("p")
+        self.assertEqual([got["items"][p]["stale"] for p in ("tiktok", "youtube_shorts")], [True, False])
+        Path(got["items"]["youtube_shorts"]["path"]).unlink()
+        self.assertTrue(self.batches.status("p")["items"]["youtube_shorts"]["missing"])
+
+    def test_stop_keeps_the_export_another_place_waits_for(self):
+        self.hold = {"a", "b"}
+        self.batches.export("p", [])
+        end = time.time() + 20
+        while len(self.jobs) < 2 or not all(i["job_id"] for i in self.batches.status("p")["items"].values()):
+            self.assertLess(time.time(), end)
+            time.sleep(.02)
+        self.batches.stop("p", "bluesky")
+        while self.batches.status("p")["items"]["bluesky"]["status"] != "cancelled":
+            self.assertLess(time.time(), end)
+            time.sleep(.02)
+        self.assertEqual({j["status"] for j in self.jobs.values()}, {"queued"})
+        self.batches.stop("p")
+        got = self.finish()
+        self.assertEqual({i["status"] for i in got["items"].values()}, {"cancelled"})
+        self.assertEqual({j["status"] for j in self.jobs.values()}, {"cancelled"})
+
+    def test_closed_in_the_middle_says_so_and_can_go_on(self):
+        self.hold = {"a"}
+        self.batches.export("p", ["tiktok"])
+        end = time.time() + 20
+        while not self.batches.status("p")["items"]["tiktok"]["job_id"] and time.time() < end:
+            time.sleep(.02)
+        self.batches.close()
+        after = self.open()
+        item = after.status("p")["items"]["tiktok"]
+        self.assertEqual((item["status"], item["error"]), ("failed", delivery.batch.CLOSED))
+        self.hold = set()
+        after.export("p", ["tiktok"])
+        self.assertEqual(self.finish(after)["items"]["tiktok"]["status"], "succeeded")
+
+    def test_refuses_what_it_does_not_know(self):
+        for places in (["steam"], ["nowhere"]):
+            with self.assertRaises(ValueError):
+                self.batches.export("p", places)
+        with self.assertRaises(ValueError):
+            self.batches.export("other", [])
+        del self.docs["delivery.p"]
+        with self.assertRaisesRegex(ValueError, "No places"):
+            self.batches.export("p", [])
+        self.assertEqual(self.jobs, {})
 
 
 if __name__ == "__main__":

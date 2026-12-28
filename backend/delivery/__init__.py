@@ -1,20 +1,20 @@
-"""Delivery: what each place accepts and the output presets that fit it."""
+"""Delivery: what each place accepts, the files made for it, their checks and the folder to hand over."""
 from __future__ import annotations
 
 from copy import deepcopy
 
 from . import platforms, presets
-from .fit import Fits, managed_tools
-from .rows import clean
+from .batch import Batches
+from .rows import clean, clean_texts
 
 _LIVE = []
 
 
 def build(api, core, actions) -> dict:
-    while _LIVE:  # a reload leaves no encode of the old copy running
-        _LIVE.pop().stop()
-    fits = Fits(core.data, actions, managed_tools)
-    _LIVE.append(fits)
+    while _LIVE:  # a reload leaves no work of the old copy running
+        _LIVE.pop().close()
+    batches = Batches(api, core, actions)
+    _LIVE.append(batches)
 
     def guard(fn):
         try:
@@ -40,27 +40,32 @@ def build(api, core, actions) -> dict:
         """Estimated video bitrate that keeps a file under max_bytes, with the longest cut that still looks good when it does not fit."""
         return guard(lambda: presets.size_budget(max_bytes, seconds, audio_bitrate, width, height, fps))
 
-    def imk_delivery_rows(project_id: str = "", rows: list | None = None, jobs: dict | None = None) -> dict:
-        """The deliveries chosen for a project: rows = [{place, sequence_id, kind: mp4|prores|webm, resolution, fps?, video_bitrate?}]; fps and video_bitrate are for mp4. Leave rows out to read them, pass them to replace the list. jobs is kept by the panel."""
+    def imk_delivery_rows(project_id: str = "", rows: list | None = None, texts: dict | None = None) -> dict:
+        """The deliveries chosen for a project: rows = [{place, sequence_id, kind: mp4|prores|webm, resolution, fps?, video_bitrate?}]; fps and video_bitrate are for mp4. texts = {title, description, tags} goes with every post. What is left out stays; what is given replaces the old."""
         def run():
             if not project_id:
                 raise ValueError("project_id is needed.")
             key = "delivery." + core.safe_id(project_id)
-            if rows is not None:
-                core.data.put(key, clean(rows, jobs))
             stored = core.data.get(key) or {}
-            return dict(ok=True, rows=stored.get("rows", []), jobs=stored.get("jobs", {}))
+            kept = dict(rows=stored.get("rows", []), texts=stored.get("texts", {}))
+            if rows is not None or texts is not None:
+                kept = dict(rows=kept["rows"] if rows is None else clean(rows), texts=kept["texts"] if texts is None else clean_texts(texts))
+                core.data.put(key, kept)
+            return dict(ok=True, **kept)
         return guard(run)
 
-    def imk_delivery_fit(job_id: str = "", fps: int = 0, video_bitrate: int = 0, filename: str = "") -> dict:
-        """Write a finished MP4 export again at fps (24, 25, 30, 50, 60) and/or video_bitrate (bits a second) into the export folder; 0 keeps the export's own. Runs in the background: read it with imk_delivery_fit_get."""
-        return guard(lambda: dict(ok=True, item=fits.start(core.safe_id(job_id), fps, video_bitrate, filename)))
+    def imk_delivery_export(project_id: str = "", places: list | None = None, render_contexts: dict | None = None) -> dict:
+        """Make the files of the chosen places (empty = every row of imk_delivery_rows) in the background: video, cover, captions, text, checks and a checklist in one folder per place. Name one place to run only that one again. Follow it with imk_delivery_status. Nothing is posted."""
+        return guard(lambda: dict(ok=True, **batches.export(core.safe_id(project_id), places, render_contexts)))
 
-    def imk_delivery_fit_get(fit_id: str = "", cancel: bool = False) -> dict:
-        """State, progress, path and measured size of a file made by imk_delivery_fit; cancel=true stops it."""
-        item = fits.cancel(fit_id) if cancel else fits.show(fit_id)
-        return dict(ok=True, item=item) if item else dict(ok=False, code="not_found", error="This file is not being made.")
+    def imk_delivery_status(project_id: str = "") -> dict:
+        """Each place's state (queued, rendering, finishing, checking, succeeded, failed, cancelled), progress, file, error and findings; t is the second on the timeline a finding is about. stale=true: the video changed since."""
+        return guard(lambda: dict(ok=True, **batches.status(core.safe_id(project_id))))
 
-    return dict(imk_delivery_fit=imk_delivery_fit, imk_delivery_fit_get=imk_delivery_fit_get,
+    def imk_delivery_stop(project_id: str = "", place: str = "") -> dict:
+        """Stop one place, or every place when none is named. Finished files stay."""
+        return guard(lambda: dict(ok=True, **batches.stop(core.safe_id(project_id), place)))
+
+    return dict(imk_delivery_export=imk_delivery_export, imk_delivery_status=imk_delivery_status, imk_delivery_stop=imk_delivery_stop,
                 imk_delivery_rows=imk_delivery_rows, imk_delivery_places=imk_delivery_places, imk_delivery_presets=imk_delivery_presets,
                 imk_delivery_check=imk_delivery_check, imk_delivery_size=imk_delivery_size)
