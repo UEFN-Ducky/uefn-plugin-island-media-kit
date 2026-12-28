@@ -21,6 +21,7 @@ from imk_runtime.render import graph as graphmod, hooks
 class Features(unittest.TestCase):
     def setUp(self):
         self.keep = {k: list(v) for k, v in hooks._layers.items()}, list(hooks._overlays), {k: list(v) for k, v in hooks._audio.items()}, list(hooks._clocks), copy.copy(fields.TABLES["clip"])
+        self.prepares = list(hooks._prepares)
 
     def tearDown(self):
         layers, overlays, audio, clocks, clip = self.keep
@@ -30,6 +31,7 @@ class Features(unittest.TestCase):
         for k in audio:
             hooks._audio[k][:] = audio[k]
         hooks._clocks[:] = clocks
+        hooks._prepares[:] = self.prepares
         fields.TABLES["clip"].clear()
         fields.TABLES["clip"].update(clip)
 
@@ -112,6 +114,24 @@ class Features(unittest.TestCase):
         self.assertLess(text.index("crop=iw/2:ih"), text.index("scale=", text.index("crop=iw/2:ih")))
         self.assertIn("alphamerge", text)
         self.assertIn("mask.png", got["input_arguments"])
+
+    def test_a_request_is_prepared_in_order_before_it_is_drawn(self):
+        seen = []
+
+        def late(request):
+            seen.append("late")
+            return request
+
+        def early(request):
+            seen.append("early")
+            return dict(request, sequence=dict(request["sequence"], clips=[dict(c, x=40) if c["id"] == "proof-29" else c for c in request["sequence"]["clips"]]))
+        plain, moved = self.compile()["filter_complex"], self.compile(x=40)["filter_complex"]
+        self.assertNotEqual(plain, moved)
+        hooks.prepare(late)
+        self.assertEqual(self.compile()["filter_complex"], plain)
+        seen.clear()
+        hooks.prepare(early, order=10)
+        self.assertEqual((self.compile()["filter_complex"], seen), (moved, ["early", "late"]))
 
     def test_another_clock(self):
         def frozen(c):

@@ -38,6 +38,7 @@ def crossfade(clip, ctx):
 
 
 hooks.audio("clip", crossfade, match=lambda c: bool(c.get("_xin") or c.get("_xout")))
+hooks.prepare(expand)
 
 
 def describe(row):

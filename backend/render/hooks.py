@@ -1,6 +1,8 @@
 """Where a feature adds to the export without editing graph.py or export_audio.py. ui/ext.js has the same
 stages for the preview, in the same order.
 
+prepare(fn, order)        fn(request) -> the request as it is drawn and heard (clips over their cuts, a video in a video);
+                          the same object when there is nothing to change. It can run twice. Lower order first.
 layer(stage, fn, match)   stage "source": the clip's own pixels, before scaling (crop, keying)
                                 "grade":  after exposure, contrast and saturation
                                 "placed": the full output frame with the clip in place, effects drawn
@@ -21,7 +23,7 @@ LAYER = ("source", "grade", "placed")
 AUDIO = ("clip", "master")
 _layers = {stage: [] for stage in LAYER}
 _audio = {stage: [] for stage in AUDIO}
-_overlays, _clocks = [], []
+_overlays, _clocks, _prepares = [], [], []
 
 
 def _add(rows, key, row):
@@ -31,6 +33,16 @@ def _add(rows, key, row):
 
 def _key(fn):
     return (getattr(fn, "__module__", ""), getattr(fn, "__qualname__", repr(fn)))
+
+
+def prepare(fn, order=50):
+    _add(_prepares, _key(fn), (order, fn))
+
+
+def prepared(request):
+    for _, _, fn in sorted(_prepares, key=lambda row: row[1]):
+        request = fn(request)
+    return request
 
 
 def layer(stage, fn, match=None):

@@ -173,7 +173,7 @@ class RenderTests(unittest.TestCase):
         return done.stdout
 
     def film(self,clips,duration=4.):
-        plan=graphmod.compile_graph(lane.expand(request(clips,duration)),self.paths)
+        plan=graphmod.compile_graph(request(clips,duration),self.paths)
         parts=plan["filter_complex"].rsplit(";",1)
         graph=parts[0]+";[aout]anullsink;["+re.match(r"\[(\w+)\]",parts[1]).group(1)+"]trim=end_frame=120,format=rgb24[vout]"
         raw=self.run_(["-filter_complex_threads","1",*plan["input_arguments"],"-filter_complex",graph,"-map","[vout]","-an","-f","rawvideo","-pix_fmt","rgb24","pipe:1"])
@@ -230,7 +230,7 @@ class RenderTests(unittest.TestCase):
                     self.assertAlmostEqual(px(f)[2],60+2*(f-30),delta=3)
 
     def levels(self,clips):
-        plan=graphmod.compile_graph(lane.expand(request(clips)),self.paths)
+        plan=graphmod.compile_graph(request(clips),self.paths)
         graph=plan["filter_complex"].rsplit(";",1)
         raw=self.run_([*plan["input_arguments"],"-filter_complex",graph[0]+";["+re.match(r"\[(\w+)\]",graph[1]).group(1)+"]nullsink","-map","[aout]","-f","s16le","pipe:1"])
         self.assertEqual(len(raw),4*48000*4)

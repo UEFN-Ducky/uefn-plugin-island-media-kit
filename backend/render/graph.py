@@ -59,6 +59,7 @@ def static_composite(graph,current,layer,output,c,index,w,h,fps,extent,origin):
     return True
 
 def compile_graph(request, paths, text_resources=None, defer_text_resources=False):
+    request = hooks.prepared(request)
     spec, seq = request["output"], request["sequence"]
     w, h = int(spec["width"]), int(spec["height"])
     fps = Fraction(spec["fps"])
