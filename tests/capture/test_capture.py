@@ -111,7 +111,7 @@ class ActionTests(unittest.TestCase):
     def test_validation_and_unknown_id(self):
         core = Core()
         acts = capture.build(None, core)
-        self.assertEqual(sorted(acts), ["imk_record_list", "imk_record_save_replay", "imk_record_start", "imk_record_stop"])
+        self.assertEqual(sorted(a for a in acts if not getattr(acts[a], "panel_only", False)), ["imk_record_list", "imk_record_save_replay", "imk_record_start", "imk_record_stop"])
         self.assertEqual(acts["imk_record_start"](fps=500)["code"], "invalid_arguments")
         self.assertEqual(acts["imk_record_start"](target="nope")["code"], "invalid_arguments")
         self.assertEqual(acts["imk_record_stop"]("zzz")["code"], "not_found")

@@ -22,6 +22,7 @@ from array import array
 from . import audio, wayland, windows
 
 WINDOW = "imk-window:"
+NO_CURSOR = "capture_cursor=0:"  # the recording settings write the same in (session.hide_cursor)
 FRAME = 4  # bytes of one stereo 16-bit sample
 READY, FULL = int(0.04 * audio.RATE) * FRAME, int(0.4 * audio.RATE) * FRAME
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -37,7 +38,8 @@ def window_input(binding, fps, width=0, height=0, cursor=True) -> list:
     width, height = (width or own_w) // 2 * 2, (height or own_h) // 2 * 2
     return ["-thread_queue_size", "16", "-f", "rawvideo", "-pixel_format", "nv12", "-video_size", "%dx%d" % (width, height),
             "-framerate", str(int(fps)), "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709",
-            "-color_trc", "bt709", "-i", "%s%s?%d:%d:%d:%d" % (WINDOW, binding.id, width, height, int(fps), int(cursor))]
+            "-color_trc", "bt709", "-i", "%s%s?gfxcapture=%s%d:%d:%d" % (
+                WINDOW, binding.id, "" if cursor else NO_CURSOR, width, height, int(fps))]
 
 
 def needed(cmd) -> bool:
@@ -208,7 +210,8 @@ class Feed:
         for at, arg in enumerate(self.argv):
             if arg.startswith(WINDOW):
                 self.bound, _, rest = arg[len(WINDOW):].partition("?")
-                self._size = tuple(int(x) for x in rest.split(":"))
+                rest = rest.partition("=")[2]
+                self._size = (*(int(x) for x in rest.replace(NO_CURSOR, "").split(":")), int(NO_CURSOR not in rest))
                 self._grabber = self._grab()
                 self._plug(at, self._send_picture, self._size[0] * self._size[1] * 3)
             elif arg.startswith(audio.PREFIX):

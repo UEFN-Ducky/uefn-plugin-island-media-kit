@@ -8,7 +8,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import command, library, session as _session
+from . import command, library, session as _session, sources_panel
 
 MAX_RUNNING = 3
 
@@ -273,4 +273,4 @@ def build(api, core):
     core.playtester_record = dict(start=play_start, stop=play_stop)
     core.recordings = dict(recover=recover, recover_soon=recover_soon, project=project)
     return {"imk_record_start": start, "imk_record_stop": stop, "imk_record_list": list_records,
-            "imk_record_save_replay": save_replay}
+            "imk_record_save_replay": save_replay, **sources_panel.build()}

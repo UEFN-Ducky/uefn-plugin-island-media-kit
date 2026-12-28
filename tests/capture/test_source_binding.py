@@ -17,7 +17,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from backend.capture import audio, command, feed, wayland, windows
+from backend.capture import audio, command, feed, session, wayland, windows
 from backend.stream import sources
 from window_fixture import Window
 
@@ -114,6 +114,17 @@ class Rules(unittest.TestCase):
         a, = self.one(("Demo", 500, 1, "a.exe"))
         with mock.patch.object(windows, "minimized", lambda h: True), self.assertRaisesRegex(ValueError, "minimized"):
             windows.check(a.id)
+
+    def test_the_hide_cursor_setting_reaches_a_window(self):
+        a, = self.one(("Demo", 500, 1, "a.exe"))
+        with mock.patch.object(windows, "minimized", lambda h: False):
+            plain = feed.window_input(a, 30)
+        with mock.patch.object(feed.Feed, "_grab"), mock.patch.object(feed.Feed, "_plug"), \
+                mock.patch.object(feed.Feed, "_watch"):
+            for inputs, cursor in ((plain, 1), (session.hide_cursor(plain), 0)):
+                run = feed.Feed(["ffmpeg", *inputs])
+                self.addCleanup(run.close)
+                self.assertEqual((run._size, run.bound), ((500, 500, 30, cursor), a.id))
 
     def test_no_window_command_names_the_desktop(self):
         self.one(("Demo", 500, 1, "a.exe"))
