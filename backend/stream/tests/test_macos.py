@@ -3,6 +3,8 @@ import os
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 from capture import command, session  # noqa: E402
 from edit import export_canvas  # noqa: E402
@@ -12,9 +14,11 @@ from stream import engine  # noqa: E402
 def test_mac_records_the_main_display_with_avfoundation(monkeypatch):
     monkeypatch.setattr(command, "MAC", True)
     monkeypatch.setattr(command, "LINUX", False)
+    monkeypatch.setattr(command.windows, "WINDOWS", False)
     want = ["-f", "avfoundation", "-capture_cursor", "1", "-framerate", "30", "-i", "Capture screen 0:none"]
     assert command.video_candidates("screen", "", 30) == [want]
-    assert command.video_candidates("uefn", "", 30) == [want]
+    with pytest.raises(ValueError):  # one window can't be captured there, and the screen never stands in for it
+        command.video_candidates("uefn", "", 30)
     assert command.audio_input("auto", "avfoundation only") == []
     assert command.audio_input("avfoundation:BlackHole 2ch", "") == ["-f", "avfoundation", "-i", ":BlackHole 2ch"]
 

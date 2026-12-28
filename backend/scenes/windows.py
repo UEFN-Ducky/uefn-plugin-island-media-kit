@@ -10,54 +10,34 @@ import threading
 import time
 
 try:
-    from ..stream import engine, program
+    from ..stream import engine, program, sources
 except ImportError:
-    from stream import engine, program
+    from stream import engine, program, sources
 
 
-def _sources():
-    try:
-        try:
-            from ..stream import sources
-        except ImportError:
-            from stream import sources
-    except ImportError:
-        raise ValueError("Streaming one window is not available here.") from None
-    return sources
+def resolve(target):
+    """The Binding of a picked window: a binding id, uefn, fortnite or a title only one window has."""
+    if isinstance(target, dict):
+        target = target.get("id") or target.get("window") or target.get("title")
+    target = str(target or "").strip()
+    if target in ("uefn", "fortnite"):
+        return sources.resolve(target)
+    return sources.resolve(dict(kind="window", window=target))
 
 
-def _handle(binding) -> int:
-    get = binding.get if isinstance(binding, dict) else lambda name: getattr(binding, name, None)
-    return int(get("hwnd") or get("handle") or 0)
-
-
-def choices() -> list[dict]:
-    """The windows that can be picked, when Capture lists them."""
-    try:
-        return list(_sources().choices())
-    except (AttributeError, OSError, ValueError):
-        return []
-
-
-def bind(target, fps):
-    """(input args, still-there function) for the one window that was picked, or ValueError."""
-    sources = _sources()
-    binding = sources.resolve(target)
-    if hasattr(sources, "video_args"):
-        args = sources.video_args(binding, fps)
-    else:
-        handle = _handle(binding) if binding else 0
-        if not handle:
-            raise ValueError("The chosen window is gone. Pick it again.")
-        args = ["-f", "lavfi", "-i", "gfxcapture=hwnd=%d:max_framerate=%d,hwdownload,format=bgra" % (handle, fps)]
-    return args, lambda: bool(sources.still_there(binding))
+def picture(binding, fps) -> list[str]:
+    """ffmpeg input args for the window itself, by handle."""
+    sources.windows.check(binding.id)  # refuses a minimized one with the reason
+    return ["-f", "lavfi", "-i", "gfxcapture=hwnd=%d:max_framerate=%d:resize_mode=scale_aspect,hwdownload,format=bgra"
+            % (binding.hwnd, fps)]
 
 
 class Relay:
     """The window drawn into its box, handed to the scene as a steady stream of raw frames."""
 
     def __init__(self, target, w, h, fps, fit, clear):
-        args, self.there = bind(target, fps)
+        self.binding = resolve(target)
+        args = picture(self.binding, fps)
         self.w, self.h, self.fps = w, h, fps
         self.format = "yuva420p" if clear and fit == "contain" else "yuv420p"
         self.size = w * h * 3 // 2 + (w * h if self.format == "yuva420p" else 0)
@@ -71,7 +51,8 @@ class Relay:
             self.proc = subprocess.Popen(
                 [engine.find_ffmpeg(), "-hide_banner", "-loglevel", "error", "-nostdin", *args, "-vf",
                  look + ",scale=out_color_matrix=bt709:out_range=tv,format=" + self.format, "-an",
-                 "-fps_mode", "passthrough", "-flush_packets", "1", "-f", "rawvideo", "pipe:1"],
+                 # one thread: with more, ffmpeg holds a still window's last picture back until the next one
+                 "-fps_mode", "passthrough", "-c:v", "rawvideo", "-threads", "1", "-flush_packets", "1", "-f", "rawvideo", "pipe:1"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
                 creationflags=program.LIVE_FLAGS)
         except OSError:
@@ -87,7 +68,7 @@ class Relay:
 
     def ok(self) -> bool:
         """False as soon as the window, or its capture, is gone."""
-        return self.proc.poll() is None and self.there()
+        return self.proc.poll() is None and sources.still_there(self.binding)
 
     def _read(self):
         try:

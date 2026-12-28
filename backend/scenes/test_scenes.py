@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "stream", "tests")]
 import scenes  # noqa: E402
 from scenes import compose, obs, windows  # noqa: E402
-from stream import engine, program  # noqa: E402
+from stream import engine, inputs, program  # noqa: E402
 from test_stream import FFMPEG, FakeApi, FakeData, Listener, build_actions, pixel, wait_for  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not FFMPEG, reason="ffmpeg not found")
@@ -227,20 +227,45 @@ def test_a_lost_window_means_privacy(studio, monkeypatch):
     def resolve(target):
         if not here["yes"]:
             raise ValueError("The chosen window is gone. Pick it again.")
-        return dict(target, hwnd=1)
+        return types.SimpleNamespace(id="win:1:2:3:4", pid=2, hwnd=1, game=True)
     # a window that never changes: one picture, then nothing more
     still = ["-f", "lavfi", "-i", "color=red:s=320x180:r=1000000:d=0.000001,tpad=stop=-1:stop_mode=clone,realtime=speed=0.0000001"]
-    monkeypatch.setattr(windows, "_sources", lambda: types.SimpleNamespace(
-        resolve=resolve, still_there=lambda b: b["hwnd"] == 1 and here["yes"], video_args=lambda b, fps: still))
+    monkeypatch.setattr(windows, "resolve", resolve)
+    monkeypatch.setattr(windows, "picture", lambda b, fps: still)
+    monkeypatch.setattr(inputs.sources, "still_there", lambda b: here["yes"])
+    ears = []
+
+    class Ear:  # stands in for Capture's listener of one app
+        error = ""
+
+        def __init__(self, src, device, pid, push):
+            self.src, self.pid, self.open = src, pid, True
+            ears.append(self)
+            threading.Thread(target=self.talk, args=(push,), daemon=True).start()
+
+        def talk(self, push):
+            while self.open:
+                push(array.array("h", [8000, 8000] * 480).tobytes())
+                time.sleep(.01)
+
+        def close(self):
+            self.open = False
+    monkeypatch.setattr(inputs.audio, "WINDOWS", True)
+    monkeypatch.setattr(inputs.audio, "app_sound_available", lambda: True)
+    monkeypatch.setattr(inputs.audio, "Listener", Ear)
+    inputs.follow(studio.show, None)
     save(studio, "Win", dict(kind="window", window={"title": "Demo"}))
     assert shown(studio, "Win")
     assert wait_for(lambda: near(rgb(studio.show), RED), 3)
+    assert [(e.src, e.pid) for e in ears] == [("app", 2)]  # the window's own sound, nothing else
+    assert wait_for(lambda: studio.show.info()["master"]["peak_db"] > -20, 3), studio.show.info()
     before = studio.show.feed.frames
     time.sleep(1.5)
     assert studio.show.feed.frames > before + 20 and not studio.show.privacy  # the scene runs on
     here["yes"] = False
     assert wait_for(lambda: studio.show.privacy, 1), "the picture must be hidden within a second"
     assert not near(rgb(studio.show), RED)
+    assert wait_for(lambda: not ears[0].open, 2)
     assert not studio.imk_scene_switch(name="Win")["ok"] and studio.show.privacy  # still gone: still hidden
 
 
@@ -331,6 +356,30 @@ def test_camera_names():
     text = ('[dshow @ 0001] "HD Webcam" (video)\n[dshow @ 0001]   Alternative name "@device_pnp"\n'
             '[dshow @ 0001] "Microphone" (audio)\n[dshow @ 0001] "OBS Virtual Camera" (none)\n')
     assert [c["device"] for c in scenes.parse_cameras(text)] == ["HD Webcam", "OBS Virtual Camera"]
+
+
+def test_sound_follows_the_scene_unless_it_was_chosen():
+    game = dict(own_sound=[dict(kind="app", label="Game", window="win:1")])
+    if inputs.audio.WINDOWS:
+        assert [r["kind"] for r in inputs.rows_for(None, game)] == ["app"]
+    assert inputs.rows_for(None, {}) == []  # a break scene is silent
+    mic, app = inputs.clean_sounds([dict(kind="mic"), dict(kind="app")])
+    assert inputs.rows_for([mic, app], game) == [mic, dict(app, window="win:1")]
+    assert inputs.rows_for([], game) == []
+
+
+def test_the_same_microphone_goes_on_over_a_scene_change(studio):
+    tone = ["-re", "-f", "lavfi", "-i", "sine=500"]
+
+    def mic():
+        made = program.Input(FFMPEG, tone, id="mic", mic=True)
+        made.row = dict(id="mic")
+        return made
+    studio.show.set_sounds([mic()])
+    first = studio.show.sounds["mic"]
+    studio.show.set_level("mic", gain_db=-9)
+    studio.show.set_sounds([mic()])
+    assert studio.show.sounds["mic"] is first and first.gain_db == -9 and first.thread.is_alive()
 
 
 # ── OBS ──

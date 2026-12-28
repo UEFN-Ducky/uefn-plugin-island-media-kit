@@ -112,9 +112,9 @@ def build(api, core, actions=None) -> dict:
         return dict(ok=True, scene=row["name"], program=show.info(), message="Viewers see %s." % row["name"])
 
     def imk_scene_devices() -> dict:
-        """What a scene can use on this PC: cameras and open windows."""
-        from . import windows
-        return dict(ok=True, cameras=cameras(), windows=windows.choices())
+        """What a scene can use on this PC: cameras, open windows (use a window's id as the source's window)
+        and the sound this PC offers."""
+        return dict(ok=True, cameras=cameras(), **inputs.sources.choices())
 
     def imk_scene_obs(action: str = "status", scene: str = "", port: int = 4455) -> dict:
         """Use the OBS that runs on this PC (its WebSocket server must be on). action: status | switch (to

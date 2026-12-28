@@ -162,35 +162,47 @@ class Sound:
 
 
 class Input(Sound):
-    """A sound input with its own reader: ffmpeg args (``args``) or an object with read(n) and close()."""
+    """A sound input with its own reader: ffmpeg args (``args``), or ``listen(push)`` which starts one of
+    Capture's listeners. ``there`` is False once the app it listens to is gone."""
 
-    def __init__(self, ffmpeg, args=None, opener=None, **kw):
+    def __init__(self, ffmpeg, args=None, listen=None, there=None, **kw):
         super().__init__(**kw)
-        self.ffmpeg, self.args, self.opener = ffmpeg, list(args or []), opener
-        self.stopping, self.proc, self.source = threading.Event(), None, None
+        self.ffmpeg, self.args, self.listen, self.there = ffmpeg, list(args or []), listen, there
+        self.stopping, self.proc, self.listener = threading.Event(), None, None
         self.missing = ""  # why this PC cannot give this sound
+        self.row = None    # what it was made from: the same row keeps the same input
         self.thread = threading.Thread(target=self._run, name="imk-stream-sound", daemon=True)
 
     def start(self):
-        if not self.missing:
-            self.thread.start()
         self.error = self.missing
+        if self.listen and not self.missing:
+            self.listener = self.listen(self.feed)
+        elif not self.missing:
+            self.thread.start()
         return self
+
+    def check(self):
+        """Called a few times a second: stop listening to an app that was closed."""
+        listener = self.listener
+        if listener is None:
+            return
+        if self.there and not self.there():
+            self.listener = None
+            listener.close()
+            self.error = "The app was closed."
+        else:
+            self.error = listener.error
 
     def _run(self):
         wait = 1.0
         while not self.stopping.is_set():
             began = time.monotonic()
             try:
-                if self.opener:
-                    self.source = self.opener()
-                    read = self.source.read
-                else:
-                    self.proc, _ = wayland.popen(
-                        [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *self.args, "-vn", "-f", "s16le",
-                         "-ar", str(RATE), "-ac", "2", "pipe:1"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL, bufsize=0, creationflags=LIVE_FLAGS)
-                    read = self.proc.stdout.read
+                self.proc = subprocess.Popen(
+                    [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *self.args, "-vn", "-f", "s16le",
+                     "-ar", str(RATE), "-ac", "2", "pipe:1"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, bufsize=0, creationflags=LIVE_FLAGS)
+                read = self.proc.stdout.read
                 odd = b""
                 while not self.stopping.is_set():
                     data = read(3840)
@@ -204,33 +216,22 @@ class Input(Sound):
             except (OSError, ValueError) as exc:
                 self.error = str(exc)[:160]
             finally:
-                self._close()
+                proc, self.proc = self.proc, None
+                end(proc)
             if self.stopping.is_set():
                 break
             self.error = self.error or "No sound arrives from this input."
             wait = 1.0 if time.monotonic() - began > 10 else min(wait * 2, 10.0)
             self.stopping.wait(wait)
 
-    def _close(self):
-        proc, self.proc = self.proc, None
-        source, self.source = self.source, None
-        end(proc)
-        try:
-            if source:
-                source.close()
-        except OSError:
-            pass
-
     def stop(self):
         self.stopping.set()
-        proc, source = self.proc, self.source
+        proc, listener = self.proc, self.listener
         if proc and proc.poll() is None:
             proc.terminate()
-        try:
-            if source:
-                source.close()
-        except OSError:
-            pass
+        if listener:
+            self.listener = None
+            listener.close()
         if self.thread.ident:
             self.thread.join(5)
 
@@ -352,6 +353,7 @@ class Program:
         self.back = None        # makes the scene that was on before a privacy stop
         self.problem = ""
         self.sounds: dict = {}
+        self.on_scene = None    # told the spec of every scene that comes on
         self.master = Sound(id="master", label="Mix")
         self.sound_on = True
         self.retries = 0
@@ -434,6 +436,8 @@ class Program:
             for gone in (cover, extra, None if span else old):
                 if gone:
                     gone.stop()
+            if self.on_scene:
+                self.on_scene(spec)
             return self
 
     def _after_failed_switch(self, _spec):
@@ -474,12 +478,16 @@ class Program:
 
     # ── sound ──
     def set_sounds(self, inputs):
-        """Replace the sound inputs (Input objects, not started yet)."""
-        old, self.sounds = self.sounds, {i.id: i for i in inputs}
-        for sound in old.values():
-            sound.stop()
+        """Replace the sound inputs (Input objects, not started yet). One made from the same row as a running
+        one is not started: the running one stays, with its level."""
+        old, new = self.sounds, {}
         for sound in inputs:
-            sound.start()
+            before = old.get(sound.id)
+            new[sound.id] = before if before and before.row and before.row == sound.row else sound.start()
+        self.sounds = new
+        for sound in old.values():
+            if new.get(sound.id) is not sound:
+                sound.stop()
 
     def set_level(self, id, gain_db=None, mute=None, delay_ms=None):
         sound = self.master if id == "master" else self.sounds.get(id)
@@ -573,6 +581,8 @@ class Program:
     def _watch(self):
         """Notice a window that is gone (privacy stop) and a scene that ended (start it again)."""
         while not self.stopping.wait(0.2):
+            for sound in list(self.sounds.values()):
+                sound.check()
             feed = self.feed
             if feed is None or self.privacy:
                 continue

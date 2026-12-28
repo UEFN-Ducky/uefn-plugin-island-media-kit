@@ -416,14 +416,13 @@ def test_options_and_profiles(monkeypatch):
     assert not a["imk_stream_profiles"](preset="4k")["ok"]
 
 
-def test_a_sound_this_pc_lacks_says_so_and_the_rest_plays(monkeypatch):
+def test_a_sound_this_pc_lacks_says_so_and_the_rest_plays():
     from stream import inputs
-    assert inputs.parse_microphones('[d] "Cam" (video)\n[d] "Mic (USB)" (audio)') == [dict(device="Mic (USB)", label="Mic (USB)")]
-    rows = inputs.clean_sounds([dict(kind="mic", id="voice"), dict(kind="mic", id="voice")])
+    rows = inputs.clean_sounds([dict(kind="app", id="game"), dict(kind="mic", id="game", mute=True)])
     assert rows[0]["id"] != rows[1]["id"]
     show = program.Program(FFMPEG, 320, 180, 30).start()
     try:
-        show.set_sounds(inputs.sounds(FFMPEG, rows))  # no device picked
+        show.set_sounds(inputs.sounds(FFMPEG, rows[:1]))  # no window for the app's sound
         assert show.info()["sounds"][0]["error"] and show.running
     finally:
         show.stop()

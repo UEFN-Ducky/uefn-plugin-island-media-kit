@@ -2,18 +2,11 @@
 from __future__ import annotations
 
 import os
-import re
-import subprocess
-import time
 import uuid
 
-from . import engine, program
+from . import engine, program, sources
 
-try:
-    from ..capture import command as capture_command
-except ImportError:
-    from capture import command as capture_command
-
+audio = sources.audio
 SOUND_KINDS = ("desktop", "app", "mic", "file")
 
 
@@ -25,25 +18,40 @@ def _compose():
     return compose
 
 
+def _windows():
+    try:
+        from ..scenes import windows
+    except ImportError:
+        from scenes import windows
+    return windows
+
+
 def scene(core, source, width, height, fps, overlay=None) -> dict:
-    """The spec for a source choice: {kind: screen | window | scene | file | test, ...}."""
+    """The spec for a source choice: {kind: screen | window | uefn | fortnite | scene | file | test, ...}."""
     source = dict(source or {"kind": "screen"})
-    kind = source.get("kind")
+    kind, compose = source.get("kind"), _compose()
     if kind == "scene":
-        spec = _compose().saved(core, source.get("name") or source.get("id"), width, height, fps)
-    elif kind == "window" or (kind == "screen" and "window" in source):
-        only = dict(id="window", kind="window", window=source.get("window") or source.get("title") or "")
-        spec = _compose().spec(dict(name="Window", sources=[only]), width, height, fps)
-        if overlay:
-            raise ValueError("Add the overlay to a scene to show it over a window.")
-    elif kind == "screen" and not overlay:
-        only = dict(id="screen", kind="screen", monitor=int(source.get("monitor") or 0))
-        spec = _compose().spec(dict(name="Screen", sources=[only]), width, height, fps)
-    elif kind == "file" and not overlay:
-        only = dict(id="file", kind="video", path=source.get("path") or "")
-        spec = _compose().spec(dict(name="File", color="#000000", sources=[only]), width, height, fps)
+        row = compose.find(core, source.get("id") or source.get("name"))
+    elif kind in ("window", "uefn", "fortnite") or (kind == "screen" and "window" in source):
+        # a choice that names a window, even an empty one, is a window and never the screen
+        window = kind if kind in ("uefn", "fortnite") else source.get("window") or source.get("title") or ""
+        row = dict(name="Window", sources=[dict(id="window", kind="window", window=window)])
+    elif kind == "screen":
+        row = dict(name="Screen", sources=[dict(id="screen", kind="screen", monitor=int(source.get("monitor") or 0))])
+    elif kind == "file":
+        row = dict(name="File", color="#000000", sources=[dict(id="file", kind="video", path=source.get("path") or "")])
     else:
+        row = None
+    if row is None:
         spec = engine.simple_scene(source, width, height, fps, overlay)
+    else:
+        if overlay:
+            path = str(overlay.get("path") or "")
+            still = path.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+            top = dict(id="overlay", kind="picture" if still else "video", path=path, w=0, h=0, mute=True,
+                       x=int(overlay.get("x") or 0) / width, y=int(overlay.get("y") or 0) / height)
+            row = dict(row, sources=[*row["sources"], top])
+        spec = compose.spec(row, width, height, fps)
     spec["remake"] = lambda: scene(core, source, width, height, fps, overlay)
     return spec
 
@@ -78,48 +86,58 @@ def clean_sounds(rows) -> list[dict]:
     return out
 
 
+def rows_for(saved, spec) -> list[dict]:
+    """The sound inputs while a scene is on. ``saved`` None: the sound of what the scene shows, its app for a
+    window and the desktop for a screen; never a microphone, which has to be picked."""
+    own = spec.get("own_sound") or []
+    if saved is None:
+        return clean_sounds(own) if audio.WINDOWS else []
+    window = next((r["window"] for r in own if r["kind"] == "app"), "")
+    return [dict(r, window=r.get("window") or window) if r["kind"] == "app" else r for r in saved]
+
+
+def follow(show, saved):
+    """Give the program its sounds, now and again with every scene."""
+    def scene_changed(spec):
+        show.set_sounds(sounds(show.ffmpeg, rows_for(saved, spec)))
+    show.on_scene = scene_changed
+    if show.feed:
+        scene_changed(show.feed.spec)
+
+
 def sounds(ffmpeg, rows) -> list:
-    """Input objects for saved rows. One that this PC does not have keeps its row and says why."""
+    """Input objects for rows. One that this PC does not have keeps its row and says why."""
     out = []
     for row in rows:
         try:
-            how = _open(ffmpeg, row)
-            error = ""
+            how, error = _open(row), ""
         except (OSError, ValueError, RuntimeError) as exc:
             how, error = {}, str(exc)[:160]
         made = program.Input(ffmpeg, id=row["id"], label=row["label"], gain_db=row["gain_db"], mute=row["mute"],
                              delay_ms=row["delay_ms"], kind=row["kind"], mic=row["kind"] == "mic", **how)
-        made.missing = error
+        made.missing, made.row = error, row
         out.append(made)
     return out
 
 
-def _open(ffmpeg, row) -> dict:
+def _open(row) -> dict:
     kind = row["kind"]
     if kind == "file":
         return {"args": ["-re", "-stream_loop", "-1", "-i", row["path"]]}
-    if kind == "mic" and row.get("device"):
-        args = capture_command.audio_input("dshow:" + row["device"] if os.name == "nt" else row["device"], "")
-        if args:
-            return {"args": args}
-    raise ValueError("This PC offers no %s sound here." % kind)
-
-
-_mics: dict = {}
-
-
-def parse_microphones(text) -> list[dict]:
-    return [dict(device=n, label=n) for n in dict.fromkeys(re.findall(r'"([^"]+)" \(audio\)', text))]
+    if not audio.WINDOWS:
+        raise ValueError("This computer offers no %s sound here." % kind)
+    if kind == "app":
+        if not audio.app_sound_available():
+            raise ValueError(audio.NO_APP)
+        if not row.get("window"):
+            raise ValueError("App sound needs a window in the scene.")
+        binding = _windows().resolve(row["window"])
+        return {"listen": lambda push: audio.Listener("app", "", binding.pid, push),
+                "there": lambda: sources.still_there(binding)}
+    device = row.get("device") or ""
+    return {"listen": lambda push: audio.Listener(kind, device if kind == "mic" else "", 0, push)}
 
 
 def sound_choices() -> dict:
-    """The microphones of this PC (asked again after 10 seconds, so a new one shows up)."""
-    if os.name == "nt" and time.monotonic() - _mics.get("at", -99) > 10:
-        try:
-            text = subprocess.run([engine.find_ffmpeg(), "-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
-                                  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15,
-                                  creationflags=engine.NO_WINDOW).stderr
-        except (OSError, RuntimeError, subprocess.SubprocessError):
-            text = ""
-        _mics.update(at=time.monotonic(), rows=parse_microphones(text))
-    return dict(mic=_mics.get("rows", []))
+    """The sound this PC offers: app, desktop, mics [{id, name}] and why something is missing."""
+    return audio.available()

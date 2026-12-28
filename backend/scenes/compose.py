@@ -227,7 +227,7 @@ def _spec(scene, width, height, fps, folder, closers):
         str(scene.get("color") or "#14161a")[1:], width, height, fps)]
     chains, count, last = ["[0:v]settb=1/1000000,format=yuv420p[p0]"], 1, "p0"
     opening = []  # (order, place of its number in the graph, args)
-    watches, exclusive, sounds = [], [], []
+    watches, exclusive, sounds, heard = [], [], [], []
     for n, raw in enumerate(scene.get("sources") or [], 1):
         s = dict(clean_source(raw))
         if not s["on"]:
@@ -249,12 +249,15 @@ def _spec(scene, width, height, fps, folder, closers):
             exclusive.append("camera:" + s["device"])
         elif kind == "screen":
             more, lead = screen_args(fps, s["monitor"]), 2.5 / fps
+            heard = [dict(kind="desktop", label="Desktop")]  # holds every app's sound already
         elif kind == "window":
             from . import windows
             relay = windows.Relay(s["window"], max(16, round(s["w"] * width) // 2 * 2),
                                   max(16, round(s["h"] * height) // 2 * 2), fps, s["fit"], clear=last != "p0" or s["w"] < 1)
             closers.append(relay.close)
             watches.append(relay.ok)
+            if not any(h["kind"] == "desktop" for h in heard):
+                heard.append(dict(kind="app", label="Game" if relay.binding.game else "App", window=relay.binding.id))
             more, lead = relay.args(), 2.5 / fps
         else:
             from . import browser
@@ -298,7 +301,7 @@ def _spec(scene, width, height, fps, folder, closers):
         audio = "[a]"
     return dict(name=scene.get("name") or "", inputs=args, graph=";".join(chains), audio=audio,
                 audio_delay_ms=int((AHEAD - engine.program.Sound.HOLD) * 1000) if audio else 0,
-                exclusive=exclusive, levels=scene.get("levels") or {},
+                exclusive=exclusive, own_sound=heard, levels=scene.get("levels") or {},
                 watch=(lambda: all(w() for w in watches)) if watches else None)
 
 

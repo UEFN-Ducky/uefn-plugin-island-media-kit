@@ -34,7 +34,7 @@ def build(api, core, actions=None) -> dict:
         saved = core.data.get(OPTIONS)
         saved = saved if isinstance(saved, dict) else {}
         return dict(share=saved.get("share") or "auto", max_kbps=dict(saved.get("max_kbps") or {}),
-                    audio=[dict(a) for a in saved.get("audio") or []])
+                    audio=[dict(a) for a in saved["audio"]] if isinstance(saved.get("audio"), list) else None)
 
     def _fail(code, text):
         return dict(ok=False, code=code, error=str(text))
@@ -52,7 +52,7 @@ def build(api, core, actions=None) -> dict:
                 show.stop()
             show = program.set_main(program.Program(ffmpeg, p["width"], p["height"], p["fps"], api.log).start())
             show.cover_spec = lambda: inputs.privacy_scene(core, p["width"], p["height"], p["fps"])
-            show.set_sounds(inputs.sounds(ffmpeg, _options()["audio"]))
+            inputs.follow(show, _options()["audio"])
         try:
             show.switch(spec)
         except RuntimeError:
@@ -80,7 +80,9 @@ def build(api, core, actions=None) -> dict:
         """Read or change how streams are sent. share: auto | separate | common (one encode at the rate
         every service takes). max_kbps: {service: highest video kbps}, 0 clears it. audio: the sound
         inputs, a list of {id, label, kind: desktop | app | mic | file, device?, window?, path?, gain_db,
-        mute, delay_ms}; [] sends only the scene's own sound. A running program takes new inputs at once."""
+        mute, delay_ms}; app without a window hears the scene's window. [] sends only the sound of videos in
+        the scene; "auto" (the start) adds the app of a window or the desktop of a screen, never a
+        microphone. A running program takes new inputs at once."""
         now = _options()
         try:
             if share:
@@ -95,10 +97,10 @@ def build(api, core, actions=None) -> dict:
                 else:
                     now["max_kbps"].pop(service, None)
             if audio is not None:
-                now["audio"] = inputs.clean_sounds(audio)
+                now["audio"] = None if audio == "auto" else inputs.clean_sounds(audio)
                 show = program.current()
                 if show:
-                    show.set_sounds(inputs.sounds(show.ffmpeg, now["audio"]))
+                    inputs.follow(show, now["audio"])
         except (TypeError, ValueError) as exc:
             return _fail("invalid_arguments", exc)
         if share or max_kbps or audio is not None:
@@ -120,7 +122,7 @@ def build(api, core, actions=None) -> dict:
         """Go live to every enabled target (or the services listed), each with settings it takes and its own
         connection. Answers once the services took the stream or refused it.
 
-        preset: 720p30 | 1080p30 | 1080p60. source: {kind: screen|window|scene|file|test, path?, window?, name?};
+        preset: 720p30 | 1080p30 | 1080p60. source: {kind: screen|window|uefn|fortnite|scene|file|test, path?, window?, name?};
         empty keeps the scene of a running preview. overlay: a rendered motion scene {path, x?, y?}
         (alpha .webm/.mov or .png) drawn on top.
         """
