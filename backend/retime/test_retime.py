@@ -278,6 +278,19 @@ class Rates(unittest.TestCase):
         with self.assertRaises(ValueError):
             rates.output_rate(["30"], "31")
 
+    def test_an_export_asks_for_the_rate(self):
+        spec = importlib.import_module("retime_checks.render.spec")
+
+        def fps(kind, *sources, **seq):
+            media = [dict(id="m%d" % i, kind="video", asset_ref="a%d" % i, fps=v) for i, v in enumerate(sources)]
+            clips = [clip(id="c%d" % i, mediaId=m["id"], start=4 * i) for i, m in enumerate(media)]
+            row = dict(id="s", clips=clips, lanes=[dict(id="V1")], **seq)
+            return spec.make_request(dict(id="p", revision=1, video=dict(seqs=[row], media=media)), "s", kind)["output"]["fps"]
+        self.assertEqual((fps("mp4", "30000/1001"), fps("mp4", "30", "60"), fps("mp4", "30", "60", fps="30")), ("30000/1001", "60", "30"))
+        self.assertEqual((fps("webm", "60"), fps("webm", "60", fps="60"), fps("prores", "60")), ("30", "60", "60"))
+        with self.assertRaisesRegex(ValueError, "Epic wants"):
+            fps("prores", "30", "60")
+
     def test_epic_keeps_its_own_check(self):
         self.assertEqual(rates.output_rate(["60"], kind="prores"), "60")
         self.assertEqual(rates.output_rate(["60"], "60", kind="prores"), "60")
