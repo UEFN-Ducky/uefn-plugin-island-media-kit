@@ -9,11 +9,11 @@ import math
 from ..edit import anim
 from ..edit import timeline as tl
 from ..edit.presets import ASPECTS, EFFECTS, SK
+from ..render import hooks
 
 SILENT = {"markers", "inPt", "outPt", "target", "ga", "name", "vMode"}  # sequence fields nobody sees or hears
 SILENT_LANE = {"id", "main", "lock", "name", "height", "color", "sync"}
 TIMED = {"id", "start", "in", "out", "anim", "fadeIn", "fadeOut", "trans", "transDur", "transOut", "transOutDur", "group", "link"}
-PERSONS_OWN = ("lock", "locked", "manual", "edited")
 MAX_SAMPLES = 20000
 
 
@@ -129,7 +129,7 @@ def _look(clip, at):
     for name, length, near in (("trans", "transDur", local), ("transOut", "transOutDur", left)):
         if clip.get(name, "none") != "none" and near < (clip.get(length) or .5):
             edges.append((name, clip[name], round(near, 3)))
-    return round(clip["in"] + local * clip["speed"], 3), tuple(pose(clip, at).values()), tuple(edges)
+    return round(hooks.source_at(clip, local), 3), tuple(pose(clip, at).values()), tuple(edges)
 
 
 def _cues(captions):
@@ -140,7 +140,13 @@ def _cues(captions):
     return found
 
 
-def _whole_video(diff):
+def _captions_shown(state):
+    from ..speech.captions import pieces
+    return {(t.get("id"), json.dumps({k: v for k, v in t.items() if k != "cues"}, sort_keys=True), p["start"], p["end"], p["text"], p["speaker"], str(p["words"]))
+            for t in (state.get("captions") or {}).get("tracks") or [] for p in pieces(state, t)}
+
+
+def _whole_video(before, after, diff):
     """Whether a sequence or track setting changes everything, and the times of changed captions."""
     spans = []
     for key, (old, new) in diff["row"].items():
@@ -152,11 +158,7 @@ def _whole_video(diff):
             if any(loud(a[i]) != loud(b[i]) for i in set(a) & set(b)):
                 return True, []
         elif key == "captions":
-            a, b = _cues(old[0] if old else {}), _cues(new[0] if new else {})
-            rows = [c for pair in _pairs(a, b).values() for side in pair for c in side]
-            if not rows or any("start" not in c or "end" not in c for c in rows):
-                return True, []
-            spans += [(c["start"], c["end"]) for c in rows]
+            spans += [(row[2], row[3]) for row in _captions_shown(before) ^ _captions_shown(after)]
         else:
             return True, []
     return False, spans
@@ -165,7 +167,7 @@ def _whole_video(diff):
 def time_range(before, after, diff, fps):
     """(start, end, exactness) in seconds of everything that looks or sounds different, or None."""
     length = max(tl.duration(before), tl.duration(after))
-    whole, spans = _whole_video(diff)
+    whole, spans = _whole_video(before, after, diff)
     if whole:
         return 0., length, 1 / fps
     sides = [[c for pair in diff["clips"].values() for c in pair[i]] for i in (0, 1)]
@@ -259,7 +261,7 @@ def broken(before, diff, protect):
     if "captions" in diff["row"] and {"captions", "captions.manual"} & set(protect):
         old, new = diff["row"]["captions"]
         for key, (cue, _) in _pairs(_cues(old[0] if old else {}), _cues(new[0] if new else {})).items():
-            own = cue and (any(cue[0].get(k) for k in PERSONS_OWN) or cue[0].get("corrected") == "person")
+            own = cue and cue[0].get("lock")  # a caption is locked when it is changed by hand
             if "captions" in protect or own:
                 out.append(dict(protect="captions" if "captions" in protect else "captions.manual", caption=str(key[1]),
                                 text="A person wrote or locked this caption." if own else "Captions are protected."))
@@ -301,6 +303,6 @@ def at_frame(state, frame, fps):
         if c["start"] <= at + 1e-6 < tl.end(c) and tl.kind(state, c) != "audio":
             row = dict(clip_id=c["id"], **pose(c, at))
             row.update(dict(text=str(c.get("text"))[:80]) if tl.kind(state, c) == "text" else
-                       dict(media_id=c.get("mediaId"), source_time=round(c["in"] + (at - c["start"]) * c["speed"], 3)))
+                       dict(media_id=c.get("mediaId"), source_time=round(hooks.source_at(c, at - c["start"]), 3)))
             rows.append(row)
     return dict(frame=frame, time=round(at, 3), clips=rows)

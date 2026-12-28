@@ -190,22 +190,26 @@ class Batch(unittest.TestCase):
         self.assertEqual((r["code"], r["problems"][0]["protect"]), ("protected", "track.locked"))
 
     def test_a_caption_a_person_corrected_is_kept(self):
-        def words(corrected, auto):
-            def change(doc):
-                q = next(q for q in doc["video"]["seqs"] if q["id"] == self.sid)
-                q["captions"] = dict(tracks=[dict(id="en", cues=[dict(id="1", start=1, end=2, text=corrected, manual=True), dict(id="2", start=3, end=4, text=auto)])])
-                return doc
-            return change
-        self.f.core.mutate(self.f.pid, self.rev, "fixture", words("Knightrider", "go"))
-        def imk_captions_set(project_id="", corrected="", auto="", expected_revision=0):
-            return self.f.core.mutate(project_id, expected_revision, "imk_captions_set", words(corrected, auto))
-        imk_captions_set.__module__ = "transact_checks.speech.captions"
-        self.actions["imk_captions_set"] = imk_captions_set
-        r = self.run_batch([dict(op="captions.set", corrected="night rider", auto="go!")], protect=["captions.manual"])
-        self.assertEqual([p["caption"] for p in r["problems"]], ["1"])
-        r = self.run_batch([dict(op="captions.set", corrected="Knightrider", auto="go!")], protect=["captions.manual"], scope=dict(start=3, end=4))
+        speech = importlib.import_module("transact_checks.speech").build(self.f.api, self.f.core, self.actions)
+        self.actions.update(speech)
+        srt = "1\n00:00:01,000 --> 00:00:02,000\nnight rider\n\n2\n00:00:03,000 --> 00:00:04,000\nlets go\n"
+        self.assertTrue(speech["imk_captions_import"](project_id=self.f.pid, text=srt)["ok"])
+        first, second = [c["cue"] for c in speech["imk_captions_get"](project_id=self.f.pid)["captions"]]
+        self.assertTrue(speech["imk_captions_edit"](project_id=self.f.pid, cue_id=first, text="Knightrider")["ok"])
+        docs = copy.deepcopy(self.f.data.docs)
+        r = self.run_batch([dict(op="captions.edit", cue_id=first, text="night rider")], protect=["captions.manual"])
+        self.assertEqual([(p["protect"], p["caption"]) for p in r["problems"]], [("captions.manual", first)])
+        fix = [dict(op="captions.edit", cue_id=second, text="Let's go!")]
+        r = self.run_batch(fix, op="fix", protect=["captions.manual"], scope=dict(start=3, end=4))
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["time_range"], dict(start=3, end=4))
+        self.assertEqual(self.f.data.docs, docs)
+        self.assertEqual(self.run_batch(fix, op="fix2", protect=["captions"])["code"], "protected")
+        self.assertTrue(self.run_batch(mode="commit", op="fix")["ok"])
+        self.assertTrue(self.undo("fix")["ok"])
+        self.assertEqual([c["text"] for c in speech["imk_captions_get"](project_id=self.f.pid)["captions"]], ["Knightrider", "lets go"])
+        for refused in ("imk_transcribe", "imk_captions_get", "imk_captions_translate"):
+            self.assertIn("not allowed", self.run_batch([dict(op=refused)], op="x")["error"])
 
     def test_undo_keeps_later_edits_and_refuses_a_conflict(self):
         self.run_batch(self.zoom, "commit")

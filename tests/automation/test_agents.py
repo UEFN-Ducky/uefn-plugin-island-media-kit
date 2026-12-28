@@ -367,6 +367,27 @@ class StoryTools(unittest.TestCase):
         self.assertEqual(rows, here)
 
 
+class SkillPages(unittest.TestCase):
+    def test_every_feature_tool_is_written_down_and_no_page_names_one_that_is_gone(self):
+        root = Path(__file__).resolve().parents[2]
+        skill = root / "skills/island-media-kit"
+        head = (skill / "SKILL.md").read_text(encoding="utf-8")
+        pages = {p.stem: p.read_text(encoding="utf-8") for p in (skill / "references").glob("*.md")}
+        for name in pages:
+            self.assertIn("| `%s` |" % name, head)
+        features = importlib.import_module("agent_checks.features")
+        code = {p: p.read_text(encoding="utf-8") for p in (root / "backend").rglob("*.py")}
+        made = lambda lane: {n for p, text in code.items() if p.relative_to(root / "backend").parts[0] == lane and not p.name.startswith("test_")
+                             for n in re.findall(r"def (imk_\w+)\(", text)}
+        words = head + "".join(pages.values())
+        missing = {lane: sorted(n for n in made(lane) if not re.search(r"\b%s\b" % n, words)) for lane in features.LANES}
+        self.assertEqual({k: v for k, v in missing.items() if v}, {})
+        everything = "".join(code.values())
+        ours = ("edit_batch", "planning", "speech", "library", "delivery", "publishing", "generation")
+        gone = {n for page in ours for n in re.findall(r"\bimk_\w+", pages[page]) if not re.search(r"\b%s\b" % n, everything)}
+        self.assertEqual(gone, set())
+
+
 class GatewayReason(unittest.TestCase):
     def test_the_providers_reason_and_a_next_step(self):
         msg = gateway.gateway_failure({"ok": False, "error": "images API 403"}, "gpt-image-1")

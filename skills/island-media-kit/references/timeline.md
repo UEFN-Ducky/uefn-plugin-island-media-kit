@@ -53,6 +53,10 @@ Camera: `crash` (punch-in), `slow` (slow zoom), `punch` (zoom kick every half se
 `pulse`, `strobe`. Filters (`imk_timeline_filter {"clip_id","preset_id"}`): `vivid`, `warm`,
 `cool`, `punch`, `fade`, `mono`, `bright`, `cinema`, `bleach`, `noir`, `dream`, `orig`.
 
+A person's own presets: `imk_effect_saved()` lists them with their favourite effects,
+`imk_effect_preset_save(name, fx=[...])` keeps a stack, `imk_effect_preset_delete(name)` drops one
+(clips keep their effects), `imk_effect_favorite(effect_id, on=true)` marks one.
+
 ## Keyframed motion (`anim`)
 
 Any visual clip (picture, video, motion overlay, title) can move while on screen.

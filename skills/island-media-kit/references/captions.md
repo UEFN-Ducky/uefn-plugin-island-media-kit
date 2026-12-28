@@ -14,6 +14,28 @@ the edit settles drift across every change.
 
 > Never on a Discover trailer or gameplay video (no text allowed, see `trailer`).
 
+## Caption tracks from what is said
+
+For speech in recordings use a caption track, not text clips: it follows cuts, moves and speed.
+
+1. Transcribe the footage first (see `speech`), then `imk_captions_make(project_id, sequence_id,
+   kind="verbatim", style="clean")`. Kinds: verbatim, condensed (no um), speakers, sounds. Styles:
+   clean, box, highlight, karaoke, punch.
+2. `imk_captions_get(project_id, sequence_id)`: every caption with its time in the video and its `cue`.
+3. `imk_captions_edit(project_id, sequence_id, cue_id, text="Knightrider")`: only the caption changes,
+   never a clip, and it is locked, so making the track again (`track_id`) keeps it.
+4. `imk_captions_style(project_id, sequence_id, track_id, preset, style={"size": 64, "y": 0.8},
+   show=true)`. `show` draws it in the picture and the export.
+5. `imk_captions_check(project_id, sequence_id)`: too fast, too long, on top of each other, a title
+   in the same place, lost names. Fix them, then check again.
+6. Another language: `imk_captions_translate(project_id, sequence_id, language="es")` answers the
+   lines to translate; translate them and call again with `lines={id: text}`. Words in `keep` stay.
+7. Files: `imk_captions_export(project_id, sequence_id, format="srt")` (or `vtt`), and
+   `imk_captions_import(project_id, sequence_id, text=<the file's text>)`. Where a site takes the
+   file, do not burn the same track in as well.
+
+Text clips, below, are for designed words: a word-pop hook, one accent, a voice-over with a script.
+
 ## The script is the truth
 
 Voice-over made with `imk_voiceover_generate` or `imk_voice_script` already has its exact words and

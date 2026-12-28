@@ -22,7 +22,8 @@ back with its `path`). Inside the copy the plugin shows: `imk_project_list(query
 **Every edit** takes `project_id`, usually `sequence_id`, `payload` and `expected_revision`
 (the project's current `revision`, from `imk_project_get` or the last edit's answer). On
 `revision_conflict` read again and retry. The open panel merges your edits as "AI:" history
-steps the person can undo with Ctrl+Z.
+steps the person can undo with Ctrl+Z. Several changes to a video they already have go through
+`imk_edit_batch`: tried first, saved as one step (see `edit_batch`).
 
 ## The core loop
 
@@ -58,10 +59,17 @@ steps the person can undo with Ctrl+Z.
 | `kinetic_film` | kinetic-type launch film or teaser from a brief: beat sheet, words per beat, craft rules |
 | `lyric_video` | a song the person brings cut to words on the sung syllables and gameplay on the beat |
 | `motion_loops` | seamless looping backgrounds, bumpers and shape animations, seam checks |
-| `captions` | spoken words as text clips: style per destination, cue timing, checks |
+| `captions` | caption tracks from speech, SRT / VTT, translations; words as text clips, style per destination, checks |
 | `formats` | one master to 9:16 / 1:1 / 4:5 / 16:9, safe areas, covers that read small |
 | `social_ads` | short promos and ad cuts (6–30 s): hook, escalation, end card, variants, reject list |
 | `color_grade` | looks from filters and colour fields, still tests, one look per section |
+| `edit_batch` | changing a video the person already has: try many edits, save them as one, undo them as one, keep a timer or captions safe |
+| `planning` | project brief, 15 recipes, videos up to three hours with chapters, three openings, checking a finished cut |
+| `speech` | what is said in a recording, with times: search, correct, speakers |
+| `library` | folders, tags, moved files, and finding a moment inside footage |
+| `delivery` | what each site wants, file size, one export for several places |
+| `publishing` | drafts, approval, sending and following posts |
+| `generation` | storyboards, a quoted price for one shot, takes side by side |
 | `ducky_style` | videos about UEFN Ducky itself: brand palette, type, motion tokens, Motion Kit layers, sound |
 
 ## Rules that always hold

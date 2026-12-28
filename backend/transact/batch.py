@@ -159,8 +159,10 @@ def build(api, core, actions):
         parts = str(getattr(fn, "__module__", "")).split(".")
         code = getattr(fn, "__code__", None)
         takes = code.co_varnames[:code.co_argcount + code.co_kwonlyargcount] if code else ()
-        # Only tools that save a project at a revision: anything else could render, pay or start a job.
-        if fn is None or not EDITING & set(parts) or not {"project_id", "expected_revision"} <= set(takes) or re.search(r"undo|redo|history|trailer_build", name):
+        # Only tools that save a project (they take expected_revision or origin_id): anything else could render, pay or
+        # start a job. A translation also remembers its lines outside the project.
+        if fn is None or not EDITING & set(parts) or "project_id" not in takes or not {"expected_revision", "origin_id"} & set(takes) \
+                or re.search(r"undo|redo|history|trailer_build|translate", name):
             return None, ()
         return fn, takes
 
@@ -192,8 +194,10 @@ def build(api, core, actions):
                 else:
                     fn, takes = tool_of(op)
                     if fn is None:
-                        raise ValueError("Unknown or not allowed in a batch. Use a timeline action (" + ", ".join(a for a in ACTIONS if a not in NEVER) + ") or an editing tool that takes expected_revision.")
-                    given = dict(values, project_id=pid, expected_revision=before["revision"])
+                        raise ValueError("Unknown or not allowed in a batch. Use a timeline action (" + ", ".join(a for a in ACTIONS if a not in NEVER) + ") or an editing tool that takes expected_revision or origin_id.")
+                    given = dict(values, project_id=pid)
+                    if "expected_revision" in takes:
+                        given["expected_revision"] = before["revision"]
                     if "sequence_id" in takes:
                         given["sequence_id"] = sid
                     result = fn(**given)
