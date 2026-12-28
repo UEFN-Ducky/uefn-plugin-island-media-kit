@@ -20,7 +20,6 @@ import re
 from .look import VECTOR, eased, n
 
 FAMILIES = (("clean", "Clean"), ("directional", "Directional"), ("camera", "Camera"), ("graphic", "Graphic"), ("signal", "Signal"))
-STEPS = 8
 
 
 def _rnd(a, b):
@@ -111,7 +110,7 @@ def fill(text, **values):
 
 
 def value(text, **values):
-    """The expression worked out in Python, for the steps of a blur and for the tests."""
+    """The expression worked out in Python, for a blur or a shift frame by frame and for the tests."""
     env = dict(sin=math.sin, cos=math.cos, abs=abs, min=min, max=max, pow=math.pow, hypot=math.hypot, atan2=math.atan2, floor=math.floor,
                mod=lambda p, q: math.fmod(p, q), lt=lambda p, q: float(p < q), if_=lambda c, p, q: p if c else q, PI=math.pi, __builtins__={})
     return float(eval(re.sub(r"\bif\(", "if_(", text), env, dict(values)))
@@ -146,6 +145,31 @@ def turned(way, x, y, a):
     return x, y, a
 
 
+def by_frame(name, node, start, dur, fps, extent, fixed="", **options):
+    """A filter that knows no clock, with an exact value for every frame of the window. An option is progress 0..1 -> text;
+    its values are sent as commands, half a frame ahead. node: a name no other filter of the graph has."""
+    rate, node = float(fps), name + "@" + node
+    first = max(0, math.ceil(start * rate - 1e-6))
+    last = max(first + 1, math.ceil(min(start + dur, float(extent)) * rate - 1e-6))
+    rows = [{key: give(min(1., max(0., (m / rate - start) / dur))) for key, give in options.items()} for m in range(first, last)]
+    sent = []
+    for i in range(1, len(rows)):
+        # All options go together: gblur keeps its first height when only the width is sent.
+        if rows[i] != rows[i - 1]:
+            sent.append(n((first + i - .5) / rate) + " " + ",".join(node + " " + key + " " + text for key, text in rows[i].items()))
+    made = node + "=" + ":".join(filter(None, (fixed, *(key + "=" + text for key, text in rows[0].items()))))
+    made += ":enable='gte(t," + n(max(0, start)) + ")*lt(t," + n(start + dur) + ")'"
+    return ("sendcmd=c='" + ";".join(sent) + "'," if sent else "") + made
+
+
+def focus(node, start, dur, fps, extent, sigma):
+    """Out of focus by sigma(progress) pixels, like the blur of a canvas; colours count by their alpha."""
+    def size(k):
+        return format(max(0., sigma(k)), ".3f")
+    during = ":enable='gte(t," + n(max(0, start)) + ")*lt(t," + n(start + dur) + ")'"
+    return ["premultiply=inplace=1" + during, by_frame("gblur", node, start, dur, fps, extent, "steps=3", sigma=size, sigmaV=size), "unpremultiply=inplace=1" + during]
+
+
 class Window:
     """The time of one transition on the output clock, in both spellings ffmpeg filters use."""
 
@@ -162,36 +186,25 @@ class Window:
     def at(self, expression, k):
         return value(expression, k=k, e=ease_value(k, self.mode, self.power), dx=self.vector[0], dy=self.vector[1])
 
-    def steps(self, expression, build):
-        """A filter without a clock of its own, switched through STEPS values."""
-        out = []
-        for i in range(STEPS):
-            made = build(self.at(expression, (i + .5) / STEPS))
-            if made:
-                a, b = (self.start + self.dur * j / STEPS for j in (i, i + 1))
-                if b > 0:
-                    out.append(made + ":enable='gte(t," + n(max(0, a)) + ")*lt(t," + n(b) + ")'")
-        return out
-
-    def motion(self, side):
+    def motion(self, side, node):
         """(filters, x, y, resized) of one picture."""
         move, out = self.look.get(side) or {}, []
-        if "blur" in move:
-            def blur(v):
-                size = int(round(v * self.w))
-                return "avgblur=sizeX=" + str(size) + ":sizeY=" + str(size) + ":planes=15" if size > 0 else ""
-            out += self.steps(move["blur"], blur)
+        when = self.start, self.dur, self.fps, self.extent
         if "shift" in move:
-            def split(v):
-                size = min(255, int(round(v * self.w)))
-                return "rgbashift=rh=" + str(size) + ":bh=" + str(-size) if size else ""
-            out += self.steps(move["shift"], split)
+            def apart(k):
+                return min(255, math.floor(self.at(move["shift"], k) * self.w + .5))
+            out.append(by_frame("rgbashift", node + "rgb", *when, rh=lambda k: str(apart(k)), bh=lambda k: str(-apart(k))))
+        if "blur" in move:
+            def sigma(k):
+                size = self.at(move["blur"], k) * self.w
+                return size * .6 if size >= 1 else 0
+            out += focus(node + "foc", *when, sigma)
         if "turn" in move:
             out.append("rotate=a='(" + self.text(move["turn"]) + ")*PI/180':c=black@0")
         resized = any(key in move for key in ("zoom", "wide", "tall"))
         if resized:
             zoom = move.get("zoom", "1")
-            size = ["max(2,trunc(" + str(full) + "*(" + self.text(zoom) + ")*(" + self.text(move.get(key, "1")) + ")/2)*2)" for key, full in (("wide", self.w), ("tall", self.h))]
+            size = ["max(2,floor(" + str(full) + "*(" + self.text(zoom) + ")*(" + self.text(move.get(key, "1")) + ")/2+0.25)*2)" for key, full in (("wide", self.w), ("tall", self.h))]
             out.append("scale=w='" + size[0] + "':h='" + size[1] + "':eval=frame:flags=bilinear")
         return out, *("(" + self.text(move[key]) + ")*" + n(full) if key in move else "0" for key, full in (("x", self.w), ("y", self.h))), resized
 
@@ -207,12 +220,18 @@ def reveal(window, soft, ahead=0., clock="T", light=""):
 
 def place(x, y, resized):
     """An overlay position from offsets; a resized picture stays centred."""
-    return tuple(("(" + big + "-" + small + ")/2+" if resized else "") + v if resized or v != "0" else "0" for v, big, small in ((x, "W", "w"), (y, "H", "h")))
+    return tuple("(" + big + "-" + small + ")/2+" + v for v, big, small in ((x, "W", "w"), (y, "H", "h"))) if resized else (x, y)
+
+
+def whole(position):
+    """The pixel an overlay goes to, up from three quarters: whole and half values are common, and with the edge
+    there a sum that is off in its last digit would land on another pixel than the panel's."""
+    return position if position == "0" else "floor(" + position + "+0.25)"
 
 
 def leave(graph, layer, output, name, way, curve, start, dur, w, h, fps, extent):
     """The old picture on its way out: writes output, returns (x, y, resized)."""
-    filters, x, y, resized = Window(name, way, curve, start, dur, w, h, fps, extent).motion("out")
+    filters, x, y, resized = Window(name, way, curve, start, dur, w, h, fps, extent).motion("out", output)
     graph.append("[" + layer + "]" + (",".join(filters) or "null") + "[" + output + "]")
     return x, y, resized
 
@@ -246,7 +265,7 @@ def enter(graph, layer, output, current, name, clip, prefix, start, dur, w, h, f
                          + ",format=rgba,geq=r='255':g='255':b='255':a='255*" + reveal(window, soft, look["edge"]) + "':enable='" + window.enable + "',scale=" + str(w) + ":" + str(h) + ":flags=bilinear[" + rim + "]")
             graph.append("[" + current + "][" + rim + "]overlay=0:0:format=auto:eof_action=pass:repeatlast=0:enable='" + window.enable + "'[" + under + "]")
             current = under
-    filters, x, y, resized = window.motion("in")
+    filters, x, y, resized = window.motion("in", output)
     graph.append("[" + shown + "]" + (",".join(filters) or "null") + "[" + output + "]")
     return current, x, y, resized
 

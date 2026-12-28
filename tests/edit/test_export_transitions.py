@@ -174,6 +174,20 @@ class PanelTests(unittest.TestCase):
                 for prop,text in (library.LOOKS[name].get(side) or {}).items():
                     self.assertAlmostEqual(seen[prop],win.at(text,.3),6,(key,side,prop))
 
+class FrameValueTests(unittest.TestCase):
+    def test_every_frame_has_its_own_value(self):
+        from imk_runtime.transitions import library
+        text=library.by_frame("rgbashift","x",1.,.4,10,5,rh=lambda k:str(round(k*100)))
+        self.assertEqual(text,"sendcmd=c='1.05 rgbashift@x rh 25;1.15 rgbashift@x rh 50;1.25 rgbashift@x rh 75',rgbashift@x=rh=0:enable='gte(t,1)*lt(t,1.4)'")
+        # An export that begins inside the transition goes on from there; one value needs no commands.
+        self.assertTrue(library.by_frame("rgbashift","x",-.2,.4,10,5,rh=lambda k:str(round(k*100))).startswith("sendcmd=c='0.05 rgbashift@x rh 75',rgbashift@x=rh=50:"))
+        self.assertNotIn("sendcmd",library.by_frame("rgbashift","x",0,1,10,5,rh=lambda k:"3"))
+
+    def test_names_of_filters_are_their_own(self):
+        plan=graphmod.compile_graph(request(pair("defocus")+[dict(id="z",mediaId="a",track="v",start=4,speed=1,trans="rgbSplit",transDur=.4,**{"in":0,"out":2})],6.),{k:k for k in MEDIA})
+        made=re.findall(r"(?:gblur|rgbashift)@\w+(?==)",plan["filter_complex"])
+        self.assertEqual(len(made),4); self.assertEqual(len(set(made)),4)
+
 class RenderTests(unittest.TestCase):
     """Real frames: the red clip gets lighter with every frame of its file, the blue one too."""
     @classmethod
@@ -268,11 +282,30 @@ class RenderTests(unittest.TestCase):
         self.assertGreater(px(60)[1],230)
         self.assertLess(self.film(pair("dipColor"))(60)[2],15)
 
-    def test_brightness_decides_where_the_new_clip_shows(self):
+    def halves(self):
+        """The second clip grey on the left and green on the right."""
         path=str(_Path(self.folder.name)/"half.nut")
-        self.run_(["-f","lavfi","-i","color=black:s=64x48:r=30:d=3,format=gbrp,geq=r='if(lt(X,32),40,0)':g='if(lt(X,32),40,250)':b='if(lt(X,32),40,0)',format=rgb24",
-            "-f","lavfi","-i","anullsrc=r=48000:cl=stereo:d=3","-t","3","-c:v","rawvideo","-c:a","pcm_s16le",path])
-        keep,self.paths=self.paths,dict(self.paths,b=path)
+        if not _Path(path).exists():
+            self.run_(["-f","lavfi","-i","color=black:s=64x48:r=30:d=3,format=gbrp,geq=r='if(lt(X,32),40,0)':g='if(lt(X,32),40,250)':b='if(lt(X,32),40,0)',format=rgb24",
+                "-f","lavfi","-i","anullsrc=r=48000:cl=stereo:d=3","-t","3","-c:v","rawvideo","-c:a","pcm_s16le",path])
+        return dict(self.paths,b=path)
+
+    def test_spin_turns_up_from_the_left_and_ends_upright(self):
+        keep,self.paths=self.paths,self.halves()
+        try:
+            for ease in ("","out"):  # the same curve by default and by name
+                with self.subTest(ease=ease):
+                    px=self.film(pair("spin",transAlign="",transDur=1.,transEase=ease))
+                    # A fifth in it lies half on its side: what is right in the picture shows at the top.
+                    self.assertGreater(px(66,28,12)[1],px(66,28,36)[1]+20)
+                    # Near the end it stands: green on the right from top to bottom, none on the left.
+                    for y in (6,42):
+                        self.assertGreater(px(84,46,y)[1],150); self.assertLess(px(84,18,y)[1],50)
+        finally:
+            self.paths=keep
+
+    def test_brightness_decides_where_the_new_clip_shows(self):
+        keep,self.paths=self.paths,self.halves()
         try:
             # Film dissolve starts with the bright parts, the brightness reveal with the dark ones.
             film=self.film(pair("filmDissolve"))

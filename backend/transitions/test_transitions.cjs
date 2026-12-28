@@ -24,12 +24,17 @@ c.setClip('n',{transDir:'',transEase:'in'});assert.deepEqual(JSON.parse(JSON.str
 // Every look with every direction draws on a canvas; a centred push moves both clips the same way.
 let moves=[],stops=[],handed=0;const canvas=()=>{const g={addColorStop:(at,color)=>stops.push([at,color])},own={translate:(x,y)=>moves.push([x,y])};
   const x=new Proxy(own,{get:(o,k)=>k in o?o[k]:/Gradient$/.test(String(k))?(...n)=>{assert.ok(n.every(Number.isFinite),String(k));return g}:()=>{},set:(o,k,v)=>{o[k]=v;return true}});return{getContext:()=>x}};
+globalThis.document={createElement:canvas};
 const V=EXT.lists.mixins.reduce((B,m)=>m(B),class extends Base{composite(){handed++}renderClip(){return true}pixelateLayer(){}}),v=new V(),x=canvas().getContext();v.layer=canvas();v.state={...v.state,clips:v.trClips()};
 const shot=(c,p,tr,k)=>{moves=[];stops=[];v.composite(x,c,p,1,640,360,tr,k,null,0)};
 for(const tr of ['cross','wipe','wipeDown','iris','slide','push','zoom','pixelate','wipeLeft','wipeUp','split','diagonal','clock','slideRight','slideUp','slideDown','whip','zoomOut','spin','blurDissolve'])for(const transDir of ['','left','right','up','down'])for(const k of [0,.5,.999]){
   shot({id:'n',track:'v',transDir,transEase:'inOut',transSoft:.3},k,tr,k);assert.ok(stops.every(([at])=>at>=0&&at<=1),tr);for(let i=1;i<stops.length;i++)assert.ok(stops[i][0]>=stops[i-1][0],tr+' stops in order')}
 assert.equal(handed,0);
 const [out,into]=widen(pair({trans:'push',transDir:'up',transEase:'linear'}),md,30);
-shot(out,2,null,1);assert.ok(Math.abs(moves[0][1]+180)<1);shot(into,.2,'push',.5);assert.ok(Math.abs(moves[0][1]-180)<1);
+shot(out,2,null,1);assert.ok(Math.abs(moves[0][1]+180)<=1);shot(into,.2,'push',.5);assert.ok(Math.abs(moves[0][1]-180)<=1);
 shot({id:'q',track:'v'},.2,'cross',.5);assert.equal(handed,1,'the look without new fields is drawn by the editor');
+// What moves is drawn here with and without the fields, on whole pixels like the export.
+for(const tr of ['slide','push','whip'])for(const k of [.11,.37,.71]){shot({id:'q',track:'v'},k,tr,k);assert.ok(moves.length&&moves[0].every(Number.isInteger),tr)}
+for(const tr of ['cube','flip','pushZoom','tvOff','snapZoom','whipTilt','rgbSplit'])for(const k of [.13,.61]){shot({id:'q',track:'v'},k,tr,k);if(moves.length)assert.ok(moves[0].every(v=>Number.isInteger(v*2)),tr)}
+assert.equal(handed,1);
 console.log('PASS ui/transitions.js: frames on both sides of the cut, longest length, equal power, preview clips');

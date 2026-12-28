@@ -62,7 +62,7 @@ const FAMILIES=[['basic','Basic'],['clean','Clean'],['directional','Direction'],
 const OUT=['push','whip','pixelate',...Object.keys(LOOKS).filter(n=>LOOKS[n].out)];
 const VEC={left:[-1,0],right:[1,0],up:[0,-1],down:[0,1]};
 const NATURAL={slide:'left',push:'left',whip:'left',slideRight:'right',slideUp:'up',slideDown:'down',wipe:'right',wipeDown:'down',wipeLeft:'left',wipeUp:'up',split:'right',diagonal:'right',clock:'right'};
-const MOVES=['slide','push','whip','slideRight','slideUp','slideDown'],LINEAR=['wipe','wipeDown','wipeLeft','wipeUp'],SOFT=[...LINEAR,'split','diagonal','clock','iris'],FADES=['cross','zoom','pixelate','zoomOut','spin','blurDissolve'];
+const MOVES=['slide','push','whip','slideRight','slideUp','slideDown'],ZOOMS=['zoom','zoomOut','spin'],LINEAR=['wipe','wipeDown','wipeLeft','wipeUp'],SOFT=[...LINEAR,'split','diagonal','clock','iris'],FADES=['cross','zoom','pixelate','zoomOut','spin','blurDissolve'];
 const FIELDS=['transAlign','transDir','transEase','transSoft','transAudio','transColor'];
 const len=c=>EXT.length(c),end=c=>c.start+len(c),speed=c=>c.speed||1,frames=(s,fps)=>Math.max(0,Math.floor(s*fps+1e-3)),floor=v=>Math.floor(v*1e9+1e-3)/1e9,lim=(v,a,b)=>Math.max(a,Math.min(b,v));
 const aligned=c=>ALIGNS.includes(c.transAlign)&&(c.trans||'none')!=='none';
@@ -128,6 +128,26 @@ function formula(text){const known=read.get(text);if(known)return known;const pa
 function lookWay(name,dir){const q=LOOKS[name],ways=q.ways||[];if(ways.includes(dir))return dir;const twin={left:'right',up:'down'}[dir];return twin&&ways.length===2&&ways[0]==='right'&&ways[1]==='down'?twin:q.way||'right'}
 const lookEase=(name,k,mode)=>curve(k,mode||LOOKS[name].curve||'inOut',LOOKS[name].power||3);
 const canvas=(w,h)=>{const q=document.createElement('canvas');q.width=w;q.height=h;return q};
+// The pixel a picture goes to; library.py says why it is three quarters.
+const up=v=>Math.floor(v+.25);
+// On a frame the progress is that of the frame, not a hair later: fast moves are then on the pixel the export has.
+const onFrame=(k,d,fps)=>{const n=k*d*fps,m=Math.round(n);return Math.abs(n-m)<.01?m/(d*fps):k};
+// Working canvases by name and size: thumbnails and preview keep their own.
+const spare=new Map();
+function sheet(name,w,h){const key=name+w+'x'+h;let q=spare.get(key);if(!q){if(spare.size>24)spare.clear();spare.set(key,q=canvas(w,h))}
+  const x=q.getContext('2d');x.setTransform(1,0,0,1,0,0);x.globalAlpha=1;x.globalCompositeOperation='source-over';x.filter='none';x.imageSmoothingEnabled=true;x.clearRect(0,0,w,h);return q}
+// Red to one side, blue to the other, by whole pixels; the edge goes on, as the export has it.
+function apart(img,s,W,H){const sum=sheet('sum',W,H),all=sum.getContext('2d');all.globalCompositeOperation='lighter';
+  [1,0,-1].forEach((side,i)=>{const one=sheet('one',W,H),y=one.getContext('2d');y.drawImage(img,0,0);y.globalCompositeOperation='multiply';y.fillStyle='rgb('+[0,1,2].map(n=>n===i?255:0)+')';y.fillRect(0,0,W,H);y.globalCompositeOperation='destination-in';y.drawImage(img,0,0);
+    all.drawImage(one,side*s,0);if(side)all.drawImage(one,side>0?0:W-1,0,1,H,side>0?0:W-s,0,s,H)});return sum}
+// The picture with its outermost pixels going on past the edges, so a blur does not darken them.
+function wider(img,W,H,m){const P=sheet('wide',W+2*m,H+2*m),y=P.getContext('2d');y.imageSmoothingEnabled=false;
+  for(const[sx,sw,dx,dw]of[[0,1,0,m],[W-1,1,m+W,m],[0,W,m,W]])for(const[sy,sh,dy,dh]of[[0,1,0,m],[H-1,1,m+H,m],[0,H,m,H]])y.drawImage(img,sx,sy,sw,sh,dx,dy,dw,dh);return P}
+// The margin goes in steps of 16, so a blur that changes needs only a few canvases.
+function soft(img,r,W,H){const m=Math.ceil(r*3/16)*16,from=wider(img,W,H,m),out=sheet('soft',W,H),y=out.getContext('2d');y.filter='blur('+r.toFixed(3)+'px)';y.drawImage(from,-m,-m);y.filter='none';return out}
+// Drawn out along the way it moves, reach pixels to each side: three times the average of four copies.
+function smear(img,reach,d,W,H){const m=reach+2,w=W+2*m,h=H+2*m;let from=wider(img,W,H,m);for(let k=1;k<=3;k++){const to=sheet('smear'+k,w,h),y=to.getContext('2d');y.globalCompositeOperation='lighter';y.globalAlpha=.25;for(let i=0;i<4;i++){const o=(i-1.5)/4**k*(2*reach+1);y.drawImage(from,o*Math.abs(d[0]),o*Math.abs(d[1]))}from=to}
+  const out=sheet('soft',W,H);out.getContext('2d').drawImage(from,-m,-m);return out}
 // When each point of the new picture shows, on a small grid; it never changes, so it is worked out once.
 const maps=new Map();
 function posMap(name,d,w,h){const key=[name,d,w,h].join(),known=maps.get(key);if(known)return known;const f=formula(LOOKS[name].pos),out=new Float32Array(w*h),v={a:d==='up'||d==='down'?h/w:w/h};
@@ -139,6 +159,8 @@ function revealMask(name,d,soft,e,W,H,ahead=0,picture=null){const q=LOOKS[name],
   const px=data.data,map=bright?null:posMap(name,d,w,h),f=bright&&formula(q.pos);
   for(let i=0;i<w*h;i++){const at=bright?f({l:(px[i*4]*.299+px[i*4+1]*.587+px[i*4+2]*.114)/255}):map[i];px[i*4]=px[i*4+1]=px[i*4+2]=255;px[i*4+3]=255*lim((E-at-edge+ahead)/s,0,1)}
   x.putImageData(data,0,0);return small}
+// Where zoompan puts the picture: it cuts whole pixels out of a frame (padded to 1/0.6 when it starts small) and scales them up.
+function zoomed(name,e,W,H){const small=name!=='zoomOut',z=small?(.6+.4*e)/.6:1.5-.5*e,axis=L=>{const P=small?Math.round(L/.6):L,cut=Math.trunc(P/z),from=Math.trunc((P-P/z)/2),k=L/cut;return[(Math.trunc((P-L)/2)-from)*k,L*k]},[x,w]=axis(W),[y,h]=axis(H);return[x,y,w,h]}
 function pose(name,side,v){const q=LOOKS[name][side]||{},g=(key,none)=>q[key]?formula(q[key])(v):none;return{zoom:g('zoom',1),wide:g('wide',1),tall:g('tall',1),turn:g('turn',0),x:g('x',0),y:g('y',0),blur:g('blur',0),shift:g('shift',0)}}
 
 const rate=media=>{for(const m of media||[])if(m.kind==='video'&&m.fps){const[a,b]=String(m.fps).split('/').map(Number),v=b?a/b:a;if(v>0&&Number.isFinite(v))return v}return 30};
@@ -157,34 +179,38 @@ EXT.mixin(Base=>class extends Base{
     if(LOOKS[tr]){this.trEnter(x,c,p,a,W,H,tr,k,to,ko);return}
     if(!tr){if(c._exit&&LOOKS[c._exit.name]&&p>=c._exit.at){this.trLeave(x,c,p,a,W,H,c._exit.name,lim((p-c._exit.at)/c._exit.d,0,1),c._exit);return}
       if(k<1){const next=this.state.clips.find(q=>q!==c&&q.track===c.track&&Math.abs(end(c)-q.start)<TOUCH);if(next&&LOOKS[next.trans]?.out){this.trLeave(x,c,p,a,W,H,next.trans,k,next);return}}}
+    // Whatever moves, turns or blurs is drawn here, on the whole pixels the export uses; the editor draws the rest.
     let look=null;
-    if(c._exit&&p>=c._exit.at&&!tr)look={leave:true,name:c._exit.name,dir:c._exit.transDir,mode:c._exit.transEase,k:lim((p-c._exit.at)/c._exit.d,0,1)};
+    if(c._exit&&p>=c._exit.at&&!tr)look={leave:true,name:c._exit.name,dir:c._exit.transDir,mode:c._exit.transEase,d:c._exit.d,k:lim((p-c._exit.at)/c._exit.d,0,1)};
     else if((tr==='pushPrev'||tr==='whipPrev'||tr==='pixelPrev')){const next=this.state.clips.find(q=>q!==c&&q.track===c.track&&Math.abs(end(c)-q.start)<TOUCH);
-      if(next&&styled(next))look={leave:true,name:tr.replace('Prev','').replace('pixel','pixelate'),dir:next.transDir,mode:next.transEase,k}}
-    else if(tr&&!DIPS.includes(tr)&&styled(c))look={name:tr,dir:c.transDir,mode:c.transEase,soft:c.transSoft,k};
+      if(next&&(styled(next)||tr!=='pixelPrev'))look={leave:true,name:tr.replace('Prev','').replace('pixel','pixelate'),dir:next.transDir,mode:next.transEase,d:next.transDur||.5,k}}
+    else if(tr&&!DIPS.includes(tr)&&(styled(c)||MOVES.includes(tr)||ZOOMS.includes(tr)||tr==='blurDissolve'))look={name:tr,dir:c.transDir,mode:c.transEase,soft:c.transSoft,d:c.transDur||.5,k};
     if(!look)return super.composite(x,c,p,a,W,H,tr,k,to,ko);
     if(a<=.001)return;
     const L=this.layer,lx=L.getContext('2d');lx.setTransform(1,0,0,1,0,0);lx.globalAlpha=1;lx.globalCompositeOperation='source-over';lx.filter='none';lx.clearRect(0,0,W,H);
     if(!this.renderClip(lx,c,p,W,H))return;EXT.paint('placed',c,lx,c,{W,H,p},this);
-    const n=look.name,q=look.k,e=curve(q,look.mode,n==='whip'?5:3),d=VEC[way(n,look.dir)]||[0,0],min=Math.min(W,H)/24,block=Math.max(4,Math.round(min));
+    const n=look.name,q=onFrame(look.k,look.d,rate(this.state.media)),e=curve(q,look.mode,n==='whip'?5:3),d=VEC[way(n,look.dir)]||[0,0],min=Math.min(W,H)/24,block=Math.max(4,Math.round(min));
     if(n==='pixelate'&&q<1)this.pixelateLayer(L,W,H,q<.6?block:Math.max(2,Math.floor(block/3)));
     if(!look.leave&&SOFT.includes(n))reveal(lx,n,look.dir,look.soft,e,W,H);
     x.save();x.globalCompositeOperation=c.blend||'source-over';let al=a;if(to==='cross'||to==='pixelate')al*=1-ko;
-    if(look.leave){if(n!=='pixelate')x.translate(d[0]*e*W,d[1]*e*H)}
-    else{if(FADES.includes(n))al*=look.mode?e:q;if(MOVES.includes(n))x.translate(-d[0]*(1-e)*W,-d[1]*(1-e)*H);
-      if(n==='whip'&&q<.7)x.filter='blur(6px)';if(n==='blurDissolve')x.filter='blur('+((1-q)*10).toFixed(2)+'px)';
-      if(n==='zoom'||n==='zoomOut'||n==='spin'){const z=n==='zoomOut'?1.5-.5*e:.6+.4*e;x.translate(W/2,H/2);if(n==='spin')x.rotate(-(1-e)*Math.PI/2);x.scale(z,z);x.translate(-W/2,-H/2)}}
-    x.globalAlpha=lim(al,0,1);x.drawImage(L,0,0);x.restore()}
+    let from=L,at=[0,0,W,H];
+    if(look.leave){if(n!=='pixelate')x.translate(up(d[0]*e*W),up(d[1]*e*H))}
+    else{if(FADES.includes(n))al*=look.mode?e:q;if(MOVES.includes(n))x.translate(up(-d[0]*(1-e)*W),up(-d[1]*(1-e)*H));
+      const long=Math.max(W,H);if(n==='whip'&&q<.7)from=smear(L,Math.max(1,Math.round(28*long/1920)),d,W,H);
+      if(n==='blurDissolve'&&q<1)from=soft(L,(1-q)*10*Math.max(long,640)/1280,W,H);// on a thumbnail it still has to be seen
+      if(ZOOMS.includes(n)){at=zoomed(n,e,W,H);if(n==='spin'){x.translate(W/2,H/2);x.rotate(-(1-e)*Math.PI/2);x.translate(-W/2,-H/2)}}}
+    x.globalAlpha=lim(al,0,1);x.drawImage(from,...at);x.restore()}
   // ---- the families ----
   trLayer(c,p,W,H){const L=this.layer,lx=L.getContext('2d');lx.setTransform(1,0,0,1,0,0);lx.globalAlpha=1;lx.globalCompositeOperation='source-over';lx.filter='none';lx.clearRect(0,0,W,H);
     if(!this.renderClip(lx,c,p,W,H))return null;EXT.paint('placed',c,lx,c,{W,H,p},this);return lx}
-  trDraw(x,q,alpha,blend,W,H){let from=this.layer;
-    if(Math.round(q.shift*W)){// Red to one side, blue to the other.
-      if(!this.trA||this.trA.width!==W||this.trA.height!==H){this.trA=canvas(W,H);this.trB=canvas(W,H)}const sum=this.trA.getContext('2d'),part=this.trB.getContext('2d');sum.globalCompositeOperation='source-over';sum.clearRect(0,0,W,H);
-      [1,0,-1].forEach((side,i)=>{part.globalCompositeOperation='source-over';part.clearRect(0,0,W,H);part.drawImage(from,0,0);part.globalCompositeOperation='multiply';part.fillStyle='rgb('+[0,1,2].map(n=>n===i?255:0)+')';part.fillRect(0,0,W,H);part.globalCompositeOperation='destination-in';part.drawImage(from,0,0);sum.globalCompositeOperation='lighter';sum.drawImage(this.trB,side*q.shift*W,0)});from=this.trA}
-    x.save();x.globalCompositeOperation=blend||'source-over';x.globalAlpha=lim(alpha,0,1);if(q.blur*W>=1)x.filter='blur('+(q.blur*W*.6).toFixed(1)+'px)';
-    x.translate(W/2+q.x*W,H/2+q.y*H);x.scale(Math.max(q.zoom*q.wide,2/W),Math.max(q.zoom*q.tall,2/H));x.rotate(q.turn*Math.PI/180);x.drawImage(from,-W/2,-H/2);x.restore()}
-  trVals(name,k,o){const[dx,dy]=VEC[lookWay(name,o.transDir)];return{k,e:lookEase(name,k,o.transEase),dx,dy}}
+  trDraw(x,q,alpha,blend,W,H){let from=this.layer;const s=Math.min(255,Math.floor(q.shift*W+.5));if(s>0)from=apart(from,s,W,H);if(q.blur*W>=1)from=soft(from,q.blur*W*.6,W,H);
+    // Even sizes and whole positions, as in library.py.
+    const w=Math.max(2,up(W*q.zoom*q.wide/2)*2),h=Math.max(2,up(H*q.zoom*q.tall/2)*2);
+    // A canvas that shrinks a lot skips pixels, halves never do.
+    let fw=W,fh=H;while(fw>=w*2||fh>=h*2){const nw=fw>=w*2?Math.ceil(fw/2):fw,nh=fh>=h*2?Math.ceil(fh/2):fh,to=sheet(from.half?'half2':'half1',W,H);to.half=!from.half;to.getContext('2d').drawImage(from,0,0,fw,fh,0,0,nw,nh);from=to;fw=nw;fh=nh}
+    x.save();x.globalCompositeOperation=blend||'source-over';x.globalAlpha=lim(alpha,0,1);
+    x.translate(up((W-w)/2+q.x*W)+w/2,up((H-h)/2+q.y*H)+h/2);x.scale(w/W,h/H);x.rotate(q.turn*Math.PI/180);x.drawImage(from,0,0,fw,fh,-W/2,-H/2,W,H);x.restore()}
+  trVals(name,k,o){k=onFrame(k,o.d||o.transDur||.5,rate(this.state.media));const[dx,dy]=VEC[lookWay(name,o.transDir)];return{k,e:lookEase(name,k,o.transEase),dx,dy}}
   trLeave(x,c,p,a,W,H,name,k,o){if(a<=.001||!this.trLayer(c,p,W,H))return;this.trDraw(x,pose(name,'out',this.trVals(name,k,o)),a,c.blend,W,H)}
   trEnter(x,c,p,a,W,H,name,k,to,ko){const q=LOOKS[name],v=this.trVals(name,k,c);let lx=null;
     if(a>.001&&(q.fade!=='cut'||k>=.5)&&(lx=this.trLayer(c,p,W,H))){let al=a;if(q.fade==='cross')al*=v.e;if(to==='cross'||to==='pixelate')al*=1-ko;
@@ -225,7 +251,7 @@ EXT.mixin(Base=>class extends Base{
     return this.trPics={key,pics,made:new Map()}}
   trThumb(name,clip,k){const W=112,H=63,store=this.trPictures(clip,W,H),same=clip&&clip.trans===name?clip:{},key=[name,k.toFixed(2),...FIELDS.map(f=>same[f]||'')].join();let url=store.made.get(key);if(url)return url;
     const pen=Object.create(this),out=canvas(W,H),x=out.getContext('2d'),plain={track:'t',in:0,out:1,speed:1,opacity:1},A={...plain,id:'A',start:0},B={...plain,id:'B',start:1,trans:name};for(const f of FIELDS)if(f!=='transAlign')B[f]=same[f];
-    Object.assign(pen,{layer:canvas(W,H),layer2:canvas(W,H),pxCv:null,trA:null,state:{...this.state,clips:[A,B]},renderClip:(y,q)=>{y.drawImage(store.pics[q===A?0:1],0,0);return true}});
+    Object.assign(pen,{layer:canvas(W,H),layer2:canvas(W,H),pxCv:null,state:{...this.state,clips:[A,B]},renderClip:(y,q)=>{y.drawImage(store.pics[q===A?0:1],0,0);return true}});
     pen.composite(x,A,.999,1,W,H,{push:'pushPrev',whip:'whipPrev',pixelate:'pixelPrev'}[name]||null,DIPS.includes(name)?1:k,null,0);pen.composite(x,B,k/2,1,W,H,name,k,null,0);
     url='url('+out.toDataURL()+')';if(store.made.size>400)store.made.clear();store.made.set(key,url);return url}
 });

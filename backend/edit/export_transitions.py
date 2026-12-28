@@ -122,7 +122,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         name="none"
     if family and previous_layer is not None:
         gone=prefix+"heldgo"; held=prefix+"held"
-        gone_x,gone_y=library.place(*library.leave(graph,previous_layer,gone,family,way,curve,start,dur,w,h,fps,extent))
+        gone_x,gone_y=map(library.whole,library.place(*library.leave(graph,previous_layer,gone,family,way,curve,start,dur,w,h,fps,extent)))
         graph.append("["+current+"]["+gone+"]overlay=x='"+gone_x+"':y='"+gone_y+"':format=auto:eof_action=pass:repeatlast=0:enable='gte(t,"+n(max(0,start))+")*lt(t,"+n(min(start+dur,start+span))+")'["+held+"]")
         current=held
     if previous_layer is not None and name not in ("none","dipBlack","dipWhite") and dur>0:
@@ -133,6 +133,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         held_y="0"
         if (way or curve) and name in ("push","whip"):
             held_x,held_y=look.departure(name,way,look.eased(k.replace("T","t"),curve,5 if name=="whip" else 3),w,h)
+        held_x,held_y=library.whole(held_x),library.whole(held_y)
         if name=="pixelate":
             # The outgoing frame breaks into the same blocks while the incoming one dissolves in.
             block=pixel_block(w,h); split=start+dur*.6
@@ -165,13 +166,12 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
     elif name in FADING and dur>0:
         alpha_chain.append("fade=t=in:st="+n(start)+":d="+n(dur)+":alpha=1")
     if name=="blurDissolve" and dur>0:
-        # Out of focus while it fades in: a strong, then a light box blur over the first two thirds.
-        alpha_chain.append("avgblur=sizeX=14:sizeY=14:planes=15:enable='between(t,"+n(max(0,start))+","+n(start+dur/3)+")'")
-        alpha_chain.append("avgblur=sizeX=6:sizeY=6:planes=15:enable='between(t,"+n(start+dur/3)+","+n(start+dur*2/3)+")'")
+        # Out of focus while it fades in; the panel's 10 px are those of its 1280 px wide preview.
+        alpha_chain+=library.focus(prefix+"bd",start,dur,fps,extent,lambda q:(1-q)*10*max(w,h)/1280)
     if name=="whip" and dur>0:
-        # Motion blur along the pan for its fast first 70 %.
-        across=look.direction(name,way) in ("left","right")
-        alpha_chain.append("avgblur=sizeX="+("28:sizeY=1" if across else "1:sizeY=28")+":planes=15:enable='between(t,"+n(max(0,start))+","+n(start+dur*.7)+")'")
+        # Motion blur along the pan for its fast first 70 %: 28 px to each side at 1920.
+        across=look.direction(name,way) in ("left","right"); reach=str(max(1,round(28*max(w,h)/1920)))
+        alpha_chain.append("avgblur=sizeX="+(reach+":sizeY=1" if across else "1:sizeY="+reach)+":planes=15:enable='between(t,"+n(max(0,start))+","+n(start+dur*.7)+")'")
     if name=="pixelate" and dur>0:
         block=pixel_block(w,h); split=start+dur*.6
         alpha_chain.append("pixelize=w="+str(block)+":h="+str(block)+":enable='between(t,"+n(max(0,start))+","+n(split)+")'")
@@ -270,7 +270,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         spin=""
         if name=="spin":
             # A quarter turn in about the frame centre while it grows and fades in.
-            spin=",rotate=a='-(1-pow(1-min(1,max(0,(t-"+n(max(0,start))+")/"+n(dur)+")),3))*PI/2':c=black@0"
+            spin=",rotate=a='-pow(1-min(1,max(0,(t-"+n(start)+")/"+n(dur)+")),3)*PI/2':c=black@0"
             if curve:
                 spin=",rotate=a='-(1-"+e.replace("T","t")+")*PI/2':c=black@0"
         graph.append("["+head+"]trim=end="+n(window_end)+","+framing+",setpts=PTS+"+n(max(0,start))+"/TB"+spin+",setpts=PTS-STARTPTS["+zoomed+"]")
@@ -294,6 +294,7 @@ def compile_transition(graph,current,full_layer,output,clip,prefix,w,h,fps,exten
         gone="min(1,max(0,(t-"+n(leave_at)+")/"+n(leave_for)+"))"
         away=look.departure(leaving["name"],leaving.get("transDir") or "",look.eased(gone,leaving.get("transEase") or "",5 if leaving["name"]=="whip" else 3),w,h)
         position_x,position_y=(own if move=="0" else move if own=="0" else own+"+"+move for own,move in zip((position_x,position_y),away))
+    position_x,position_y=library.whole(position_x),library.whole(position_y)
     outro_dip=outro in ("dipBlack","dipWhite") and out_dur>0
     after_in=prefix+"outpre" if outro_dip else output
     veiled=family and "veil" in library.LOOKS[family]

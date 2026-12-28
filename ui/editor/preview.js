@@ -69,8 +69,14 @@ window.IMKPreviewMixin=Base=>class extends Base{
     EXT.paint('overlay',{},x,{t,W,H},this);
     if(!s.clips.length){x.fillStyle='var(--border-light)';x.font='500 '+Math.round(W/48)+'px Geist, sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText('Drop footage onto the timeline to start editing',W/2,H/2)}
     x.restore()}
-  pixelateLayer(L,W,H,B){const w=Math.max(1,Math.ceil(W/B)),h=Math.max(1,Math.ceil(H/B));if(!this.pxCv||this.pxCv.width!==w||this.pxCv.height!==h)this.pxCv=mk(w,h);const px=this.pxCv.getContext('2d');px.imageSmoothingEnabled=true;px.clearRect(0,0,w,h);px.drawImage(L,0,0,w,h);
-    const lx=L.getContext('2d');lx.save();lx.setTransform(1,0,0,1,0,0);lx.clearRect(0,0,W,H);lx.imageSmoothingEnabled=false;lx.drawImage(this.pxCv,0,0,w,h,0,0,w*B,h*B);lx.restore()}
+  // Each block is the average of its pixels: one pass onto a power of two of the blocks, then exact halves. Shrunk at once a canvas skips pixels.
+  pixelateLayer(L,W,H,B){const w=Math.max(1,Math.ceil(W/B)),h=Math.max(1,Math.ceil(H/B)),n=Math.floor(Math.log2(B)),f=2**n;
+    if(!this.pxCv||this.pxCv.width!==w*f||this.pxCv.height!==h*f){this.pxCv=mk(w*f,h*f);this.pxCv2=mk(w*f,h*f)}let from=this.pxCv,to=this.pxCv2;
+    const px=from.getContext('2d'),gw=W*f/B,gh=H*f/B;px.clearRect(0,0,w*f,h*f);
+    // The last blocks reach past the frame: its outermost pixels go on there.
+    px.drawImage(L,W-1,H-1,1,1,gw-1,gh-1,w*f-gw+1,h*f-gh+1);px.drawImage(L,W-1,0,1,H,gw-1,0,w*f-gw+1,gh);px.drawImage(L,0,H-1,W,1,0,gh-1,gw,h*f-gh+1);px.drawImage(L,0,0,W,H,0,0,gw,gh);
+    for(let k=n;k>0;k--){const a=w*2**k,b=h*2**k,q=to.getContext('2d');q.clearRect(0,0,w*f,h*f);q.drawImage(from,0,0,a,b,0,0,a/2,b/2);[from,to]=[to,from]}
+    const lx=L.getContext('2d');lx.save();lx.setTransform(1,0,0,1,0,0);lx.clearRect(0,0,W,H);lx.imageSmoothingEnabled=false;lx.drawImage(from,0,0,w,h,0,0,w*B,h*B);lx.restore()}
   composite(x,c,p,a,W,H,tr,k,to,ko){if(a<=.001)return;
     // Most clips have no transition, blend or tint: they go straight onto the preview instead of over a full-size layer first.
     if(!tr&&!to&&(c.blend||'source-over')==='source-over'&&!c.temp&&PLAIN_FX.has(c.effect||'none')&&(a>=1||c.kind!=='text')&&!EXT.has('placed',c)){this.renderClip(x,c,p,W,H,clamp(a,0,1));return}
@@ -79,16 +85,11 @@ window.IMKPreviewMixin=Base=>class extends Base{
     if(tr==='pixelate'||tr==='pixelPrev')this.pixelateLayer(L,W,H,k<.6?blk:Math.max(2,Math.floor(blk/3)));
     else if(to==='pixelate')this.pixelateLayer(L,W,H,ko<.4?Math.max(2,Math.floor(blk/3)):blk);
     x.save();x.globalCompositeOperation=c.blend||'source-over';let al=a;if(tr==='pixelate')al*=k;if(to==='cross'||to==='pixelate')al*=1-ko;
-    if(tr==='cross')al*=k;if(tr==='wipe'){x.beginPath();x.rect(0,0,W*e,H);x.clip()}if(tr==='wipeDown'){x.beginPath();x.rect(0,0,W,H*e);x.clip()}if(tr==='iris'){x.beginPath();x.arc(W/2,H/2,e*Math.hypot(W,H)/2,0,Math.PI*2);x.clip()}if(tr==='slide'||tr==='push')x.translate((1-e)*W,0);if(tr==='pushPrev')x.translate(-e*W,0);if(tr==='zoom'){const z=.6+.4*e;x.translate(W/2,H/2);x.scale(z,z);x.translate(-W/2,-H/2);al*=k}
-    const ef=1-Math.pow(1-k,5);
+    if(tr==='cross')al*=k;if(tr==='wipe'){x.beginPath();x.rect(0,0,W*e,H);x.clip()}if(tr==='wipeDown'){x.beginPath();x.rect(0,0,W,H*e);x.clip()}if(tr==='iris'){x.beginPath();x.arc(W/2,H/2,e*Math.hypot(W,H)/2,0,Math.PI*2);x.clip()}
     if(tr==='wipeLeft'){x.beginPath();x.rect(W*(1-e),0,W*e,H);x.clip()}if(tr==='wipeUp'){x.beginPath();x.rect(0,H*(1-e),W,H*e);x.clip()}if(tr==='split'){x.beginPath();x.rect(W*(1-e)/2,0,W*e,H);x.clip()}
     if(tr==='diagonal'){const d=2*e;x.beginPath();x.moveTo(0,0);if(d<=1){x.lineTo(W*d,0);x.lineTo(0,H*d)}else{x.lineTo(W,0);x.lineTo(W,H*(d-1));x.lineTo(W*(d-1),H);x.lineTo(0,H)}x.closePath();x.clip()}
     if(tr==='clock'){x.beginPath();x.moveTo(W/2,H/2);x.arc(W/2,H/2,Math.hypot(W,H),-Math.PI/2,-Math.PI/2+e*Math.PI*2);x.closePath();x.clip()}
-    if(tr==='slideRight')x.translate(-(1-e)*W,0);if(tr==='slideUp')x.translate(0,(1-e)*H);if(tr==='slideDown')x.translate(0,-(1-e)*H);
-    if(tr==='whip'){x.translate((1-ef)*W,0);if(k<.7)x.filter='blur(6px)'}if(tr==='whipPrev')x.translate(-ef*W,0);
-    if(tr==='zoomOut'){const z=1.5-.5*e;x.translate(W/2,H/2);x.scale(z,z);x.translate(-W/2,-H/2);al*=k}
-    if(tr==='spin'){const z=.6+.4*e;x.translate(W/2,H/2);x.rotate(-(1-e)*Math.PI/2);x.scale(z,z);x.translate(-W/2,-H/2);al*=k}
-    if(tr==='blurDissolve'){al*=k;x.filter='blur('+((1-k)*10).toFixed(2)+'px)'}
+    // Slides, pushes, zooms, spins and blurs are drawn by transitions.js.
     x.globalAlpha=clamp(al,0,1);x.drawImage(L,0,0);x.restore();
     if(tr==='dipBlack'||tr==='dipWhite'){x.save();x.globalAlpha=1-k;x.fillStyle=tr==='dipBlack'?'var(--bg)':'var(--fg-inverse)';x.fillRect(0,0,W,H);x.restore()}
     if(to==='dipBlack'||to==='dipWhite'){x.save();x.globalAlpha=clamp(ko,0,1);x.fillStyle=to==='dipBlack'?'var(--bg)':'var(--fg-inverse)';x.fillRect(0,0,W,H);x.restore()}}
@@ -121,7 +122,7 @@ window.IMKPreviewMixin=Base=>class extends Base{
     if(fx==='vignette'||fx==='filmic'){const g=x.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.hypot(W,H)/2);g.addColorStop(0,'transparent');g.addColorStop(1,'color-mix(in srgb, var(--bg) 75%, transparent)');x.globalAlpha=1;x.fillStyle=g;x.fillRect(0,0,W,H)}
     x.restore();
     if(fx==='chroma'||fx==='glitch'||fx==='pixelate'||fx==='glow'){const L2=this.layer2,l2=L2.getContext('2d');l2.setTransform(1,0,0,1,0,0);l2.globalCompositeOperation='source-over';l2.globalAlpha=1;l2.filter='none';l2.clearRect(0,0,W,H);l2.drawImage(x.canvas,0,0);
-      if(fx==='pixelate'){const sw=Math.max(1,Math.round(W/16)),sh=Math.max(1,Math.round(H/16));if(!this.pixCv){this.pixCv=mk(sw,sh)}if(this.pixCv.width!==sw||this.pixCv.height!==sh){this.pixCv.width=sw;this.pixCv.height=sh}const px=this.pixCv.getContext('2d');px.clearRect(0,0,sw,sh);px.drawImage(L2,0,0,sw,sh);x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='source-over';x.clearRect(0,0,W,H);x.imageSmoothingEnabled=false;x.drawImage(this.pixCv,0,0,sw,sh,0,0,W,H);x.imageSmoothingEnabled=true;x.restore()}
+      if(fx==='pixelate')this.pixelateLayer(x.canvas,W,H,16);
       else if(fx==='glow'){x.save();x.setTransform(1,0,0,1,0,0);x.globalCompositeOperation='screen';x.globalAlpha=.6;x.filter='blur(12px) brightness(1.2)';x.drawImage(L2,0,0);x.restore()}
       else if(fx==='chroma'){x.save();x.globalCompositeOperation='screen';x.globalAlpha=.55;x.filter='sepia(1) saturate(6) hue-rotate(-40deg)';x.drawImage(L2,-7,0);x.filter='sepia(1) saturate(6) hue-rotate(150deg)';x.drawImage(L2,7,0);x.restore()}
       else{let r=Math.floor(p*10)*9301+49297;const rnd=()=>((r=(r*9301+49297)%233280)/233280);if(rnd()<.55){x.clearRect(0,0,W,H);x.drawImage(L2,0,0);for(let i=0;i<7;i++){const y=rnd()*H,hh=rnd()*H*.08+4,dx=(rnd()-.5)*W*.1;x.drawImage(L2,0,y,W,hh,dx,y,W,hh)}}}}
