@@ -8,6 +8,8 @@ async function capture(sequence){
 const dimensions={'16:9':[1280,720],'9:16':[720,1280],'1:1':[960,960],'4:5':[864,1080]}[sequence.aspect||'16:9'];
 if(!dimensions)throw Error('Unsupported render aspect.');
 const unit=Math.min(...dimensions)/720;
+// Titles inside a nested video are drawn too (ui/nested.js).
+if(window.IMKNested)sequence=await IMKNested.open(sequence);
 await IMK.fonts();
 const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const x=canvas.getContext('2d',{willReadFrequently:true}),colors={};
 for(const key of colorKeys){x.clearRect(0,0,1,1);x.fillStyle=IMK.color('var(--'+key+')');x.fillRect(0,0,1,1);const p=x.getImageData(0,0,1,1).data;colors[key]=[p[0],p[1],p[2],p[3]/255]}
