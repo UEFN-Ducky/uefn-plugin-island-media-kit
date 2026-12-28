@@ -228,7 +228,7 @@ def build(api, core, actions) -> dict:
         info = listed["scenes"][0]
         return core.limits_check("render", seconds=info["duration"], height=info["size"][1], fps=int(fps or 30))
 
-    def judge_record(fps=30, max_seconds=3600, **_):
+    def judge_record(fps=None, max_seconds=None, **_):
         running = sum(1 for r in actions["imk_record_list"]().get("records", []) if r.get("running"))
         use = library.resolve(fps=fps, max_seconds=max_seconds)
         seconds = use["max_seconds"]

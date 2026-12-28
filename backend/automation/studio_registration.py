@@ -119,10 +119,10 @@ def install(api, actions, handler):
         return handler(actions["imk_voice_script"])(ctx)
 
     @api.tool(name="imk_record_start", listener=False)
-    def imk_record_start(mode="record", target="screen", title="", fps=30, audio="auto", max_seconds=3600,
-                         replay_seconds=30, label=""):
-        """Start recording the screen, a window, UEFN or Fortnite (mode=record), or a replay buffer of the last seconds (mode=replay)."""
-        return actions["imk_record_start"](mode=mode, target=target, title=title, fps=fps, audio=audio, max_seconds=max_seconds, replay_seconds=replay_seconds, label=label)
+    def imk_record_start(mode="record", target="screen", title="", fps: int | None = None, audio: str | None = None,
+                         max_seconds: int | None = None, replay_seconds: int | None = None, label="", project_id: str | None = None):
+        """Start recording the screen, a window, UEFN or Fortnite (mode=record), or a replay buffer of the last seconds (mode=replay); max_seconds=0 records until stopped. The take is added to project_id however it ends. A value you give is used as given; one you leave out comes from imk_record_settings. The answer names both."""
+        return actions["imk_record_start"](mode=mode, target=target, title=title, fps=fps, audio=audio, max_seconds=max_seconds, replay_seconds=replay_seconds, label=label, project_id=project_id)
     api.register_panel_rpc("imk_record_start", imk_record_start)
     @api.register_pipeline_node("island-media-kit.imk_record_start")
     def node_imk_record_start(ctx):

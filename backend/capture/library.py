@@ -73,10 +73,8 @@ def check(name, value):
 
 
 def resolve(**given):
-    """The settings for one capture: a value given and not at its default wins over the saved one."""
-    out = load_settings()
-    out.update({k: v for k, v in given.items() if v is not None and (type(v) is not type(DEFAULTS[k]) or v != DEFAULTS[k])})
-    return out
+    """The settings for one capture: every value given, and the saved one where it is None."""
+    return dict(load_settings(), **{k: v for k, v in given.items() if v is not None})
 
 
 def space(core):

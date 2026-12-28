@@ -201,6 +201,19 @@ class SettingsForReal(IdleTests):
         self.assertEqual(out["record"]["max_seconds"], 0)
         self.assertIdle()
 
+    def test_a_given_value_is_used_as_given(self):
+        """Also one that equals the kit's own default; only a value left out is the saved one."""
+        self.saved(fps=60, max_seconds=0, replay_seconds=90, audio="none")
+        asked = dict(fps=30, max_seconds=3600, replay_seconds=30, audio="auto")
+        for given, used in ((asked, asked), ({}, dict(fps=60, max_seconds=0, replay_seconds=90, audio="none")),
+                            (dict(fps=30), dict(fps=30, max_seconds=0, replay_seconds=90, audio="none"))):
+            out = self.acts["imk_record_start"](**given)
+            self.assertTrue(out["ok"], out)
+            self.assertEqual({k: out[k] for k in used}, used)
+            self.assertEqual((self.fps[-1], out["record"]["fps"], out["record"]["max_seconds"]),
+                             (used["fps"], used["fps"], used["max_seconds"]))
+            self.assertTrue(self.acts["imk_record_stop"](out["record"]["id"])["ok"])
+
     def test_split_take_is_several_files(self):
         out = library.load_settings()
         out.update(split_minutes=2 / 60)  # two seconds; the saved setting has whole minutes

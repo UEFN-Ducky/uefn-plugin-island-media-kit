@@ -95,11 +95,11 @@ def build(api, core):
         finally:
             _session.HELD.discard(s.id)
 
-    def start(mode="record", target="screen", title="", fps=30, audio="auto", max_seconds=3600,
-              replay_seconds=30, label="", project_id=None):
+    def start(mode="record", target="screen", title="", fps: int | None = None, audio: str | None = None,
+              max_seconds: int | None = None, replay_seconds: int | None = None, label="", project_id: str | None = None):
         """Start recording the screen, a window, UEFN or Fortnite (mode=record), or a replay buffer of the last
-        seconds (mode=replay). Values left at their default come from imk_record_settings; max_seconds=0 records
-        until stopped. However it ends, the take is added to project_id (left out: the project in the settings)."""
+        seconds (mode=replay); max_seconds=0 records until stopped. The take is added to project_id however it ends.
+        A value you give is used as given; one you leave out comes from imk_record_settings. The answer names both."""
         s = None
         try:
             if mode not in ("record", "replay"):
@@ -130,7 +130,8 @@ def build(api, core):
                     return fail("cancelled", "The recording was stopped before it began.")
             s.start()
             live[s.id] = s
-            return dict(ok=True, record=s.info())
+            return dict(ok=True, record=s.info(), fps=fps, audio=s.audio, max_seconds=max_seconds,
+                        replay_seconds=replay_seconds, project_id=s.project_id)
         except ValueError as exc:
             text = str(exc)
         except Exception:
