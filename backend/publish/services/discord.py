@@ -17,7 +17,7 @@ class Discord(Connector):
     limit = 2000
     scopes = ("one channel's webhook",)
     docs = "https://docs.discord.com/developers/resources/webhook"
-    checked = "Compared with Discord's documentation. Tested against a local stand-in only."
+    checked = "Compared on 2026-12-28 with Discord's API documentation."
     agent = "DiscordBot (https://discord.com, 1.0)"
 
     def _hook(self):

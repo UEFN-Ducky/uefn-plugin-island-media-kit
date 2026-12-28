@@ -26,6 +26,10 @@ function changes(p,form,offset){const was=formOf(p),d=k=>form[k]!==was[k],out={}
   if(form.mode!=='now'&&form.at&&(d('at')||d('zone')||d('mode'))){out.zone=form.zone.trim();out.at=offset?withOffset(form.at):form.at}
   return out}
 
+// Which of the chosen places the person posts to, and which of those a key would hand to Ducky.
+function handNote(chosen){const names=l=>l.map(t=>t.label).join(', '),hand=chosen.filter(t=>!(t.direct&&t.key_saved)),keys=hand.filter(t=>t.direct);
+  return hand.length?'You post by hand: '+names(hand)+'. Ducky hands you the file and the text.'+(keys.length?' With a key in Settings → Island Media Kit, Ducky sends '+names(keys)+' for you.':''):''}
+
 class Panel{
   constructor(c){this.c=c;this.s={posts:[],targets:[],places:{},title:'',words:'',account:'',privacy:'private',links:{},picked:{},forms:{},working:''};this.pid=null;this.timer=0}
   set(patch){Object.assign(this.s,patch);this.c.setState({pbTick:(this.c.state.pbTick||0)+1})}
@@ -95,8 +99,8 @@ class Panel{
     for(const p of s.posts)if(p.state!=='cancelled')groups.set(p.batch,[...(groups.get(p.batch)||[]),p]);
     const batches=[...groups.values()].reverse().map(list=>this.batch(list));
     return{on:!!this.pid,open:!!s.open,toggle:()=>this.set({open:!s.open}),toggleLabel:s.open?'Close':'New post',error:s.error||'',pick:this.pick,fileLabel:f?f.name:'Export the video first, or choose a finished file.',
-      places:s.targets.map(t=>({label:t.label,note:t.direct&&t.key_saved?'Ducky sends it for you':'You post it by hand; Ducky hands you the file and the text',pressed:s.places[t.service]?'true':'false',...chip(!!s.places[t.service]),toggle:()=>this.set({places:{...s.places,[t.service]:!s.places[t.service]}})})),
-      title:s.title,onTitle:on('title'),words:s.words,onWords:on('words'),account:s.account,onAccount:on('account'),byHand:chosen.some(t=>!(t.direct&&t.key_saved)),
+      places:s.targets.map(t=>({label:t.label,note:t.direct&&t.key_saved?'Ducky sends it for you':t.direct?'By hand, until you save its key in Settings':'You post it by hand; Ducky hands you the file and the text',pressed:s.places[t.service]?'true':'false',...chip(!!s.places[t.service]),toggle:()=>this.set({places:{...s.places,[t.service]:!s.places[t.service]}})})),
+      title:s.title,onTitle:on('title'),words:s.words,onWords:on('words'),account:s.account,onAccount:on('account'),byHand:chosen.some(t=>!(t.direct&&t.key_saved)),handNote:handNote(chosen),
       privacy:s.privacy,onPrivacy:on('privacy'),privacyOpts:opts(PRIVACY),add:this.add,cantAdd:!f||!chosen.length||!s.title.trim()||!!s.working,addLabel:s.working==='add'?'Adding…':'Add as draft',batches,empty:!batches.length}}
 }
 const panels=new WeakMap();

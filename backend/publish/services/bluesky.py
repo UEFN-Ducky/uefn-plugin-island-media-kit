@@ -27,14 +27,14 @@ class Bluesky(Connector):
     name = "bluesky"
     base = "https://bsky.social"
     video = "https://video.bsky.app"
-    limit = 300
+    limit, types, biggest = 300, ("video/mp4",), 300_000_000
     scopes = ("app password",)
     docs = "https://docs.bsky.app/docs/tutorials/video"
-    checked = "Video upload compared with Bluesky's guide; the rest not yet. Tested against a local stand-in only."
+    checked = "Compared on 2026-12-28 with Bluesky's own API definitions and its video guide."
     metrics = True
 
-    def __init__(self, get_key, http=None, sleep=time.sleep, base="", video=""):
-        super().__init__(get_key, http, sleep, base)
+    def __init__(self, get_key, http=None, sleep=time.sleep, base="", video="", set_key=None):
+        super().__init__(get_key, http, sleep, base, set_key=set_key)
         self.video = video or self.video
         self._login = None  # (saved key, session, good until)
 
@@ -98,7 +98,7 @@ class Bluesky(Connector):
             name = job.note("rkey", post_name(job.now()))
         one, size = self.session(), row["file"]["bytes"]
         auth = self.xrpc("GET", "com.atproto.server.getServiceAuth", params=dict(
-            aud="did:web:" + urllib.parse.urlsplit(one["home"]).netloc.replace(":", "%3A"), lxm="com.atproto.repo.uploadBlob", exp=int(time.time()) + 1800)).get("token") or ""
+            aud="did:web:" + (urllib.parse.urlsplit(one["home"]).hostname or ""), lxm="com.atproto.repo.uploadBlob", exp=int(time.time()) + 1800)).get("token") or ""
         job.progress(0)
         with open(row["file"]["path"], "rb") as fh:
             status, _, raw = self.http("POST", f"{self.video}/xrpc/app.bsky.video.uploadVideo?" + urllib.parse.urlencode(dict(did=one["did"], name=row["id"] + ".mp4")),

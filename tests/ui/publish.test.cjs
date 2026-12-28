@@ -27,7 +27,7 @@ const type=(t,i,label,value)=>{const f=t.row(i).fields.find(x=>x.label===label);
 (async()=>{
   // Four places, one text: four drafts, the account asked for only where it is posted by hand.
   let t=make();assert.equal(t.parts[0][0],'submit');t.pb();await settle();assert.ok(t.pb().empty&&t.pb().cantAdd);
-  t.pb().toggle();assert.ok(!t.pb().byHand);t.pb().places.forEach(p=>p.toggle());assert.ok(t.pb().byHand);
+  t.pb().toggle();assert.ok(!t.pb().byHand);t.pb().places.forEach(p=>p.toggle());assert.ok(t.pb().byHand);assert.equal(t.pb().handNote,'You post by hand: TikTok, X, Discord. Ducky hands you the file and the text. With a key in Settings → Island Media Kit, Ducky sends TikTok, Discord for you.');
   t.pb().onTitle({target:{value:'Shortcut'}});t.pb().onAccount({target:{value:'@island'}});t.pb().onPrivacy({target:{value:'public'}});assert.equal(t.pb().fileLabel,'drive.mp4');await t.pb().add();
   const sent=t.made('add')[0];assert.equal(sent.job_id,'j1');assert.deepEqual(sent.posts.map(p=>[p.service,p.account]),[['youtube',undefined],['tiktok','@island'],['x','@island'],['discord','@island']]);
   assert.ok(!t.pb().open);assert.equal(t.row(1).nth,'Post 2 of 4');assert.equal(t.pb().batches[0].sum,'0 of 4 posted');

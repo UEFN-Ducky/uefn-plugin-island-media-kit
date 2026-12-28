@@ -376,6 +376,13 @@ def test_checks_block_and_name_what_is_left_out(kit):
     assert kit.queue.send(got["id"])["receipt"]["left_out"] == ["chapters"]
 
 
+def test_youtube_gets_the_disclosures(kit):
+    (post,) = ok(kit, dict(tube(), options=dict(made_for_kids=False, synthetic=True, paid=True)))
+    assert kit.queue.send(post["id"])["receipt"]["left_out"] == []
+    sent = kit.server.sessions["s1"]["body"]
+    assert sent["status"]["containsSyntheticMedia"] and sent["paidProductPlacementDetails"] == dict(hasPaidProductPlacement=True)
+
+
 def test_times_in_zones_and_clock_changes():
     pytest.importorskip("zoneinfo")
     try:

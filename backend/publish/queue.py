@@ -96,7 +96,7 @@ class Job:
 class Queue:
     def __init__(self, data, get_key, set_key, adapters=None, emit=None, now=time.time, locks=None):
         self.data, self.get_key, self.set_key, self.now = data, get_key, set_key, now
-        self.adapters = ad.build_adapters(get_key) if adapters is None else adapters
+        self.adapters = ad.build_adapters(get_key, set_key) if adapters is None else adapters
         self.emit = emit or (lambda *a: None)
         self.locks = Path(locks or Path(tempfile.gettempdir()) / "imk-publish")
         self.stopped = threading.Event()
@@ -393,8 +393,8 @@ class Queue:
             row["problem"] = dict(code="missing", text=words)
             return self.save(row)
         row["receipt"].update(changes, checked_at=m.iso(self.now()))
-        if state == "inbox":
-            return self._end(row, "needs_user", words, "finish_there", handoff=self.adapter(row).handoff(row))
+        if state == "published" and row["receipt"].get("publish_at") and m.seconds(row["receipt"]["publish_at"]) > self.now():
+            state = "scheduled"
         if state == "failed":  # the service dropped it, so this receipt is for nothing
             row["receipt"] = None
         seen, wanted = changes.get("visibility"), row.get("privacy")
@@ -407,8 +407,7 @@ class Queue:
         with self.hold(row_id) as row:
             if row["state"] == "unknown":
                 self._reconcile(row)
-            elif row["route"] == "direct" and (row.get("receipt") or {}).get("remote_id") and row["state"] in (
-                    "processing", "scheduled", "published", "needs_user"):
+            elif row["route"] == "direct" and (row.get("receipt") or {}).get("remote_id") and row["state"] in ("processing", "scheduled", "published"):
                 self._status(row)
             return self.show(row)
 

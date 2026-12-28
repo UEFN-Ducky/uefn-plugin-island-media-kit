@@ -20,13 +20,14 @@ def _kept(headers) -> int:
 
 class YouTube(Connector):
     name = "youtube"
-    base, oauth = "https://www.googleapis.com", "https://oauth2.googleapis.com/token"
+    base, oauth = "https://youtube.googleapis.com", "https://oauth2.googleapis.com/token"
+    hosts = ("googleapis.com",)
     fields = ("title", "description", "tags", "language")
-    options = ("made_for_kids", "synthetic", "category", "notify")
+    options = ("made_for_kids", "synthetic", "paid", "category", "notify")
     privacy = PRIVACY
     scopes = ("youtube.upload", "youtube.readonly")
     docs = "https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol"
-    checked = "Tested against a local stand-in only."
+    checked = "Compared on 2026-12-28 with Google's API definition (revision 20261204) and its Python client."
     native_schedule = metrics = True
     chunk = CHUNK
 
@@ -81,11 +82,14 @@ class YouTube(Connector):
             status["containsSyntheticMedia"] = bool(options["synthetic"])
         if row["mode"] == "native":
             status.update(privacyStatus="private", publishAt=row["at"])
-        return dict(snippet=snippet, status=status)
+        body = dict(snippet=snippet, status=status)
+        if options.get("paid") is not None:
+            body["paidProductPlacementDetails"] = dict(hasPaidProductPlacement=bool(options["paid"]))
+        return body
 
     def _session_state(self, url, size):
         """('done', video) | ('open', next byte) | ('gone', None): what became of an upload."""
-        status, headers, raw = self.http("PUT", url, {"Content-Length": "0", "Content-Range": f"bytes */{size}"}, b"")
+        status, headers, raw = self.http("PUT", url, {**self.headers(), "Content-Length": "0", "Content-Range": f"bytes */{size}"}, b"")
         if status in (200, 201):
             return "done", parse(raw)
         if status == 308:
@@ -110,11 +114,12 @@ class YouTube(Connector):
                     raise Lost("YouTube has the whole file and has not answered yet.")
         if not url:
             notify = "false" if (row.get("options") or {}).get("notify") is False else "true"
+            body = self._body(row)
             status, headers, raw = self.http(
-                "POST", f"{self.base}/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status&notifySubscribers={notify}",
+                "POST", f"{self.base}/upload/youtube/v3/videos?uploadType=resumable&part={','.join(body)}&notifySubscribers={notify}",
                 {**self.headers(), "Content-Type": "application/json; charset=UTF-8",
                  "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": row["file"]["mime"]},
-                json.dumps(self._body(row)).encode("utf-8"))
+                json.dumps(body).encode("utf-8"))
             if status != 200:
                 raise self.refuse(status, raw)
             url = job.session(self.trusted(headers.get("Location")))
@@ -127,7 +132,7 @@ class YouTube(Connector):
                 if last:
                     job.asking()
                 status, headers, raw = self.http(
-                    "PUT", url, {"Content-Length": str(len(piece)), "Content-Type": row["file"]["mime"],
+                    "PUT", url, {**self.headers(), "Content-Length": str(len(piece)), "Content-Type": row["file"]["mime"],
                                  "Content-Range": f"bytes {offset}-{offset + len(piece) - 1}/{size}"}, piece, posts=last)
                 if status in (200, 201):
                     return self._receipt(parse(raw))

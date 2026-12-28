@@ -153,8 +153,8 @@ class Connector(HandOff):
     """A service Ducky can post to once the person saved a key for it.
 
     The key is an access token, or JSON with access_token, or with client_id, client_secret and
-    refresh_token where the service hands those out. ``checked`` says how far the calls were
-    compared with the service's documentation; none was tried with a real account.
+    refresh_token where the service hands those out. ``checked`` says which official source the
+    calls were compared with, and when; none was tried with a real account.
     """
 
     name = ""
@@ -166,13 +166,15 @@ class Connector(HandOff):
     scopes = ()
     docs = checked = ""
     native_schedule = metrics = False
-    limit = 0                  # characters the text may have, as far as known
+    limit = 0                  # characters the text may have
+    types = ()                 # file types it takes, when not every video
+    biggest = 0                # bytes
     waits = (2, 3, 5, 8, 10)   # then every 15 s
     patience = 900
 
-    def __init__(self, get_key, http=None, sleep=time.sleep, base="", oauth=""):
+    def __init__(self, get_key, http=None, sleep=time.sleep, base="", oauth="", set_key=None):
         super().__init__(self.name)
-        self.get_key, self.http, self.sleep = get_key, http or Http(), sleep
+        self.get_key, self.set_key, self.http, self.sleep = get_key, set_key, http or Http(), sleep
         self.base, self.oauth = base or self.base, oauth or self.oauth
         self._fresh = None  # (saved key, access token, good until)
 
@@ -208,14 +210,23 @@ class Connector(HandOff):
             return key["access_token"]
         if self._fresh and self._fresh[0] == saved and self._fresh[2] > time.monotonic():
             return self._fresh[1]
-        body = urllib.parse.urlencode(dict(client_id=key.get("client_id", ""), client_secret=key.get("client_secret", ""),
-                                           refresh_token=key["refresh_token"], grant_type="refresh_token")).encode()
-        status, _, raw = self.http("POST", self.oauth, {"Content-Type": "application/x-www-form-urlencoded"}, body)
+        head, form = self.renewal(key)
+        status, _, raw = self.http("POST", self.oauth, {"Content-Type": "application/x-www-form-urlencoded", **head},
+                                   urllib.parse.urlencode(dict(form, refresh_token=key["refresh_token"], grant_type="refresh_token")).encode())
         got = parse(raw)
         if status != 200 or not got.get("access_token"):
+            if self.saved() != saved:
+                return self.token()  # another part of Ducky renewed it meanwhile
             raise self.expired()
+        if self.set_key and got.get("refresh_token") not in (None, "", key["refresh_token"]):
+            saved = json.dumps(dict(key, refresh_token=got["refresh_token"]))
+            self.set_key(self.secret_id, saved)  # the old one may be good only once
         self._fresh = (saved, got["access_token"], time.monotonic() + float(got.get("expires_in") or 3600) - 120)
         return self._fresh[1]
+
+    def renewal(self, key):
+        """(headers, form fields) that name the app when a token is renewed."""
+        return {}, dict(client_id=key.get("client_id", ""), client_secret=key.get("client_secret", ""))
 
     # ── requests ───────────────────────────────────────────
     def headers(self):
@@ -280,6 +291,10 @@ class Connector(HandOff):
                 else "Choose who can see it: public, unlisted or private.")
         if not row["file"]["mime"].startswith("video/"):
             add("block", "file", f"Ducky sends only videos to {self.label}. Post a picture by hand.")
+        elif self.types and row["file"]["mime"] not in self.types:
+            add("block", "file", f"{self.label} does not take this kind of video. Export it as MP4.")
+        if self.biggest and row["file"]["bytes"] > self.biggest:
+            add("block", "file", f"The file is bigger than {self.label} takes ({self.biggest // 1_000_000} MB).")
         if row["mode"] == "native" and not self.native_schedule:
             add("block", "mode", f"Ducky can't schedule inside {self.label}. Let Ducky send it at the time instead.")
         if self.limit and len(words(row)) > self.limit:

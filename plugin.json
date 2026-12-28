@@ -25,7 +25,13 @@
     "imk_stream_key_twitch",
     "imk_stream_key_kick",
     "imk_stream_key_custom",
-    "imk_obs_password"
+    "imk_obs_password",
+    "imk_publish_key_youtube",
+    "imk_publish_key_instagram",
+    "imk_publish_key_facebook",
+    "imk_publish_key_x",
+    "imk_publish_key_bluesky",
+    "imk_publish_key_discord"
   ],
   "contributes": {
     "agent.tools": {
@@ -20472,6 +20478,45 @@
             "id": "imk_obs_password",
             "type": "secret",
             "label": "OBS WebSocket password"
+          }
+        ]
+      },
+      {
+        "tab": "Island Media Kit",
+        "id": "publish_keys",
+        "title": "Publishing keys",
+        "order": 12,
+        "description": "With a key, Ducky sends the posts you approve. Without one you post by hand. YouTube, Instagram, Facebook and X need your own app on their developer site. Stored encrypted on this PC, never shown again and never sent to a chat.",
+        "properties": [
+          {
+            "id": "imk_publish_key_youtube",
+            "type": "secret",
+            "label": "YouTube: {\"client_id\": \"…\", \"client_secret\": \"…\", \"refresh_token\": \"…\"}"
+          },
+          {
+            "id": "imk_publish_key_instagram",
+            "type": "secret",
+            "label": "Instagram: access token of the Facebook account that runs it"
+          },
+          {
+            "id": "imk_publish_key_facebook",
+            "type": "secret",
+            "label": "Facebook Page: access token of the account that runs it"
+          },
+          {
+            "id": "imk_publish_key_x",
+            "type": "secret",
+            "label": "X: {\"client_id\": \"…\", \"client_secret\": \"…\", \"refresh_token\": \"…\"}"
+          },
+          {
+            "id": "imk_publish_key_bluesky",
+            "type": "secret",
+            "label": "Bluesky: {\"handle\": \"you.bsky.social\", \"app_password\": \"…\"}"
+          },
+          {
+            "id": "imk_publish_key_discord",
+            "type": "secret",
+            "label": "Discord: webhook address of the channel"
           }
         ]
       },
