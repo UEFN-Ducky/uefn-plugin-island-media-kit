@@ -69,6 +69,11 @@ const DEF_T=()=>({src:null,srcName:'',srcW:0,srcH:0,box:{x:.2,y:.62,w:.6,h:.26},
 const LANES0=()=>[{id:'V1',main:true,hide:false,mute:false,lock:false}];
 const DEF_V=()=>({seqs:[],seqCur:null,media:[],clips:[],markers:[],inPt:null,outPt:null,vMode:'trailer',target:24,ga:{},exports:{},lanes:LANES0(),aspect:'16:9',sel:[],t:0,playing:false,rendering:false,rProg:0,recording:false,recProg:0});
 const CLIP0={speed:1,volume:1,muted:false,fadeIn:0,fadeOut:0,opacity:1,scale:1,x:0,y:0,rot:0,flip:false,fit:'contain',exp:1,con:1,sat:1,temp:0,blend:'source-over',effect:'none',trans:'none',transDur:.5,transOut:'none',transOutDur:.5};
+// For the submission checks: added clip fields that change the picture, and the effects that write on it (same lists as backend/render/readiness.py).
+const RETOUCHES=['fx','masks','key','stab','tracked','rev','ramp','hold','crop','corners','sx','sy','skx','sky','layout'],TEXT_FX=['timecode','badge'];
+const UNSEEN=['volume','muted','fit','transDur','transOutDur'];// sound, and settings that do nothing on their own
+const changes=(k,v)=>k==='sx'||k==='sy'?(v??1)!==1:k==='tracked'?!!(v?.zoom||v?.follow):Array.isArray(v)?v.some(e=>e?.on!==false):v&&typeof v==='object'?v.on!==false&&Object.keys(v).length>0:!!v;
+const retouched=c=>Object.keys(CLIP0).some(k=>!UNSEEN.includes(k)&&(c[k]??CLIP0[k])!==CLIP0[k])||!!c.anim?.length||RETOUCHES.some(k=>changes(k,c[k]));
 const HUES=[48,200,330,140,20,270];
 const EXT=window.IMKExt;  // ui/ext.js: what each feature adds
 const clen=c=>EXT.length(c),cend=c=>c.start+clen(c);

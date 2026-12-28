@@ -28,7 +28,7 @@ function merge(row,s,md){const now=new Map(s.clips.map(c=>[c.id,c])),was=row.cli
     const o=outerOf(l.id,was),base=live.get(o?o.track:l.id.replace(/\.sound$/,''));return base&&!!base.solo!==!!l.solo?{...l,solo:base.solo}:l});
   const known=new Set(lanes.map(l=>l.id)),first=s.lanes.findIndex(l=>known.has(l.id));
   s.lanes.forEach((l,i)=>{if(!known.has(l.id))i<first?lanes.splice(i,0,l):lanes.push(l)});
-  return{clips,lanes}}
+  return{clips,lanes,opened:true}}
 
 let panel=null;const attach=IMK.attach;IMK.attach=c=>{panel=c;return attach(c)};
 window.IMKNested={
@@ -49,6 +49,8 @@ EXT.mixin(Base=>class extends Base{
     if(!row||row.key!==seen.key)this.nsWant();
     // Without an answer the plain clips play; a detached sound has a picture nobody should see.
     return seen.out=row&&row.item?merge(row,s,md):{clips:s.clips.filter(c=>!special(c,md)),lanes:s.lanes,waits:!row}}
+  // The clips and tracks of this video as the export gets them; null while they are not known, or when they are the timeline's own.
+  nsOpen(){const v=this.nsView();return v&&v.opened?v:null}
   nsWant(){if(this.nsBusy)return;this.nsBusy=true;clearTimeout(this.nsTimer);this.nsTimer=setTimeout(()=>this.nsAsk(),60)}
   async nsAsk(wait=250){const again=()=>{this.nsTimer=setTimeout(()=>this.nsAsk(Math.min(2000,wait*1.5)),wait)};
     if(!this.state.pid){this.nsBusy=false;return}

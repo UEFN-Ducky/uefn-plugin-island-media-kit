@@ -174,6 +174,10 @@ with tempfile.TemporaryDirectory(prefix="imk-nested-panel-") as tmp, sync_playwr
     frame.evaluate("()=>c.pause()")
     assert asked() == 1, asked()
 
+    # The submission checks look at what is exported: the title inside the nested video, not the sound's hidden picture.
+    checks = lambda: {q["label"]: (q["mark"] != "!", q["detail"]) for q in frame.evaluate("c.renderVals().autoChecks")}
+    assert checks()["No text, logos or pictures"] == (False, "1 to remove for Discover") and checks()["16:9 sources"] == (True, "1 source"), checks()
+
     # The timeline and the selection have the outer clip; a click on its picture picks it.
     assert frame.evaluate("[...document.querySelectorAll('[data-clip]')].map(e=>e.dataset.clip).filter(Boolean).sort().join()") == "dark,nest,plain,sound"
     assert "Intro" in frame.locator("[data-clip=nest]").inner_text() and "Adjustment" in frame.locator("[data-clip=dark]").inner_text()
@@ -237,6 +241,14 @@ with tempfile.TemporaryDirectory(prefix="imk-nested-panel-") as tmp, sync_playwr
     put({**back, "start": 1})
     frame.evaluate("()=>c.seek(.2)")
     until("!c.pool.back.seeking&&Math.abs(c.pool.back.currentTime-4)<.11", "and waits for its start on the last one")
+    # One take whose sound was detached is still an unedited take; a reversed one is not.
+    frame.evaluate("()=>new Promise(r=>c.setState({vMode:'gameplay'},r))")
+    put(clip("take", "V1", 0, 0, 4, mediaId="rb"), clip("own", "S", 0, 0, 4, mediaId="rb", kind="audio"))
+    saved()
+    assert checks()["Single unedited take"] == (True, "1 clip") and checks()["No text overlays"][0], checks()
+    put(back)
+    assert checks()["Single unedited take"][0] is False and "edited" in checks()["Single unedited take"][1], checks()
+    frame.evaluate("()=>new Promise(r=>c.setState({vMode:'trailer'},r))")
     # A plain clip waits where it always did, also a fast one; a ramp that ends in a freeze waits on that picture.
     for more, at in ((dict(), 3.96), (dict(speed=4), 3.96), (dict(hold=[dict(t=4, d=1)]), 4), (dict(rev=True, ramp=[dict(t=0, v=2), dict(t=4, v=.5)]), .04)):
         put({**clip("back", "V1", 0, 0, 4, mediaId="rb"), **more})
@@ -246,4 +258,4 @@ with tempfile.TemporaryDirectory(prefix="imk-nested-panel-") as tmp, sync_playwr
         until("!c.pool.back._active&&!c.pool.back.seeking&&Math.abs(c.pool.back.currentTime-%r)<.11" % at, "%s waits at %s" % (more, at))
     browser.close()
 assert not errors, errors
-print("PASS nested: colours of a nested video, an adjustment clip on its own seconds, detached sound without a picture, live volume and moves, one question per saved change and none for plain videos, titles captured, an error on its clip, reversed and ramped clips wait on their own first and last picture")
+print("PASS nested: colours of a nested video, an adjustment clip on its own seconds, detached sound without a picture, live volume and moves, one question per saved change and none for plain videos, titles captured, submission checks of what is exported, an error on its clip, reversed and ramped clips wait on their own first and last picture")

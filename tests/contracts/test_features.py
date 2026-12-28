@@ -16,7 +16,7 @@ if "imk_runtime" not in sys.modules:
 from imk_runtime import features
 from imk_runtime.edit import fields, timeline
 from imk_runtime.media import export_audio
-from imk_runtime.render import graph as graphmod, hooks
+from imk_runtime.render import graph as graphmod, hooks, readiness
 
 
 class Features(unittest.TestCase):
@@ -69,6 +69,16 @@ class Features(unittest.TestCase):
 
     def test_every_lane_is_there(self):
         self.assertEqual([name for name, _ in features.modules()], list(features.LANES))
+
+    def test_the_unedited_take_check_knows_every_clip_field(self):
+        """A new field goes in readiness.RETOUCHES when it changes the picture, or here when it does not."""
+        fresh = types.ModuleType("imk_all_fields")  # the other tests here put back the fields they found
+        fresh.__path__ = [str(ROOT / "backend")]
+        sys.modules["imk_all_fields"] = fresh
+        features.importlib.import_module("imk_all_fields.features").modules()
+        silent = {"mixer", "text", "edit", "transitions"}  # sound, titles, what belongs together; a transition's settings need a transition
+        rows = {name for name, (owner, _) in sys.modules["imk_all_fields.edit.fields"].TABLES["clip"].items() if owner not in silent}
+        self.assertEqual(rows - {"ax", "ay", "sampling", "keep"}, set(readiness.RETOUCHES))
 
     def test_a_lane_that_does_not_import_leaves_the_rest_on(self):
         real, logs = features.importlib.import_module, []

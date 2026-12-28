@@ -52,7 +52,9 @@ window.IMKViewMixin=Base=>class extends Base{
     const {lt,LB,lShow,rShow,leftRail,seqL,leftOwn}=this.libraryVals(s,{media,clips,...tiles});
     const {rightBlocks,rightTitle,rightKey,rightRail}=this.inspectorVals(s,{media,clips,lanes,dur,isT,...tiles});
     const {laneRows,ticks,dots,total}=this.laneVals(s,{clips,lanes,pps,dur});
-    const progClips=clips.filter(c=>c.start<B-1e-3&&cend(c)>A+1e-3);
+    // Checked as it is exported: nested videos opened, hidden tracks left out, captions and written effects counted as text.
+    const open=this.nsOpen?.()||{clips,lanes},progClips=open.clips.filter(c=>c.start<B-1e-3&&cend(c)>A+1e-3),hiddenL=new Set(open.lanes.filter(l=>l.hide).map(l=>l.id)),shownClips=progClips.filter(c=>!hiddenL.has(c.track)&&this.kindOf(c)!=='audio');
+    const wordN=shownClips.filter(c=>this.kindOf(c)==='text'||(c.fx||[]).some(e=>TEXT_FX.includes(e.id)&&e.on!==false)).length+(this.cpTracks?.(s)||[]).filter(t=>t.show&&this.cpLooks(t,s).list.some(r=>r[0]<B&&r[1]>A)).length;
     const usedV=[...new Set(progClips.map(c=>c.mediaId).filter(Boolean))].map(id=>this.md(id)).filter(m=>m&&m.kind==='video');
     const arOk=usedV.length>0&&usedV.every(m=>m.demo||(m.h&&Math.abs(m.w/m.h-16/9)<.02));
     const flaggedN=progClips.reduce((n,c)=>{const m=this.md(c.mediaId);if(!m||!m.scenes)return n;return n+m.scenes.filter(q=>q.flag&&q.end>c.in&&q.start<c.out).length},0);
@@ -60,9 +62,9 @@ window.IMKViewMixin=Base=>class extends Base{
     const chk=(ok,label,detail)=>({bg:ok?OK:BAD,mark:ok?'✓':'!',label,detail});
     const autoChecks=[chk(plen>=15&&plen<=30,'Length 15–30 seconds',plen.toFixed(1)+'s'),chk((s.aspect||'16:9')==='16:9','Project size 16:9',s.aspect||'16:9'),chk(arOk,'16:9 sources',usedV.length?usedV.length+' source'+(usedV.length>1?'s':''):'none')];
     if(isT){autoChecks.push(chk(flaggedN===0,'No GA-flagged moments',analyzed?flaggedN+' flagged by scene analysis':'Manual review · confirm the GA rules below'));
-      const over=progClips.filter(c=>['text','image'].includes(this.kindOf(c))).length;autoChecks.push(chk(!over,'No text, logos or pictures',over?over+' to remove for Discover':'Clean picture'))}
-    else{const v1=progClips.filter(c=>c.track===mainId),others=progClips.filter(c=>c.track!==mainId&&this.kindOf(c)!=='audio'),single=v1.length===1&&!others.length&&v1.every(c=>c.speed===1&&(c.trans||'none')==='none'&&!c.fadeIn&&!c.fadeOut&&c.exp===1&&c.con===1&&c.sat===1&&!c.temp&&c.scale===1&&(c.effect||'none')==='none');
-      autoChecks.push(chk(single,'Single unedited take',v1.length+' clip'+(v1.length===1?'':'s')+(others.length?' + overlays':'')));autoChecks.push(chk(!!(v1[0]&&v1[0].in<1),'Opens at start of capture (lobby)',v1[0]?tc(v1[0].in):'—'));autoChecks.push(chk(!progClips.some(c=>c.kind==='text'),'No text overlays',''))}
+      const over=wordN+shownClips.filter(c=>this.kindOf(c)==='image').length;autoChecks.push(chk(!over,'No text, logos or pictures',over?over+' to remove for Discover':'Clean picture'))}
+    else{const v1=shownClips.filter(c=>c.track===mainId),others=shownClips.length>v1.length,changed=v1.some(retouched),single=v1.length===1&&!others&&!changed;
+      autoChecks.push(chk(single,'Single unedited take',v1.length+' clip'+(v1.length===1?'':'s')+(others?' + overlays':'')+(changed?' · edited':'')));autoChecks.push(chk(!!(v1[0]&&v1[0].in<1),'Opens at start of capture (lobby)',v1[0]?tc(v1[0].in):'—'));autoChecks.push(chk(!wordN,'No text overlays',wordN?wordN+' to remove':''))}
     const list=isT?GA:GP,ga=s.ga||{},confirms=list.map((l,i)=>{const on=!!ga[i];return{label:l,mark:on?'✓':'',bg:on?ACC:'var(--input-bg)',border:on?ACC:'var(--border-light)',onClick:()=>this.setState(st=>({ga:{...st.ga,[i]:!st.ga[i]}}))}});
     const allConf=list.every((l,i)=>ga[i]),autoOk=autoChecks.every(c=>c.bg===OK),canExport=!!progClips.length&&(s.exportKind!=='prores'||(autoOk&&allConf))&&!s.rendering,fails=autoChecks.filter(c=>c.bg!==OK).length;
     const done=ex[s.vMode];
