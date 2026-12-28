@@ -32,6 +32,7 @@ engines = importlib.import_module("speech_checks.speech.engines")
 transcribe = importlib.import_module("speech_checks.speech.transcribe")
 captions = importlib.import_module("speech_checks.speech.captions")
 captions_draw = importlib.import_module("speech_checks.speech.captions_draw")
+kerning = importlib.import_module("speech_checks.speech.kerning")
 hooks = importlib.import_module("speech_checks.render.hooks")
 graph = importlib.import_module("speech_checks.render.graph")
 spec = importlib.import_module("speech_checks.render.spec")
@@ -436,6 +437,28 @@ class Captions(unittest.TestCase):
             brush = captions_draw.Brush(style, 640, 360, captions_draw.COLORS, 2)
             for _, _, lines, lit in looks:
                 self.assertIsNotNone(brush.draw(lines, lit).getbbox(), name)
+
+    def test_lines_are_as_wide_as_the_browser_draws_them(self):
+        """Measured with canvas measureText in Edge; without kerning the first line is 577 wide."""
+        for style, text, wide in ((dict(), "Jump over the lava and grab coins", 568.28), (dict(), "over", 74.44), (dict(weight=800, size=44), "lava", 92.73),
+                                  (dict(weight=800, size=44), "Jump over the lava and grab coins", 750.42), (dict(font="Anton", weight=400, size=84), "coins", 185.14)):
+            brush = captions_draw.Brush({**captions.STYLE, **style}, 1280, 720, captions_draw.COLORS, 1)
+            self.assertAlmostEqual(brush.length(text, brush.size) / wide, 1, delta=.006, msg=text)
+            # The letters reach as far as the length says.
+            left, _, right, _ = brush.draw([text], None).getbbox()
+            self.assertAlmostEqual(right - left, wide + 2 * brush.outline, delta=.12 * brush.size, msg=text)
+
+    def test_every_font_of_the_kit_has_its_kerning(self):
+        context = importlib.import_module("speech_checks.render.context")
+        fonts = {hashlib.sha256(base64.b64decode(raw.split(",")[-1])).hexdigest() for bundle in context.font_bundles().values() for raw in bundle["encoded"].values()}
+        self.assertEqual(fonts - set(kerning.stored()), set(), "run backend/speech/kerning.py")
+        self.assertEqual(kerning.moves(dict(sha256="x", weight=700, bytes=b"no font"), "AV"), (0., 0.))
+
+    def test_a_line_too_wide_for_the_picture_is_made_smaller(self):
+        brush = captions_draw.Brush({**captions.STYLE, "size": 60}, 640, 360, captions_draw.COLORS, 1)
+        left, _, right, _ = brush.draw(["WAVE TODAY " * 8], None).getbbox()
+        self.assertTrue(560 < right - left < 602, (left, right))
+        self.assertAlmostEqual(left, 640 - right, delta=3)
 
     @unittest.skipUnless(FFMPEG, "needs Ducky's FFmpeg")
     def test_shown_captions_are_in_the_exported_picture_at_their_time(self):

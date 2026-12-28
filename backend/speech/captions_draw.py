@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..render import hooks
 from .captions import STYLE, faces, glyphs, pieces, wrap
+from .kerning import moves
 
 FOLDER = [None]  # api.local_dir (build sets it)
 KEEP = 3 * 86400  # seconds a drawn track stays on disk
@@ -41,7 +42,10 @@ def looks(rows, style):
 
 
 class Brush:
-    """Draws the lines of one style on strips of one size."""
+    """Draws the lines of one style on strips of one size, where the preview draws them (cpPaint in ui/captions.js).
+
+    Letters are drawn several times larger and then made small, and measured at a thousand pixels: at the size of a
+    caption the font library only knows whole pixels, for the size of the letters and for the way to the next one."""
 
     def __init__(self, style, width, height, colors, lines):
         from ..edit.export_fonts import decode_faces
@@ -51,24 +55,38 @@ class Brush:
         for look in [STYLE] * (faces(style) != faces(STYLE)) + [style]:  # the last one that has a letter draws it
             row = dict(family=look["font"], weight=look["weight"], style="normal", resource_ids=[f["id"] for f in faces(look)])
             self.faces += decode_faces(dict(fonts=[row]), dict(font=look["font"], weight=look["weight"]))
-        self.known, self.fonts = glyphs(style), {}
+        self.known, self.fonts, self.widths = glyphs(style), {}, {}
         self.size, self.outline = style["size"] * unit, style["outline"] * unit
-        self.leading, self.pad = self.size * 1.16, self.size * .32
+        self.fine = min(8, max(1, math.ceil(160 / self.size)))
         self.width = width
-        self.height = 2 * math.ceil((self.leading * lines + 2 * self.pad + 2 * self.outline) / 2)
-        self.top = int(min(height - self.height, max(0, round(style["y"] * height - self.height / 2))))
+        # As tall as the style's own number of lines, a caption never leaves the picture.
+        box = self.size * (1.16 * style["lines"] + .64) + 2 * self.outline
+        middle = min(height - box / 2, max(box / 2, style["y"] * height))
+        reach = self.size * (1.16 * lines + .64) / 2 + self.outline + 2
+        self.top = math.floor(middle - reach)
+        self.middle = middle - self.top
+        self.height = 2 * math.ceil((self.middle + reach) / 2)
         self.color, self.edge, self.hi = (_rgba(style[k], colors) for k in ("color", "outlineColor", "hi"))
         self.back = _rgba(style["bg"], colors) if style["bg"] else None
 
-    def runs(self, text):
-        from ..edit.export_fonts import line_runs, load_font
-        for part, face in line_runs(text, self.faces):
-            if face["id"] not in self.fonts:
-                self.fonts[face["id"]] = load_font(face, self.size)
-            yield part, self.fonts[face["id"]]
+    def font(self, face, size):
+        from ..edit.export_fonts import load_font
+        key = face["id"], max(1, round(size))
+        if key not in self.fonts:
+            self.fonts[key] = load_font(face, size)
+        return self.fonts[key]
 
-    def length(self, text):
-        return sum(font.getlength(part) for part, font in self.runs(text)) if text else 0.
+    def letters(self, text, size):
+        """[(letter, its font face, how far on the next one is)]"""
+        from ..edit.export_fonts import line_runs
+        for part, face in line_runs(text, self.faces):
+            for letter, move in zip(part, moves(face, part)):
+                if (letter, face["id"]) not in self.widths:
+                    self.widths[letter, face["id"]] = self.font(face, 1000).getlength(letter) / 1000
+                yield letter, face, (self.widths[letter, face["id"]] + move) * size
+
+    def length(self, text, size):
+        return sum(length for _, _, length in self.letters(text, size))
 
     def draw(self, lines, lit):
         from PIL import Image, ImageDraw
@@ -76,39 +94,46 @@ class Brush:
             lines = [line.upper() for line in lines]
         # A letter the font lacks is left out; imk_captions_check names it.
         lines = ["".join(c for c in line if c.isspace() or ord(c) in self.known) for line in lines]
-        widths = [self.length(line) for line in lines]
+        size = self.size
+        widths = [self.length(line, size) for line in lines]
         widest = max(widths, default=0)
         # Too wide for the picture: drawn smaller rather than cut off.
-        room = self.width * .94 - 2 * self.pad
-        if widest > room and self.size > 8:
-            keep = self.size, self.leading, self.fonts
-            self.size, self.leading, self.fonts = self.size * room / widest * .99, self.leading * room / widest, {}
-            try:
-                return self.draw(lines, lit)
-            finally:
-                self.size, self.leading, self.fonts = keep
-        image = Image.new("RGBA", (self.width, self.height), (*self.edge[:3], 0))
+        room = self.width * .94 - size * .64
+        if widest > room:
+            size *= room / widest * .99
+            widths = [self.length(line, size) for line in lines]
+            widest = max(widths)
+        strip = Image.new("RGBA", (self.width, self.height), (0, 0, 0, 0))
+        if not widest:
+            return strip
+        leading, pad, fine = size * 1.16, size * .32, self.fine
+        # Only the part with letters is drawn large.
+        left = max(0, math.floor(self.width / 2 - widest / 2 - pad - self.outline - 2))
+        image = Image.new("RGBA", ((self.width - 2 * left) * fine, self.height * fine), (*self.edge[:3], 0))
         pen = ImageDraw.Draw(image)
-        middle, top = self.width / 2, self.height / 2 - self.leading * len(lines) / 2
-        if self.back and widest:
-            pen.rounded_rectangle((middle - widest / 2 - self.pad, top - self.pad * .35, middle + widest / 2 + self.pad, top + self.leading * len(lines) + self.pad * .35),
-                                  radius=self.size * .16, fill=self.back)
+        middle, top = self.width / 2 - left, self.middle - leading * len(lines) / 2
+        if self.back:
+            a, b, c, d = (v * fine for v in (middle - widest / 2 - pad, top - pad * .35, middle + widest / 2 + pad, top + leading * len(lines) + pad * .35))
+            pen.rounded_rectangle((a, b, c - 1, d - 1), radius=size * .16 * fine, fill=self.back)
         number = 0
         for stroke in ([True, False] if self.outline else [False]):  # every outline under every letter
             number = 0
             for i, line in enumerate(lines):
-                x, y = middle - widths[i] / 2, top + self.leading * (i + .5) + self.size * .35
+                # A browser puts the line letters stand on at a whole pixel.
+                x, y = middle - widths[i] / 2, math.floor(top + leading * (i + .5) + size * .35 + .5)
                 for k, word in enumerate(line.split()):
                     color = self.hi if lit and lit[0] <= number <= lit[1] else self.color
-                    for part, font in self.runs(word):
+                    for letter, face, length in self.letters(word, size):
+                        font = self.font(face, size * fine)
                         if stroke:
-                            pen.text((x, y), part, font=font, anchor="ls", fill=self.edge, stroke_width=max(1, round(self.outline)), stroke_fill=self.edge)
+                            pen.text((x * fine, y * fine), letter, font=font, anchor="ls", fill=self.edge, stroke_width=max(1, round(self.outline * fine)), stroke_fill=self.edge)
                         else:
-                            pen.text((x, y), part, font=font, anchor="ls", fill=color)
-                        x += font.getlength(part)
-                    x += self.length(" ")
+                            pen.text((x * fine, y * fine), letter, font=font, anchor="ls", fill=color)
+                        x += length
+                    x += self.length(" ", size)
                     number += 1
-        return image
+        strip.paste(image.reduce(fine), (left, 0))
+        return strip
 
 
 def _folder(key):
@@ -144,7 +169,7 @@ def strips(seq, track, width, height, fps, origin, extent, colors):
         timeline.append((frames - at, None, None))
     palette = {**COLORS, **(colors or {})}
     count = max(len(lines) for _, lines, _ in timeline if lines)
-    key = hashlib.sha256(json.dumps([3, timeline, style, width, height, str(rate), palette], sort_keys=True).encode("utf-8")).hexdigest()[:32]
+    key = hashlib.sha256(json.dumps([4, timeline, style, width, height, str(rate), palette], sort_keys=True).encode("utf-8")).hexdigest()[:32]
     folder, brush = _folder(key), Brush(style, width, height, palette, count)
     ready = folder / "list.ffconcat"
     if ready.is_file():
