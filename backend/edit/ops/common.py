@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import hashlib
 import math
 
 from .. import anim as motion, migrate, timeline as tl
@@ -45,15 +46,41 @@ def clip_of(state, ident):
     return tl.unlocked(state, [ident])[0]
 
 
-def picked(state, p, ctx):
-    ids = p.get('clip_ids') or ([p['clip_id']] if p.get('clip_id') else ctx.get('selection', ctx.get('sel', [])))
+def picked(state, p, ctx, partners=False):
+    """The clips an edit is about; with partners also what is linked to or grouped with them, unless ``alone``."""
+    ids = list(p.get('clip_ids') or ([p['clip_id']] if p.get('clip_id') else ctx.get('selection', ctx.get('sel', []))))
     if not ids:
         raise ValueError('Select a clip first')
-    return tl.unlocked(state, list(ids))
+    return tl.unlocked(state, tl.together(state, ids) if partners and not p.get('alone') else ids)
+
+
+def mates(state, clip, p):
+    """The clip and what is linked to it (its sound), which is trimmed the same way unless ``alone``."""
+    return [clip] if p.get('alone') else tl.unlocked(state, tl.together(state, [clip['id']], groups=False))
+
+
+def nested_length(state, ident):
+    """Seconds a video of this project plays."""
+    return tl.duration(next((q for q in tl.sequence_list(state) if q['id'] == ident), {}))
+
+
+def reaches(state, ident, goal):
+    """Whether video ``ident`` is ``goal`` or has it inside, at any depth."""
+    videos, open_, seen = {q['id']: q for q in tl.sequence_list(state)}, [ident], set()
+    while open_:
+        now = open_.pop()
+        if now == goal:
+            return True
+        if now not in seen:
+            seen.add(now)
+            open_ += [c['seqId'] for c in videos.get(now, {}).get('clips') or [] if c.get('seqId')]
+    return False
 
 
 def bounded(state, clip):
-    """Whether the clip's source ends somewhere (a picture or a title does not)."""
+    """What the clip plays when that ends somewhere (a picture or a title does not), with its duration."""
+    if clip.get('kind') == 'seq':
+        return dict(kind='seq', duration=nested_length(state, clip.get('seqId')))
     m = tl.media(state, clip.get('mediaId'))
     return m if m and m.get('kind') in ('video', 'audio') else None
 
@@ -106,15 +133,20 @@ def later_keys(keys, offset):
     A curved step that is cut through is followed with short straight steps."""
     if not isinstance(keys, list) or not keys:
         return keys
-    known = motion.PROPS + ('t',)
+    # The values a key sets: x, scale… on a clip, the effect's own settings in an effect.
+    props = sorted({k for key in keys for k, v in key.items() if k != 't' and isinstance(v, (int, float)) and not isinstance(v, bool)})
+    known = {'t', *props}
+
+    def value(prop, at):
+        if prop in motion.PROPS:
+            return motion.value(keys, prop, at)
+        return motion.value([dict({k: v for k, v in key.items() if k not in props}, x=key[prop]) for key in keys if prop in key], 'x', at)
 
     def build(steps):
         rows = []
-        for prop in motion.PROPS:
+        for prop in props:
             points = [k for k in keys if prop in k]
-            if not points:
-                continue
-            rows.append({'t': 0, prop: round(motion.value(keys, prop, offset), 4)})
+            rows.append({'t': 0, prop: round(value(prop, offset), 4)})
             coming = [k for k in points if k['t'] > offset]
             for index, key in enumerate(coming):
                 how = {k: v for k, v in key.items() if k not in known}
@@ -124,7 +156,7 @@ def later_keys(keys, offset):
                     span = key['t'] - offset
                     for i in range(1, steps + 1):
                         at = span * i / (steps + 1)
-                        rows.append({'t': round(at, 4), prop: round(motion.value(keys, prop, offset + at), 4)})
+                        rows.append({'t': round(at, 4), prop: round(value(prop, offset + at), 4)})
                     how = {}
                 rows.append({'t': round(key['t'] - offset, 4), prop: key[prop], **how})
         merged = {}
@@ -153,6 +185,8 @@ def without_head(clip, by):
                 fx['end'] -= by
             if isinstance(fx.get('start'), (int, float)):
                 fx['start'] = max(0, fx['start'] - by)
+            if fx.get('anim'):
+                fx['anim'] = later_keys(fx['anim'], by)
             rows.append(fx)
         clip['fx'] = rows
 
@@ -167,6 +201,9 @@ def cut(clip, at, make_id):
     if a.get('transOut', 'none') != 'none':
         a['transOut'] = 'none'
     b.update({'id': make_id(), 'start': at, 'in': source, 'fadeIn': 0, 'trans': 'none'})
+    if clip.get('link'):
+        # Picture and sound cut at the same moment stay partners; the two halves are no longer linked.
+        b['link'] = hashlib.sha1(('%s@%d' % (clip['link'], round(at * 1000))).encode()).hexdigest()[:12]
     without_head(b, offset)
     return a, b
 
@@ -192,9 +229,13 @@ def carve(state, track, start, stop, make_id):
 
 def open_at(state, track, at, make_id):
     """Cut the clip that plays at ``at`` in two, so something fits in between."""
+    def plays(c):
+        return c['start'] < at - NEAR and tl.end(c) > at + NEAR
+    ids = tl.together(state, [c['id'] for c in state['clips'] if c['track'] == track and plays(c)], groups=False)
+    tl.unlocked(state, ids)
     clips = []
     for c in state['clips']:
-        inside = c['track'] == track and c['start'] < at - NEAR and tl.end(c) > at + NEAR
+        inside = c['id'] in ids and plays(c)
         clips.extend(cut(c, at, make_id) if inside else [c])
     state['clips'] = clips
 
@@ -217,9 +258,8 @@ def close_up(state, removed):
         tracks.setdefault(track, []).append((a, b))
     along = tl.synced(state) - set(tracks)
     whole = merged([(a, b) for _, a, b in removed])
-    for group, holes in [({t}, merged(rows)) for t, rows in tracks.items()] + ([(along, whole)] if along else []):
-        for a, b in reversed(holes):
-            tl.shift(state, group, b, a - b)
+    holes = {**{t: merged(rows) for t, rows in tracks.items()}, **{t: whole for t in along}}
+    tl.displace(state, lambda c: sum(a - b for a, b in holes.get(c['track'], ()) if b <= c['start'] + NEAR))
 
 
 def affected(before, after):

@@ -11,7 +11,10 @@ from . import fields
 from .presets import CLIP0, SK, CLIP_KEYS, EFFECTS, TRANS, FILTERS, TEXTP, ASPECTS, FONTS, BLENDS, lanes0, sequence0, OUTROS
 
 fields.register('edit',
-    clip=dict(group=fields.Field(''), link=fields.Field(''), seqId=fields.Field('')),
+    # group: selected and moved together. link: picture and its sound, trimmed together too. takes: other footage
+    # for the same place as [{mediaId, shift}], shift seconds from their common clock; take is the one that shows.
+    clip=dict(group=fields.Field(''), link=fields.Field(''), seqId=fields.Field(''),
+              takes=fields.Field([]), take=fields.Field(0, 0, 200)),
     lane=dict(solo=fields.Field(False), sync=fields.Field(False), name=fields.Field('', check=lambda v: v.strip()[:60]),
               height=fields.Field(0, 0, 240), color=fields.Field(''), bus=fields.Field('')))
 
@@ -75,11 +78,33 @@ def synced(state):
     """Tracks that move along when another one ripples; a locked one stays."""
     return {l['id'] for l in state['lanes'] if l.get('sync') and not l.get('lock')}
 
-def shift(state, tracks, start, by):
-    """Move every clip on these tracks that starts at ``start`` or later."""
+def displace(state, delta, skip=()):
+    """Move each clip by ``delta(clip)`` seconds; a clip linked to a moved one goes along."""
+    moves = {c['id']: delta(c) for c in state['clips'] if c['id'] not in skip}
+    links = {c['link']: moves[c['id']] for c in state['clips'] if c.get('link') and moves.get(c['id'])}
     for c in state['clips']:
-        if c['track'] in tracks and c['start'] >= start-1e-3:
+        by = moves.get(c['id'])
+        if by == 0 and c.get('link') in links:
+            if lane(state, c['track']).get('lock'):
+                raise ValueError('The linked clip is on a locked track')
+            by = links[c['link']]
+        if by:
             c['start'] = max(0, c['start']+by)
+
+def shift(state, tracks, start, by, skip=()):
+    """Move every clip on these tracks that starts at ``start`` or later."""
+    displace(state, lambda c: by if c['track'] in tracks and c['start'] >= start-1e-3 else 0, skip)
+
+def together(state, ids, groups=True):
+    """These clips and everything linked to or grouped with them, in timeline order."""
+    found = set(ids)
+    while True:
+        links = {c['link'] for c in state['clips'] if c['id'] in found and c.get('link')}
+        sets = {c['group'] for c in state['clips'] if groups and c['id'] in found and c.get('group')}
+        more = {c['id'] for c in state['clips'] if c.get('link') in links or c.get('group') in sets}
+        if more <= found:
+            return [i for i in ids] + [c['id'] for c in state['clips'] if c['id'] in found and c['id'] not in ids]
+        found |= more
 
 def free_at(state, clip, track_ids):
     for ident in track_ids:
@@ -154,6 +179,11 @@ def validate(state):
 def clip_patch(state, ident, patch):
     clips = unlocked(state, [ident])
     added = fields.known('clip')
+    if clips[0].get('kind') in ('seq', 'adjust') and isinstance(patch, dict):
+        free = {'start', 'in', 'out', 'group', 'link'} | ({'speed', 'volume', 'muted'} if clips[0]['kind'] == 'seq' else {'fx'})
+        if set(patch) - free:
+            raise ValueError('A nested video can be timed, sped up and made louder or quieter; change its look inside it'
+                             if clips[0]['kind'] == 'seq' else 'An adjustment clip carries effects (fx) only')
     if not isinstance(patch, dict) or set(patch)-CLIP_KEYS-added or set(patch)&{'id','mediaId','track','kind','seqId'}:
         raise ValueError('Unsupported clip patch')
     extra = {k: patch[k] for k in patch if k in added}
@@ -325,7 +355,7 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
                 out = min(out, o['in']+(following-o['start'])*o['speed'])
             delta = (out-o['out'])/o['speed']
             if ctx.get('ripple',False):
-                shift(dict(clips=[c for c in base if c['id'] != ident]), {o['track']}|synced(s), end(o), delta)
+                shift(dict(s,clips=base), {o['track']}|synced(s), end(o), delta, [ident])
             for c in base:
                 if c['id'] == ident:
                     c['out'] = out
@@ -343,7 +373,8 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         history = 'gesture'
         ui['snapX'] = edge
     elif action == 'move':
-        ids = p.get('clip_ids',sel)
+        asked = p.get('clip_ids',sel)
+        ids = asked if p.get('alone') else together(s,asked)
         orig = deepcopy(unlocked(s,ids))
         if not orig:
             raise ValueError('Select clips to move')
@@ -361,7 +392,7 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         if best:
             d += best[0]
         track = p.get('track')
-        if track and len(orig) != 1:
+        if track and len(asked) != 1:
             raise ValueError('Only one clip can move across tracks')
         if track in ('__top','__bottom'):
             new = new_lane(make_id)
@@ -372,7 +403,7 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         for c in s['clips']:
             if c['id'] in ids:
                 c['start']=max(0,c['start']+d)
-                if track:
+                if track and c['id'] in asked:
                     c['track']=track
         s['clips']=resolve(s['clips'])
         tidy(s)
@@ -383,6 +414,8 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         ids=p.get('clip_ids',sel)
         if not ids:
             ids=[c['id'] for c in s['clips'] if not lane(s,c['track']).get('lock') and c['start']<t<end(c)]
+        elif not p.get('alone'):
+            ids=together(s,ids,groups=False)
         targets=unlocked(s,ids)
         hit={c['id'] for c in targets if t>c['start']+.03 and t<end(c)-.03}
         if not hit:
@@ -398,6 +431,8 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         sel=[]
     elif action == 'delete':
         ids=p.get('clip_ids',sel)
+        if not p.get('alone'):
+            ids=together(s,ids)
         removed=unlocked(s,ids)
         s['clips']=[c for c in s['clips'] if c['id'] not in ids]
         if p.get('ripple',ctx.get('ripple',False)):
@@ -407,14 +442,19 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         tidy(s)
         sel=[]
     elif action == 'duplicate':
-        orig=unlocked(s,p.get('clip_ids',sel))
+        ids=p.get('clip_ids',sel)
+        orig=unlocked(s,ids if p.get('alone') else together(s,ids))
         if not orig:
             raise ValueError('Select clips to duplicate')
+        fresh={}
         offset=max(end(c) for c in orig)-min(c['start'] for c in orig)
         clones=[]
         for c in orig:
             n=deepcopy(c)
             n.update(id=make_id(),start=c['start']+offset)
+            for k in ('group','link'):
+                if n.get(k):
+                    n[k]=fresh.setdefault((k,n[k]),make_id())
             clones.append(n)
         s['clips']=resolve(s['clips']+clones)
         sel=[c['id'] for c in clones]
@@ -593,6 +633,9 @@ def sequence_action(video, action, payload=None, make_id=uid):
     elif action=='delete':
         if len(sequences)<2:
             return dict(state=v,resetHistory=False,changed=False)
+        users=[x.get('name','') for x in sequences if x['id']!=ident and any(c.get('seqId')==ident for c in x.get('clips') or [])]
+        if users:
+            raise ValueError('This video plays inside '+', '.join(users[:3])+'; take it out there first')
         sequences=[x for x in sequences if x['id']!=ident]
         if ident==v.get('seqCur'):
             v=load_sequence(v,sequences,sequences[0])

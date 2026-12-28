@@ -6,10 +6,11 @@ from copy import deepcopy
 import inspect
 
 from .. import timeline as tl
-from . import assemble, trim
+from . import align, assemble, structure, trim
 from .common import affected
+from .resolve import resolved
 
-OPS = {**trim.OPS, **assemble.OPS}
+OPS = {**trim.OPS, **assemble.OPS, **structure.OPS}
 
 
 def catalog():
@@ -40,7 +41,8 @@ def build(api, core, actions):
     def imk_edit_ops(project_id: str = '', sequence_id: str = '', action: str = '', payload: dict = None,
                      context: dict = None, expected_revision: int = None, origin_id: str = '', dry_run: bool = False):
         """Precise edits: ripple, ripple_to, roll, slip, slide, insert, overwrite, append, replace, fit, lift,
-        extract, paste_attributes, freeze. Without an action it lists what each one takes. Amounts are seconds
+        extract, paste_attributes, freeze, group, ungroup, link, unlink, detach_sound, resync, nest, adjustment,
+        add_take, take, multicam. Linked picture and sound change together unless alone is true. Without an action it lists what each one takes. Amounts are seconds
         (delta) or whole frames with fps. Returns the changed ranges, the length before and after, and limited
         when the footage ended first. dry_run shows that without saving. Undo with imk_timeline_undo."""
         if not action:
@@ -64,4 +66,19 @@ def build(api, core, actions):
         except (ValueError, KeyError, TypeError, ZeroDivisionError) as exc:
             return dict(ok=False, code='invalid_edit', error=str(exc))
 
-    return dict(imk_edit_ops=imk_edit_ops, **migrate.build(api, core, actions))
+    def imk_edit_resolved(project_id: str = '', sequence_id: str = ''):
+        """A video as the export draws it: nested videos opened, adjustment clips as effects of what is below,
+        detached sound on hidden tracks."""
+        try:
+            project = core.get_project(core.safe_id(project_id))
+            if project is None:
+                return dict(ok=False, code='not_found', error='Project not found.')
+            seq = resolved(project['video'], sequence_id or project['video'].get('seqCur'))
+            if seq is None:
+                return dict(ok=False, code='not_found', error='Video not found.')
+            return dict(ok=True, item=seq, revision=project['revision'], duration=tl.duration(seq))
+        except ValueError as exc:
+            return dict(ok=False, code='invalid_edit', error=str(exc))
+    imk_edit_resolved.panel_only = True
+
+    return dict(imk_edit_ops=imk_edit_ops, imk_edit_resolved=imk_edit_resolved, **align.build(api, core), **migrate.build(api, core, actions))

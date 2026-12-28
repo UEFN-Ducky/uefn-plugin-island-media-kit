@@ -1,21 +1,30 @@
 """Putting footage in and taking it out: insert, overwrite, append, replace, fit to fill, lift, extract,
-paste attributes and freeze."""
+paste attributes and freeze. Where footage goes in, ``sequence_id`` puts another video of the project there."""
 from __future__ import annotations
 
 from copy import deepcopy
 
 from .. import anim as motion, fields, timeline as tl
 from ..presets import CLIP0, PROPERTY_LIMITS
-from .common import (amount, bounded, carve, clip_of, close_up, cut, fps_of, open_at, picked, plain)
+from .common import NEAR, bounded, carve, clip_of, close_up, fps_of, mates, nested_length, open_at, picked, plain, reaches
 
 SOUND = {'volume', 'muted', 'fadeIn', 'fadeOut', 'gainDb', 'pan', 'inserts', 'fadeInCurve', 'fadeOutCurve'}
 TITLE = ('font', 'weight', 'size', 'color', 'outline', 'outlineColor', 'bg', 'align', 'ty', 'glow',
          'tanim', 'gradient', 'tracking', 'leading', 'shadows')
 # What belongs to one clip's place, footage or timing and is never pasted onto another.
-OWN = {'speed', 'group', 'link', 'seqId', 'takes', 'rev', 'ramp', 'hold', 'sampling', 'stab', 'track', *TITLE}
+OWN = {'speed', 'group', 'link', 'seqId', 'takes', 'take', 'rev', 'ramp', 'hold', 'sampling', 'stab', 'track', *TITLE}
 
 
 def _source(s, p):
+    if p.get('sequence_id'):
+        if p['sequence_id'] not in {q['id'] for q in s.get('seqs') or []}:
+            raise ValueError('Unknown video')
+        if reaches(s, p['sequence_id'], s.get('seqCur')):
+            raise ValueError('That video has this one inside it already, so it would never end')
+        length = nested_length(s, p['sequence_id'])
+        if length <= 0:
+            raise ValueError('That video is empty')
+        return dict(id=None, kind='seq', duration=length, seqId=p['sequence_id'])
     m = tl.media(s, p.get('media_id'))
     if m is None:
         raise ValueError('Unknown media')
@@ -41,7 +50,7 @@ def _track(s, p, m, make_id):
 def _piece(s, p, ctx, make_id):
     """The new clip from any three of: source in, source out, start on the timeline (at), end there (until)."""
     m = _source(s, p)
-    timed = m['kind'] in ('video', 'audio')
+    timed = m['kind'] in ('video', 'audio', 'seq')
     a, b, at, until = (tl.number(p[k], k) if p.get(k) is not None else None for k in ('in', 'out', 'at', 'until'))
     if at is None and not (until is not None and a is not None and b is not None):
         at = tl.number(ctx.get('tNow', 0), 'tNow')
@@ -63,6 +72,8 @@ def _piece(s, p, ctx, make_id):
         raise ValueError('That part is not in the footage')
     c = deepcopy(CLIP0)
     c.update({'id': make_id(), 'mediaId': m['id'], 'start': at, 'in': a, 'out': b, 'track': _track(s, p, m, make_id)})
+    if m['kind'] == 'seq':
+        c.update(kind='seq', seqId=m['seqId'])
     return c
 
 
@@ -96,8 +107,8 @@ def append(s, p, ctx, make_id):
 
 
 def _swap(s, c, m):
-    if tl.kind(s, c) == 'text' or c.get('seqId') or not c.get('mediaId'):
-        raise ValueError('Only footage can be replaced')
+    if not c.get('mediaId') or m['kind'] == 'seq':
+        raise ValueError('Only footage can be replaced with footage')
     if (tl.kind(s, c) == 'audio') != (m['kind'] == 'audio'):
         raise ValueError('Replace picture with picture and sound with sound')
     c['mediaId'] = m['id']
@@ -133,18 +144,21 @@ def fit(s, p, ctx, make_id):
     speed, (low, high) = (b - a) / room, PROPERTY_LIMITS['speed']
     if not low <= speed <= high:
         raise ValueError('That needs a speed of %.2f; it goes from %s to %s' % (speed, low, high))
+    # Its own sound changes speed with it.
+    rows = [c] if fresh else [plain(x) for x in mates(s, c, p) if (x.get('mediaId'), x['in'], x['out']) == (c['mediaId'], c['in'], c['out'])]
     if fresh:
         _swap(s, c, m)
     old = tl.end(c)
-    c.update({'in': a, 'out': b, 'speed': speed})
-    tl.shift(dict(clips=[x for x in s['clips'] if x['id'] != c['id']]), {c['track']} | tl.synced(s), old, tl.end(c) - old)
+    for x in rows:
+        x.update({'in': a, 'out': b, 'speed': speed})
+    tl.shift(s, {x['track'] for x in rows} | tl.synced(s), old, tl.end(c) - old, [x['id'] for x in rows])
     return [c['id']], dict(speed=speed)
 
 
 def _take(s, p, ctx, make_id):
     """Remove clips, or a stretch of time, and return the holes [(track, start, stop)]."""
     if p.get('start') is None and p.get('stop') is None:
-        rows = picked(s, p, ctx)
+        rows = picked(s, p, ctx, partners=True)
         ids = {c['id'] for c in rows}
         s['clips'] = [c for c in s['clips'] if c['id'] not in ids]
         return [(c['track'], c['start'], tl.end(c)) for c in rows]
@@ -216,17 +230,13 @@ def freeze(s, p, ctx, make_id):
         raise ValueError('Move the playhead over the clip')
     if 'hold' not in fields.known('clip'):
         raise ValueError('Freezing is not in this build')
-    s['clips'] = [x for x in s['clips'] if x['id'] != c['id']]
+    if at > c['start'] + NEAR:
+        open_at(s, c['track'], at, make_id)
+        c = next(x for x in s['clips'] if x['track'] == c['track'] and x['start'] == at)
     still = deepcopy(c)
-    parts = [still]
-    if at > c['start'] + 1e-3:
-        before, after = cut(c, at, make_id)
-        still = deepcopy(after)
-        parts = [before, still, after]
-    else:
-        parts = [still, c]
-        c.update(fadeIn=0, trans='none')
-    frame = min(float(c['speed'] / fps_of(p, ctx)), c['out'] - still['in'])
+    still.pop('link', None)
+    c.update(fadeIn=0, trans='none')
+    frame = min(float(c['speed'] / fps_of(p, ctx)), c['out'] - c['in'])
     still.update({'id': make_id(), 'out': still['in'] + frame, 'fadeOut': 0, 'transOut': 'none', 'muted': True})
     if still.get('anim'):
         now = {prop: motion.value(still['anim'], prop, 0) for prop in motion.PROPS if any(prop in k for k in still['anim'])}
@@ -234,8 +244,7 @@ def freeze(s, p, ctx, make_id):
     fields.apply('clip', still, dict(hold=hold))
     grown = tl.length(still)
     tl.shift(s, {c['track']} | tl.synced(s), at, grown)
-    parts[-1]['start'] += grown
-    s['clips'] += parts
+    s['clips'].append(still)
     return [still['id']], dict(length=grown)
 
 

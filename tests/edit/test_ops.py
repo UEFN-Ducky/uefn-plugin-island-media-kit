@@ -1,14 +1,24 @@
 """The precise edits: lengths stay right, footage limits hold, locked tracks refuse, everything undoes."""
 import copy
+import glob
 import itertools
+import os
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from backend import contracts, edit, media, render
+from backend import contracts, edit, effects, media, render  # noqa: F401  (effects registers clip.fx)
 from backend.contracts.acceptance import Fixture
 from backend.edit import anim, fields, ops, timeline as tl
-from backend.edit.ops import common
+from backend.edit.ops import align, common
 from backend.render import hooks
+from backend.render.graph import compile_graph
+from backend.render.spec import make_request
+
+FFMPEG = next(iter(sorted(glob.glob(os.path.join(os.environ.get("LOCALAPPDATA", ""), "UEFN-Ducky", "tools", "ffmpeg", "*", "ffmpeg.exe")))), "")
+HIDDEN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def clip(ident, track, start, a, b, **more):
@@ -220,6 +230,273 @@ class AssembleTests(Ops):
             hooks._clocks[:] = keep
             fields.TABLES["clip"].clear()
             fields.TABLES["clip"].update(table)
+
+
+class LinkTests(Ops):
+    def setUp(self):
+        super().setUp()
+        self.s["clips"] = self.s["clips"][:3]
+        self.s = self.do("detach_sound", clip_id="b")
+        self.sound = self.info["sound"]
+
+    def places(self, s):
+        return [(round(c["start"], 4), round(tl.end(c), 4), round(c["in"], 4)) for c in (of(s, "b"), of(s, self.sound))]
+
+    def test_detached_sound_is_a_partner(self):
+        b, sound = of(self.s, "b"), of(self.s, self.sound)
+        self.assertTrue(b["muted"] and not sound["muted"] and b["link"] == sound["link"])
+        self.assertEqual((sound["kind"], sound["track"], self.places(self.s)), ("audio", "A1", [(4, 8, 10), (4, 8, 10)]))
+        with self.assertRaisesRegex(ValueError, "is off"):
+            self.do("detach_sound", clip_id="b")
+
+    def test_every_edit_keeps_picture_and_sound_together(self):
+        for action, args in (("ripple", dict(clip_id="b", edge="in", delta=1)), ("ripple", dict(clip_id="b", edge="out", delta=-1)), ("roll", dict(clip_id="b", delta=1)),
+                             ("slip", dict(clip_id="b", delta=2)), ("slide", dict(clip_id="b", delta=1)), ("fit", dict(clip_id="b", length=2)),
+                             ("insert", dict(media_id="w", at=2)), ("extract", dict(clip_ids=["a"])), ("ripple", dict(clip_id="a", delta=-1))):
+            with self.subTest(action=action, args=args):
+                s = self.do(action, **args)
+                self.assertNotEqual(self.places(s), self.places(self.s))
+                self.assertEqual(*self.places(s))
+        s = self.do("move", ctx=dict(snap=False), clip_ids=["b"], delta=20)
+        self.assertEqual(self.places(s), [(24, 28, 10)] * 2)
+        self.assertEqual(len(self.do("delete", clip_ids=["b"])["clips"]), 2)
+
+    def test_a_cut_makes_two_pairs(self):
+        for s in (self.do("split", clip_ids=["b"], time=5), self.do("insert", media_id="w", at=5)):
+            links = {}
+            for c in s["clips"]:
+                if c.get("link"):
+                    links.setdefault(c["link"], []).append((round(c["start"], 4), round(tl.end(c), 4)))
+            self.assertEqual(len(links), 2)
+            for pair in links.values():
+                self.assertEqual(len(pair), 2)
+                self.assertEqual(pair[0], pair[1])
+
+    def test_alone_gives_a_j_cut_and_resync_undoes_a_slip(self):
+        s = self.do("ripple", clip_id=self.sound, edge="out", delta=1, alone=True)
+        self.assertEqual([p[:2] for p in self.places(s)], [(4, 8), (4, 9)])
+        s = self.do("move", ctx=dict(snap=False), clip_ids=[self.sound], delta=.3, alone=True)
+        self.assertEqual(*self.places(self.do("resync", s, clip_id="b")))
+        self.assertAlmostEqual(self.info["moved"], .3)
+
+    def test_a_locked_sound_track_refuses(self):
+        tl.lane(self.s, "A1")["lock"] = True
+        for action, args in (("ripple", dict(clip_id="b", delta=-1)), ("ripple", dict(clip_id="a", delta=-1)), ("extract", dict(clip_ids=["b"])), ("insert", dict(media_id="w", at=5))):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "locked"):
+                self.do(action, **args)
+
+    def test_unlink_group_and_copy(self):
+        s = self.do("unlink", clip_ids=["b"])
+        self.assertFalse(any("link" in c for c in s["clips"]))
+        s = self.do("group", clip_ids=["a", "c"])
+        moved = self.do("move", s, ctx=dict(snap=False), clip_ids=["a"], delta=30)
+        self.assertEqual((of(moved, "a")["start"], of(moved, "c")["start"]), (30, 38))
+        copied = self.do("duplicate", s, clip_ids=["a"])
+        self.assertEqual(sorted(sum(c.get("group") == g for c in copied["clips"]) for g in {c["group"] for c in copied["clips"] if c.get("group")}), [2, 2])
+        self.assertFalse(any("group" in c for c in self.do("ungroup", s, clip_ids=["a"])["clips"]))
+
+
+class TakeTests(Ops):
+    def test_takes_keep_place_and_follow_trims(self):
+        s = self.do("add_take", clip_id="b", media_id="w", **{"in": 1})
+        self.assertEqual((of(s, "b")["mediaId"], of(s, "b")["in"], spans(s)), ("w", 1, spans(self.s)))
+        s = self.do("ripple", s, clip_id="b", edge="in", delta=1)
+        s = self.do("take", s, clip_id="b", index=0)
+        self.assertEqual((of(s, "b")["mediaId"], of(s, "b")["in"], of(s, "b")["out"]), ("v", 11, 14))
+        with self.assertRaisesRegex(ValueError, "does not cover"):
+            self.do("add_take", clip_id="b", media_id="w", **{"in": 5})
+
+    def test_multicam_cuts_and_changes_camera(self):
+        self.s["media"] += [dict(id="x", kind="video", duration=20)]
+        s = self.do("multicam", angles=[dict(media_id="v", offset=0), dict(media_id="x", offset=2.5)], start=0, stop=9, sound="v",
+                    cuts=[dict(at=3, media_id="x"), dict(at=6, media_id="v")])
+        rows = sorted((c for c in s["clips"] if c["track"] == "V1" and c["start"] < 9), key=lambda c: c["start"])
+        self.assertEqual([(c["mediaId"], c["start"], c["in"], c["out"], c["muted"]) for c in rows], [("v", 0, 0, 3, True), ("x", 3, .5, 3.5, True), ("v", 6, 6, 9, True)])
+        sound = of(s, self.info["sound"])
+        self.assertEqual((sound["mediaId"], sound["start"], sound["in"], sound["out"], sound["kind"]), ("v", 0, 0, 9, "audio"))
+        s = self.do("take", s, clip_id=rows[2]["id"], index=1)
+        self.assertEqual((of(s, rows[2]["id"])["mediaId"], of(s, rows[2]["id"])["in"]), ("x", 3.5))
+        with self.assertRaisesRegex(ValueError, "Camera 2 does not cover"):
+            self.do("multicam", angles=[dict(media_id="v"), dict(media_id="x", offset=2.5)], start=0, stop=9, cuts=[dict(at=1, media_id="x")])
+
+
+class NestTests(Ops):
+    def video(self):
+        """main (current): a, b, c. intro: a title over a 4 s clip played at double speed, with music."""
+        intro = [dict(clip("i1", "M", 0, 0, 4), speed=2), clip("i2", "M", 2, 10, 12, fadeIn=1), dict(clip("it", "T", 1, 0, 2, media=None), kind="text", text="Intro"),
+                 clip("im", "S", 0, 0, 4, media="m", volume=.5)]
+        s = state()
+        s["clips"] = s["clips"][:3]
+        s.update(seqCur="main", exports={}, seqs=[
+            dict({k: copy.deepcopy(s[k]) for k in tl.SK}, id="main", name="Main"),
+            dict({k: copy.deepcopy(s[k]) for k in tl.SK}, id="intro", name="Intro", clips=intro, lanes=[dict(id="T"), dict(id="M", main=True), dict(id="S")]),
+            dict({k: copy.deepcopy(s[k]) for k in tl.SK}, id="other", name="Other")])
+        return s
+
+    def flat(self, s, ident="main"):
+        seq = ops.resolved(s, ident)
+        self.assertFalse(any(c.get("kind") in ("seq", "adjust", "audio") for c in seq["clips"]))
+        return seq, {c["id"].split(".")[-1]: c for c in seq["clips"]}
+
+    def test_an_ordinary_video_is_unchanged(self):
+        s = self.video()
+        self.assertEqual(ops.resolved(s, "other"), s["seqs"][2])
+        self.assertIsNone(ops.resolved(s, "gone"))
+
+    def test_an_intro_in_front(self):
+        s = self.do("insert", self.video(), sequence_id="intro", at=0)
+        self.assertEqual([r[1:] for r in spans(s)], [(0, 4), (4, 8), (8, 12), (12, 16)])
+        seq, by = self.flat(s)
+        self.assertEqual([(by[k]["start"], round(tl.end(by[k]), 6)) for k in ("i1", "i2", "it", "im", "a")], [(0, 2), (2, 4), (1, 3), (0, 4), (4, 8)])
+        self.assertEqual(by["i1"]["track"], "V1")
+        order = [l["id"] for l in seq["lanes"]]
+        self.assertLess(order.index(by["it"]["track"]), order.index("V1"))
+        self.assertGreater(order.index(by["im"]["track"]), order.index("V1"))
+
+    def test_trimmed_faster_and_quieter(self):
+        s = self.do("insert", self.video(), sequence_id="intro", at=0, **{"in": 1, "out": 3})
+        ident = next(c["id"] for c in s["clips"] if c.get("seqId"))
+        tl.clip_patch(s, ident, dict(speed=2, volume=.5))
+        _, by = self.flat(s)
+        self.assertEqual((by["i1"]["start"], by["i1"]["in"], by["i1"]["out"], by["i1"]["speed"]), (0, 2, 4, 4))
+        self.assertEqual((by["i2"]["start"], by["i2"]["fadeIn"], by["i2"]["out"], by["im"]["volume"]), (.5, .5, 11, .25))
+        self.assertAlmostEqual(max(tl.end(by[k]) for k in ("i1", "i2", "it", "im")), 1)
+        with self.assertRaisesRegex(ValueError, "nested video"):
+            tl.clip_patch(s, ident, dict(rot=5))
+
+    def test_limits_come_from_the_nested_video(self):
+        s = self.do("insert", self.video(), sequence_id="intro", at=0, out=2)
+        ident = next(c["id"] for c in s["clips"] if c.get("seqId"))
+        s = self.do("ripple", s, clip_id=ident, delta=99)
+        self.assertEqual(self.info["applied"], 2)
+
+    def test_no_video_inside_itself(self):
+        with self.assertRaisesRegex(ValueError, "never end"):
+            self.do("insert", self.video(), sequence_id="main", at=0)
+        s = self.video()
+        s["seqs"][1]["clips"].append(dict(clip("deep", "M", 4, 0, 4, media=None), kind="seq", seqId="main"))
+        with self.assertRaisesRegex(ValueError, "never end"):
+            self.do("insert", s, sequence_id="intro", at=0)
+        s["clips"].append(dict(clip("loop", "V1", 12, 0, 4, media=None), kind="seq", seqId="intro"))
+        with self.assertRaisesRegex(ValueError, "itself inside"):
+            ops.resolved(s, "main")
+
+    def test_another_shape_and_a_video_in_use_are_refused(self):
+        s = self.do("insert", self.video(), sequence_id="intro", at=0)
+        with self.assertRaisesRegex(ValueError, "plays inside Main"):
+            tl.sequence_action(s, "delete", dict(sequence_id="intro"))
+        s["seqs"][1]["aspect"] = "9:16"
+        with self.assertRaisesRegex(ValueError, "another shape"):
+            ops.resolved(s, "main")
+
+    def test_nesting_clips_changes_nothing_you_see(self):
+        s = self.video()
+        s["clips"] += [clip("music", "A1", 4, 0, 5, media="m"), dict(clip("title", "T1", 5, 0, 2, media=None), kind="text", text="Hi")]
+        nested = self.do("nest", s, clip_ids=["b", "c", "music", "title"], name="Middle")
+        self.assertEqual([r[1:] for r in spans(nested)], [(0, 4), (4, 12)])
+        self.assertEqual(nested["seqs"][-1]["name"], "Middle")
+        look = lambda rows: sorted((c["mediaId"] or c["text"], round(c["start"], 4), round(tl.end(c), 4), c["in"], c["volume"]) for c in rows)
+        self.assertEqual(look(ops.resolved(nested, "main")["clips"]), look(s["clips"]))
+        with self.assertRaisesRegex(ValueError, "in between"):
+            self.do("nest", s, clip_ids=["a", "c"])
+
+    def test_adjustment_reaches_only_what_is_below_and_in_time(self):
+        s = self.video()
+        s = self.do("place_text", s, preset_id="title", time=0)
+        s = self.do("adjustment", s, start=3, stop=6, track="T1", fx=[dict(id="glow", params=dict(radius=2), anim=[dict(t=0, mix=0), dict(t=3, mix=1)]), dict(id="flash", start=.5, end=.7)])
+        _, by = self.flat(s)
+        a, b = by["a"]["fx"], by["b"]["fx"]
+        self.assertEqual((a[0]["start"], a[0]["end"], a[0]["anim"]), (3, 4, [dict(t=3, mix=0), dict(t=6, mix=1)]))
+        self.assertEqual((a[1]["start"], round(a[1]["end"], 6)), (3.5, 3.7))
+        self.assertEqual((b[0].get("start"), b[0]["end"], len(b)), (None, 2, 1))
+        self.assertAlmostEqual(b[0]["anim"][0]["mix"], 1 / 3, places=3)
+        self.assertNotIn("fx", by["c"])
+
+    def test_adjustment_inside_a_nested_video_stays_there(self):
+        s = self.video()
+        s["seqs"][1]["clips"].append(dict(clip("adj", "T", 3, 0, 1, media=None), kind="adjust", fx=[dict(id="glow")]))
+        s = self.do("insert", s, sequence_id="intro", at=0, track="T1")
+        _, by = self.flat(s)
+        self.assertTrue(by["i2"]["fx"])
+        self.assertNotIn("fx", by["a"])
+
+    def test_detached_sound_plays_without_a_picture(self):
+        s = self.do("detach_sound", self.video(), clip_id="b")
+        seq, _ = self.flat(s)
+        sound = next(c for c in seq["clips"] if c["id"] == self.info["sound"])
+        lane = tl.lane(seq, sound["track"])
+        self.assertEqual((lane["hide"], lane.get("mute", False), sound["mediaId"]), (True, False, "v"))
+
+    @unittest.skipUnless(FFMPEG, "needs Ducky's FFmpeg")
+    def test_the_export_plays_it(self):
+        """FFmpeg renders it: red and green are the nested intro, blue follows; its detached sound is heard, not seen."""
+        s = self.video()
+        s["seqs"][1].update(clips=[clip("i1", "M", 0, 0, 1, media="red"), clip("i2", "M", 1, 0, 1, media="green")], lanes=[dict(id="M", main=True)])
+        s.update(clips=[clip("own", "V1", 0, 0, 1, media="blue")], lanes=[dict(id="V1", main=True)],
+                 media=[dict(id=n, asset_ref=n, kind="video", duration=2, w=320, h=180, fps="30", has_audio=True) for n in ("red", "green", "blue")])
+        s = self.do("insert", s, sequence_id="intro", at=0)
+        s = self.do("detach_sound", s, clip_id="own")
+        seq = ops.resolved(s, "main")
+        request = make_request(dict(id="p", revision=1, video=dict(media=s["media"], seqs=[seq], seqCur=None)), "main", "webm")
+        self.assertEqual(request["range"]["duration"], 3)
+        with tempfile.TemporaryDirectory() as folder:
+            paths = {}
+            for name, hertz in (("red", 300), ("green", 300), ("blue", 300)):
+                paths[name] = str(Path(folder) / (name + ".mp4"))
+                subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=%s:s=320x180:r=30:d=2" % name, "-f", "lavfi", "-i", "sine=%d:d=2" % hertz,
+                                "-c:v", "mpeg4", "-q:v", "2", "-c:a", "aac", paths[name]], check=True, creationflags=HIDDEN)
+            plan = compile_graph(request, paths)
+            sound = Path(folder) / "sound.raw"
+            done = subprocess.run([FFMPEG, "-v", "error", *plan["input_arguments"], "-filter_complex", plan["filter_complex"].replace("[vout]", "[big]") + ";[big]fps=2,scale=1:1,format=rgb24[vout]",
+                                   "-map", "[vout]", "-f", "rawvideo", "-", "-map", "[aout]", "-ac", "1", "-ar", "8000", "-f", "s16le", str(sound)], capture_output=True, creationflags=HIDDEN)
+            self.assertEqual(done.returncode, 0, done.stderr[-600:])
+            from array import array
+            heard = array("h", sound.read_bytes())
+        colors = [max(range(3), key=lambda k: done.stdout[i + k]) for i in range(0, len(done.stdout), 3)]
+        self.assertEqual(colors, [0, 0, 1, 1, 2, 2])
+        for second in range(3):
+            self.assertGreater(max(heard[second * 8000 + 2000:second * 8000 + 6000]), 500)
+
+
+class AlignTests(unittest.TestCase):
+    def curve(self, seconds, seed):
+        import random
+        rng, out, level = random.Random(seed), [], .01
+        for _ in range(int(seconds * align.RATE)):
+            level = level * .97 + (rng.random() * .6 if rng.random() < .01 else 0) + .0003
+            out.append(level)
+        return out
+
+    def test_finds_the_start_of_the_second_recording(self):
+        scene = self.curve(60, 1)
+        for lead in (0, 3.215, 17.5):
+            cut = int(lead * align.RATE)
+            quieter = [v * .2 + .0005 for v in scene[cut:cut + 35 * align.RATE]]
+            found = align.offset(scene, quieter)
+            self.assertAlmostEqual(found["offset"], lead, delta=.011)
+            self.assertGreater(found["confidence"], .5)
+            self.assertAlmostEqual(align.offset(quieter, scene)["offset"], -lead, delta=.011)
+
+    @unittest.skipUnless(FFMPEG, "needs Ducky's FFmpeg")
+    def test_reads_real_files(self):
+        beats = "+".join("between(t,%s,%s)" % (at, at + .08) for at in (1.1, 2.7, 3.05, 5.6, 7.9, 8.3, 11.2, 13.9, 14.4))
+        with tempfile.TemporaryDirectory() as folder:
+            whole, late = Path(folder) / "a.wav", Path(folder) / "b.m4a"
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "aevalsrc='(%s)*sin(2*PI*500*t)+0.01*sin(2*PI*200*t)':d=16:s=48000" % beats, str(whole)], check=True, creationflags=HIDDEN)
+            subprocess.run([FFMPEG, "-v", "error", "-ss", "2.4", "-i", str(whole), "-af", "volume=0.3", "-c:a", "aac", str(late)], check=True, creationflags=HIDDEN)
+            found = align.offset(align.loudness(FFMPEG, whole, HIDDEN), align.loudness(FFMPEG, late, HIDDEN))
+        self.assertAlmostEqual(found["offset"], 2.4, delta=.03)
+
+    def test_says_when_it_can_not_tell(self):
+        found = align.offset(self.curve(40, 1), self.curve(40, 2))
+        self.assertTrue(found["offset"] is None or found["confidence"] < .5, found)
+        self.assertIsNone(align.offset([.001] * 4000, [.001] * 4000)["offset"])
+
+    def test_measures_drift(self):
+        scene = self.curve(200, 3)
+        slow = [scene[int(i * 1.0005)] for i in range(int(len(scene) / 1.0005))]
+        found = align.offset(scene, slow)
+        self.assertAlmostEqual(abs(found["drift"]), .1, delta=.03)
 
 
 class CurveTests(Ops):
