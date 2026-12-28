@@ -36,7 +36,7 @@ class Artwork(unittest.TestCase):
         self.assertEqual([r["id"] for r in rows], ["logo_contrast_landscape"])
 
     def test_panel_and_backend_show_the_same_rules_in_the_same_order(self):
-        text = (ROOT / "ui" / "logic.js").read_text(encoding="utf-8")
+        text = (ROOT / "ui" / "editor" / "model.js").read_text(encoding="utf-8")
         block = re.search(r"const POLICY=\[(.*?)\];", text, re.S).group(1)
         block = re.sub(r"^\s*//.*$", "", block, flags=re.M)
         self.assertEqual(re.findall(r"'([^']*)'", block), spec.POLICY)

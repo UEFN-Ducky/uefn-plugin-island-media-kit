@@ -2,7 +2,8 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 root = Path(__file__).resolve().parents[2]
-logic = (root / "ui/logic.js").read_text(encoding="utf-8")
+order = ["ext.js", *("editor/%s.js" % n for n in ("model", "history", "artwork", "library", "preview", "timeline", "inspector", "view")), "logic.js"]
+logic = "\n;\n".join((root / "ui" / f).read_text(encoding="utf-8") for f in order)
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True, channel='msedge')
     page = browser.new_page()

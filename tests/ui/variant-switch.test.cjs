@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('assert');
 // Switching artwork variant A/B must be instant: the other variant's images already came with the
 // project, so the swap happens from memory and only the server record follows (queued, quiet).
-const code=fs.readFileSync(path.join(__dirname,'..','..','ui','logic.js'),'utf8');
+const code=require('./panel-code.cjs').editor();
 class RC{constructor(p){this.props=p||{};this.state={}}setState(u,cb){const v=typeof u==='function'?u(this.state):u;this.state={...this.state,...v};cb&&cb()}}
 const calls=[];
 const ctx={console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,clearInterval(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance:{now:()=>0},URL:{createObjectURL:()=>'blob:x'},

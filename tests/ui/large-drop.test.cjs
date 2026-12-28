@@ -1,5 +1,5 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const source=fs.readFileSync(__dirname+'/../../ui/logic.js','utf8');
+const source=require('./panel-code.cjs').editor();
 const method=source.slice(source.indexOf('async importFiles('),source.indexOf('  onPickMedia='));
 let picks=0,placements=[],probes=0;const row={id:'linked',kind:'video',duration:2,source_kind:'linked'};
 const ctx={IMK:{media:{pick:async()=>{picks++;return row}}}};

@@ -2,7 +2,7 @@ const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('ass
 // Follow in a UEFN Ducky live group: the host's screen comes as the window event ducky-live-goto
 // (detail.view = their data-live-view, "<project>:<tab>"), and the panel opens that project and tab.
 // Anything else (another PC's text) is ignored; a project not here yet is left for the next try.
-const code=fs.readFileSync(path.join(__dirname,'..','..','ui','logic.js'),'utf8');
+const code=require('./panel-code.cjs').editor();
 class RC{constructor(p){this.props=p||{};this.state={}}setState(u,cb){const v=typeof u==='function'?u(this.state):u;this.state={...this.state,...v};cb&&cb()}}
 const listeners={};
 const ctx={console,setTimeout:()=>0,clearTimeout(){},setInterval:()=>0,clearInterval(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance:{now:()=>0},URL:{createObjectURL:()=>'blob:x'},

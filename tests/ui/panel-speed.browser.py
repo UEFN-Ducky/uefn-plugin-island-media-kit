@@ -71,7 +71,7 @@ def panel(browser, reachable=True):
 
 ENGINE = """src=>{const keep=IMKTemplate,tpl=IMK_TEMPLATE;
  window.IMK_TEMPLATE='<div><sc-if value="{{ !name }}"><b>none</b></sc-if><sc-for list="{{ rows }}" as="r"><p><i>{{ r.label }}</i><sc-for list="{{ r.kids }}" as="k"><button sc-camel-on-click="{{ k.go }}">{{ k.t }}</button></sc-for></p></sc-for><u style="color:red;left:{{ x }}">{{ name }}</u></div>';
- (new Function(src))();const T=IMKTemplate;window.IMKTemplate=keep;window.IMK_TEMPLATE=tpl;
+ (new Function(src))();const T=IMKTemplate;T.nodeCount;window.IMKTemplate=keep;window.IMK_TEMPLATE=tpl;
  const host=document.createElement('div');document.body.append(host);const root=ReactDOM.createRoot(host),hits=[],me={};
  class View extends React.Component{render(){return T.render(this.props.v,me)}}
  const show=v=>ReactDOM.flushSync(()=>root.render(React.createElement(View,{v})));

@@ -2,7 +2,7 @@ const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('ass
 // Saving follows content, not object identity: re-rendered previews, refreshes, theme pushes and tab
 // changes never save. Every real change becomes one labelled history step that Ctrl+Z / Ctrl+Y undo
 // and redo, per video too, and a change made by an AI agent is merged in without a save back.
-const code=fs.readFileSync(path.join(__dirname,'..','..','ui','logic.js'),'utf8');
+const code=require('./panel-code.cjs').editor();
 class RC{constructor(p){this.props=p||{};this.state={}}setState(u,cb){const v=typeof u==='function'?u(this.state):u;const prev=this.state;this.state={...this.state,...(v||{})};if(this.componentDidUpdate)this.componentDidUpdate(this.props,prev);cb&&cb()}}
 const timers=[],puts=[];
 const ctx={console,setTimeout:(f,ms)=>{timers.push(f);return timers.length},clearTimeout(){},setInterval:()=>0,clearInterval(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},performance:{now:()=>Date.now()},URL:{createObjectURL:()=>'blob:x'},

@@ -113,14 +113,16 @@ function compile(node,scope,loops){
   if(className)out.className=out.className?out.className+' '+className:className;
   return h(real,out,...kids.map((k,i)=>k.make(env,i,st)))};
  return{size,deps,make:size>=BLOCK_NODES||!deps.size?block(id,deps,make):make}}
-const holder=document.createElement('template');holder.innerHTML=window.IMK_TEMPLATE;const builders=[...holder.content.childNodes].map(n=>compile(n,[],[])).filter(Boolean);
+// Compiled at the first draw, when every feature (ui/ext.js) has put its markup in.
+let builders=null;
+function ready(){if(builders)return builders;const holder=document.createElement('template'),html=window.IMK_TEMPLATE;holder.innerHTML=window.IMKExt?window.IMKExt.assemble(html):html;return builders=[...holder.content.childNodes].map(n=>compile(n,[],[])).filter(Boolean)}
 const memory=new WeakMap();
 function render(vals,ctx){let root=ctx&&memory.get(ctx);if(!root){root={v:vals,ctx,st:{}};if(ctx)memory.set(ctx,root)}root.v=vals;
- const env={v:vals,items:[],idx:[],root};return builders.map((f,i)=>f.make(env,i,root.st))}
+ const env={v:vals,items:[],idx:[],root};return ready().map((f,i)=>f.make(env,i,root.st))}
 // What is bound right now is read from the page itself, only when a check asks for it.
 function live(){const out=[],on=new Map(),root=document.getElementById('imk-root');if(!root?.querySelectorAll)return out;
  for(const el of root.querySelectorAll('[data-dc-tpl]')){const id=el.getAttribute('data-dc-tpl');if(!on.has(id))on.set(id,el)}
  for(const d of bindingDefs){const el=on.get(d.templateId);if(!el)continue;const key=Object.keys(el).find(k=>k.startsWith('__reactProps$'));out.push({templateId:d.templateId,event:d.event,resolved:typeof (key&&el[key]?.[d.event])==='function'})}
  return out}
-window.IMKTemplate={render,nodeCount:ids,operations:()=>operations.map(row=>({...row})),diagnostics:()=>({definitions:bindingDefs,live:live(),invoked:[...invoked].map(([binding,count])=>({binding,count}))})};
+window.IMKTemplate={render,get nodeCount(){ready();return ids},operations:()=>operations.map(row=>({...row})),diagnostics:()=>(ready(),{definitions:bindingDefs,live:live(),invoked:[...invoked].map(([binding,count])=>({binding,count}))})};
 })();

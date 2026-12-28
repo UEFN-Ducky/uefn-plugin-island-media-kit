@@ -4,7 +4,7 @@ const fs=require('fs'),vm=require('vm'),path=require('path'),assert=require('ass
 // pause of this PC's own (a hidden panel, the end, another sequence) never does. A teammate's value
 // lands here without going back out, starts where the group is now, and only on the same sequence.
 // The tabs carry data-live-nav with a stable data-live-id, so the group's screen clicks them too.
-const ui=path.join(__dirname,'..','..','ui'),code=fs.readFileSync(path.join(ui,'logic.js'),'utf8');
+const ui=path.join(__dirname,'..','..','ui'),code=require('./panel-code.cjs').editor();
 class RC{constructor(p){this.props=p||{};this.state={}}setState(u,cb){const v=typeof u==='function'?u(this.state):u;this.state={...this.state,...v};cb&&cb()}}
 let now=1000;const timers=[],shares=[];
 const ctx={console,setTimeout:f=>{timers.push(f);return timers.length},clearTimeout(){},setInterval:()=>0,clearInterval(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},
@@ -62,9 +62,9 @@ const update=ps=>c.componentDidUpdate({},{...c.state,...ps});
   ctx.IMK.live=false;const m=shares.length;now+=500;c.play();c.seek(3);
   assert.equal(shares.length,m,'not live: the player is this PC\'s own');
   // Tabs: each one a nav control the group's screen clicks too, with an anchor that matches on every PC.
-  const tpl=fs.readFileSync(path.join(ui,'template.js'),'utf8');
+  const tpl=require('./panel-code.cjs').template();
   for(const [list,id] of [['tabs','imk-tab-{{ t.key }}'],['leftRail','imk-left-{{ r.key }}'],['rightRail','imk-right-{{ r.key }}']])
-    assert.ok(tpl.includes('data-live-nav=\\"\\" data-live-id=\\"'+id+'\\"'),list+' are nav controls with a stable id');
-  assert.ok(/\.map\(\(\[k,l,c\]\)=>\(\{key:k,label:l/.test(code)&&/leftRail=LT\.map\(\(\[k,g,l\]\)=>\(\{key:k,/.test(code)&&/rightRail=rTabs\.map\(k=>\(\{key:k,/.test(code),'every tab item carries its key');
+    assert.ok(tpl.includes('data-live-nav="" data-live-id="'+id+'"'),list+' are nav controls with a stable id');
+  assert.ok(/\.map\(\(\[k,l,c\]\)=>\(\{key:k,label:l/.test(code)&&/leftRail=rail\.map\(\(\[k,g,l\]\)=>\(\{key:k,/.test(code)&&/rightRail=rTabs\.map\(k=>\(\{key:k,/.test(code),'every tab item carries its key');
   console.log('PASS live group: the player and picked clips go through the leader, tabs are nav controls');
 })().catch(e=>{console.error('FAIL',e.stack||e.message);process.exitCode=1});

@@ -81,6 +81,6 @@ const did=m=>calls.filter(x=>x[0]===m);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','..','ui','template-studio.js'),'utf8'),t);
   assert.ok(!t.window.IMK_TEMPLATE.includes('@@IMK_PART_STUDIO@@'));assert.ok(t.window.IMK_TEMPLATE.includes('{{ bk.stGoLive }}'));
   assert.ok(!/\{\{[^}]*[?:][^}]*\}\}/.test(t.window.IMK_TEMPLATE),'bindings are plain paths');
-  const real=fs.readFileSync(path.join(__dirname,'..','..','ui','template.js'),'utf8');assert.ok(real.includes('@@IMK_PART_STUDIO@@'));
+  const real=fs.readFileSync(path.join(__dirname,'..','..','ui','template-library.js'),'utf8');assert.ok(real.includes('@@IMK_PART_STUDIO@@'));
   console.log('studio-panel: ok');
 })().catch(e=>{console.error(e);process.exit(1)});

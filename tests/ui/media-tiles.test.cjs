@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
-const root=__dirname+'/../..',bridge=fs.readFileSync(root+'/ui/bridge.js','utf8'),logic=fs.readFileSync(root+'/ui/logic.js','utf8');
+const root=__dirname+'/../..',bridge=fs.readFileSync(root+'/ui/bridge.js','utf8'),logic=require('./panel-code.cjs').editor();
 const tiles=logic.slice(logic.indexOf('const mdTiles=media.filter(m=>!m.vo).map('),logic.indexOf("const lt=s.lTab"));
-const template={};vm.runInNewContext(fs.readFileSync(root+'/ui/template.js','utf8'),{window:template});
+const template={IMK_TEMPLATE:require('./panel-code.cjs').template()};
 assert(template.IMK_TEMPLATE.includes('it.hasStatus'));assert(template.IMK_TEMPLATE.includes('it.statusText'));
 function tile(row){const c={media:[row],s:{},tc:t=>String(t),RING:'',TI:x=>x,BAD:'var(--red)',IMK:{hue:()=>''},clamp:(v,a,b)=>Math.max(a,Math.min(b,v)),fmtS:t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')};vm.runInNewContext(tiles+';globalThis.result=mdTiles[0];',c);return c.result;}
 function harness(row){const timers=[],c={state:{pid:'p',media:[row]},setState(fn){Object.assign(this.state,typeof fn==='function'?fn(this.state):fn)},toast(){}};

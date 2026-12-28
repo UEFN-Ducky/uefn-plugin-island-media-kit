@@ -32,7 +32,7 @@ class Lists(unittest.TestCase):
         for name in ("grain", "blurIn", "punch"):
             self.assertIn(name, effects.SUPPORTED_EFFECTS)
             self.assertIn(name, {row[0] for row in presets.EFFECTS})
-        panel = (Path(__file__).resolve().parents[2] / "ui" / "logic.js").read_text(encoding="utf-8")
+        panel = (Path(__file__).resolve().parents[2] / "ui" / "editor" / "model.js").read_text(encoding="utf-8")
         for name in NEW + ("grain", "blurIn", "punch"):
             self.assertIn("'" + name + "'", panel)
 

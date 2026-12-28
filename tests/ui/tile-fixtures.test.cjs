@@ -1,7 +1,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 if(!process.argv[2]){console.log('PASS tile fixtures: no proof file given, nothing to replay (pass a captured tile proof JSON to check it)');process.exit(0);}
 const proof=JSON.parse(fs.readFileSync(process.argv[2],'utf8')),root=__dirname+'/../..';
-const bridge=fs.readFileSync(root+'/ui/bridge.js','utf8'),logic=fs.readFileSync(root+'/ui/logic.js','utf8');
+const bridge=fs.readFileSync(root+'/ui/bridge.js','utf8'),logic=require('./panel-code.cjs').editor();
 const timers=[],c={state:{pid:'p',media:[proof.initial]},setState(f){Object.assign(this.state,typeof f==='function'?f(this.state):f)},toast(){}};
 let response={item:{status:'queued',stage:'queued',progress:0}};
 const ctx={app:c,scopeGeneration:0,IMK:{hidden:false},chain:Promise.resolve(),revisions:new Map(),pickedPreviews:new Map(),setTimeout:f=>(timers.push(f),timers.length),clearTimeout(){},errorSummary:e=>({message:e.message}),download:async id=>proof.frames[id],blobData:async x=>x,imageData:async id=>proof.frames[id],rpc:async n=>n==='imk_media_ingest_get'?response:proof.ready};
