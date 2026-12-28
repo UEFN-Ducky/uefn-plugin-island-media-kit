@@ -7,7 +7,6 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from backend import contracts, edit, effects, media, render  # noqa: F401  (effects registers clip.fx)
 from backend.contracts.acceptance import Fixture
@@ -429,15 +428,16 @@ class NestTests(Ops):
 
     @unittest.skipUnless(FFMPEG, "needs Ducky's FFmpeg")
     def test_the_export_plays_it(self):
-        """FFmpeg renders it: red and green are the nested intro, blue follows; its detached sound is heard, not seen."""
+        """FFmpeg renders the project: red and green are the nested intro, blue follows; its detached sound is heard,
+        not seen; an adjustment clip takes the colour out of the last half second."""
         s = self.video()
         s["seqs"][1].update(clips=[clip("i1", "M", 0, 0, 1, media="red"), clip("i2", "M", 1, 0, 1, media="green")], lanes=[dict(id="M", main=True)])
         s.update(clips=[clip("own", "V1", 0, 0, 1, media="blue")], lanes=[dict(id="V1", main=True)],
                  media=[dict(id=n, asset_ref=n, kind="video", duration=2, w=320, h=180, fps="30", has_audio=True) for n in ("red", "green", "blue")])
         s = self.do("insert", s, sequence_id="intro", at=0)
         s = self.do("detach_sound", s, clip_id="own")
-        seq = ops.resolved(s, "main")
-        request = make_request(dict(id="p", revision=1, video=dict(media=s["media"], seqs=[seq], seqCur=None)), "main", "webm")
+        s = self.do("adjustment", s, start=2.5, stop=3, fx=[dict(id="bw")])
+        request = make_request(dict(id="p", revision=1, video=s), "main", "webm")
         self.assertEqual(request["range"]["duration"], 3)
         with tempfile.TemporaryDirectory() as folder:
             paths = {}
@@ -452,8 +452,10 @@ class NestTests(Ops):
             self.assertEqual(done.returncode, 0, done.stderr[-600:])
             from array import array
             heard = array("h", sound.read_bytes())
-        colors = [max(range(3), key=lambda k: done.stdout[i + k]) for i in range(0, len(done.stdout), 3)]
-        self.assertEqual(colors, [0, 0, 1, 1, 2, 2])
+        frames = [done.stdout[i:i + 3] for i in range(0, len(done.stdout), 3)]
+        self.assertEqual([max(range(3), key=lambda k: f[k]) for f in frames[:5]], [0, 0, 1, 1, 2])
+        self.assertGreater(max(frames[4]) - min(frames[4]), 150)
+        self.assertLess(max(frames[5]) - min(frames[5]), 12, frames[5])
         for second in range(3):
             self.assertGreater(max(heard[second * 8000 + 2000:second * 8000 + 6000]), 500)
 
@@ -566,9 +568,6 @@ class SafetyTests(Ops):
 class CallTests(unittest.TestCase):
     def setUp(self):
         self.f = Fixture((contracts, edit, media, render))
-        patched = mock.patch.object(edit, "ACTIONS", tuple(edit.ACTIONS) + tuple(ops.OPS))
-        patched.start()
-        self.addCleanup(patched.stop)
         self.call = ops.build(self.f.api, self.f.core, self.f.actions)["imk_edit_ops"]
         s = state()
         self.pid = self.f.call("imk_project_create", name="Ops")["item"]["id"]
