@@ -3,6 +3,7 @@
 Run: py -3 tests/ui/timeline.browser.py [folder for screenshots]
 """
 import json
+import math
 import mimetypes
 import struct
 import sys
@@ -12,7 +13,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from backend.edit import timeline as tl  # noqa: E402
+from backend.edit import anim, timeline as tl  # noqa: E402
 
 SITE = "http://kit.test"
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else None
@@ -93,6 +94,9 @@ class Panel:
 
     def lane(self, ident):
         return next(q for q in self.lanes() if q["id"] == ident)
+
+    def anim(self, ident="a"):
+        return self.f.evaluate("i=>c.state.clips.find(q=>q.id===i).anim||[]", ident)
 
     def starts(self):
         return self.js("Object.fromEntries(c.state.clips.map(q=>[q.id,Math.round(q.start*1000)/1000]))")
@@ -260,7 +264,129 @@ def scrolls_together(p):
         assert abs(p.f.locator('[data-track="%s"]' % ident).bounding_box()["y"] + 3 - p.head(ident).bounding_box()["y"]) < 1, ident
 
 
-CHECKS = [track_headers, solo_is_for_listening, locked_tracks_refuse, sync_follows_ripples, scrolls_together]
+def exported(keys, prop, t):
+    """What FFmpeg gets for this moment: the export's own expression, worked out in Python."""
+    text = anim.expression(anim.normalize(keys), prop, "T").replace("if(", "_if(").replace("lt(", "_lt(")
+    return eval(text, {"_if": lambda a, b, c: b if a else c, "_lt": lambda a, b: a < b, "pow": math.pow, "T": t})
+
+
+def drawn_is_exported(p, prop, length=3):
+    """The curve line on screen against the export, every 24th of a second."""
+    keys = p.anim()
+    pps, clip_left = p.js("c.state.pps"), 0
+    lo_hi = p.js("""()=>{const d=document.querySelector('[data-curve]').getAttribute('d'),t=document.querySelectorAll('[data-dot]');
+      return {d,dots:[...t].map(e=>[e.dataset.dot,parseFloat(e.style.top)])}}""")
+    points = [tuple(map(float, q.split(" "))) for q in lo_hi["d"][1:].split("L")]
+    rows = {round(k["t"], 4): k[prop] for k in keys if prop in k}
+    ends = [(y, rows[round(float(i.split("@")[1]), 4)]) for i, y in lo_hi["dots"]]
+    (y0, v0), (y1, v1) = min(ends, key=lambda q: q[1]), max(ends, key=lambda q: q[1])
+    for x, y in points:
+        value = v0 + (y - y0) / (y1 - y0) * (v1 - v0)
+        assert abs(value - exported(keys, prop, x / pps - clip_left)) < abs(v1 - v0) * .003, (prop, x / pps, value, exported(keys, prop, x / pps))
+
+
+def keyframes(p):
+    box = p.f.locator('[data-clip="a"]').bounding_box()
+    p.page.mouse.click(box["x"] + 60, box["y"] + 50)
+    p.page.keyboard.press("Shift+K")
+    p.f.locator("[data-kf-lane]").wait_for()
+    row = lambda prop: p.f.locator('[data-kf-row="%s"]' % prop)  # noqa: E731
+    seek = lambda t: p.js("()=>new Promise(r=>{c.seek(%s);c.setState({},r)})" % t)  # noqa: E731
+
+    def typed(prop, text):
+        field = row(prop).locator("input")
+        field.click()
+        field.fill(text)
+        field.press("Enter")
+
+    # Scale 100 to 120 with a soft start.
+    seek(0)
+    row("scale").locator("[data-kf=add]").click()
+    assert p.anim() == [dict(t=0, scale=1)]
+    seek(2)
+    typed("scale", "120")
+    assert p.anim() == [dict(t=0, scale=1), dict(t=2, scale=1.2)]
+    p.f.get_by_role("button", name="In", exact=True).last.click()
+    assert p.anim() == [dict(t=0, scale=1), dict(t=2, scale=1.2, ease="in")]
+    drawn_is_exported(p, "scale")
+    p.shot("keyframes_scale")
+    typed("opacity", "900")
+    assert p.anim()[-1]["opacity"] == 1, "a value past the end is held at the end"
+    p.undo()
+
+    # Previous and next, and the diamond takes a key away again.
+    row("scale").locator("[data-kf=prev]").click()
+    assert p.js("c.state.t") == 0
+    row("scale").locator("[data-kf=next]").click()
+    assert p.js("c.state.t") == 2 and row("scale").locator("[data-kf=add]").inner_text() == "\u25c6"
+    row("scale").locator("[data-kf=add]").click()
+    assert p.anim() == [dict(t=0, scale=1)]
+    p.undo()
+
+    # Move by mouse: one undo step, onto whole frames.
+    pps, two = p.js("c.state.pps"), [dict(t=0, scale=1), dict(t=2, scale=1.2, ease="in")]
+    key = lambda name: p.f.locator('[data-key="%s"]' % name)  # noqa: E731
+    p.drag(p.middle(key("scale@2.0000")), -pps, 0)
+    assert p.anim() == [dict(t=0, scale=1), dict(t=1, scale=1.2, ease="in")], p.anim()
+    p.undo()
+    assert p.anim() == two
+    p.drag(p.middle(key("scale@2.0000")), 40 * pps, 0)
+    assert p.anim()[-1]["t"] == 3, "a key stays inside its clip"
+    p.undo()
+
+    # In the curve a key also changes its value.
+    p.drag(p.middle(p.f.locator('[data-dot="scale@2.0000"]')), 0, 20)
+    assert p.anim()[-1]["t"] == 2 and 1.1 < p.anim()[-1]["scale"] < 1.2
+    p.undo()
+    assert p.anim() == two
+
+    # Box pick, stretch with Alt, reverse, copy, paste, delete.
+    lane = p.f.locator('[data-kf-keys="scale"]').bounding_box()
+    box_pick = lambda: p.drag((lane["x"] + 2.8 * pps, lane["y"] + 20), -2.8 * pps - 8, -18)  # noqa: E731
+    box_pick()
+    assert sorted(p.js("c.state.kfSel.ids")) == ["scale@0.0000", "scale@2.0000"]
+    p.page.keyboard.down("Alt")
+    p.drag(p.middle(key("scale@2.0000")), -pps, 0)
+    p.page.keyboard.up("Alt")
+    assert [k["t"] for k in p.anim()] == [0, 1]
+    p.undo()
+    box_pick()
+    p.f.get_by_role("button", name="Reverse").click()
+    back = p.anim()
+    assert [k["scale"] for k in back] == [1.2, 1] and back[1]["ease"] == "out"
+    for t in (0, .4, 1, 1.7, 2):
+        assert abs(anim.value(back, "scale", t) - anim.value(two, "scale", 2 - t)) < 1e-9
+    p.undo()
+    p.js("()=>c.setState({kfSel:{clip:'a',ids:['scale@0.0000']}})")
+    p.page.keyboard.press("Control+c")
+    seek(2.5)
+    p.page.keyboard.press("Control+v")
+    assert p.anim()[-1] == dict(t=2.5, scale=1)
+    p.page.keyboard.press("Delete")
+    assert p.anim() == two and p.js("c.state.clips.length") == 6, "Delete takes the picked key, not the clip"
+
+    # A preset opens as keys, every value has its own diamonds, and each curve is what gets exported.
+    p.select("a")
+    p.js("()=>c.applyAnim('spinIn')")
+    assert p.f.locator("[data-key]").count() == 6
+    for prop in ("scale", "rot", "opacity"):
+        row(prop).get_by_role("button", name=prop[:3].title()).first.click()
+        drawn_is_exported(p, prop)
+
+    # Locked: nothing moves. Titles have keys too, sound has none.
+    saved = p.anim()
+    p.switch("V1", "lock")
+    p.drag(p.middle(key("scale@0.6000")), 30, 0)
+    p.js("()=>c.kfSwitch('x')")
+    assert p.anim() == saved and p.js("c.state.toast") == "This track is locked"
+    p.switch("V1", "lock")
+    p.select("s1")
+    assert p.f.locator("[data-kf-lane]").count() == 0
+    video = p.js("()=>{c.save(true);return saved[saved.length-1].video.seqs[0]}")
+    assert next(q for q in video["clips"] if q["id"] == "a")["anim"] == anim.normalize(saved)
+
+
+CHECKS = [keyframes, track_headers, solo_is_for_listening, locked_tracks_refuse, sync_follows_ripples, scrolls_together]
 
 if __name__ == "__main__":
     with sync_playwright() as play:

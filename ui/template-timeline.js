@@ -27,6 +27,19 @@ window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_TIMELINE@@',()=>Stri
 @@IMK_SLOT_laneHeader@@                <div data-size="1" sc-camel-on-mouse-down="{{ tr.onSize }}" sc-camel-on-double-click="{{ tr.onAutoSize }}" title="Drag to change the height, double click to reset" style="position:absolute;left:0;right:0;bottom:0;height:5px;cursor:ns-resize"></div>
               </div></sc-if>
             </div>
+            <sc-if value="{{ tr.hasKf }}"><div data-kf-head="1" style="padding:0 0 6px 8px">
+              <sc-for list="{{ tr.kf.rows }}" as="q" hint-placeholder-count="5"><div data-kf-row="{{ q.p }}" style="height:22px;display:flex;align-items:center;gap:2px;padding:0 4px 0 7px;border-radius:3px;background:{{ q.bg }};color:{{ q.color }}">
+                <button sc-camel-on-click="{{ q.onPick }}" title="Show its curve" style="flex:1;min-width:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;font-size:11px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer">{{ q.label }}</button>
+                <input aria-label="{{ q.label }}" value="{{ q.val }}" sc-camel-on-focus="{{ q.onFocus }}" sc-camel-on-change="{{ q.onType }}" sc-camel-on-blur="{{ q.onBlur }}" sc-camel-on-key-down="{{ q.onKey }}" style="width:46px;height:18px;border:0;border-radius:3px;background:var(--input-bg);color:var(--fg);font-family:var(--font-mono);font-size:10px;text-align:right;padding:0 4px;outline:none">
+                <button data-kf="prev" sc-camel-on-click="{{ q.onPrev }}" title="Previous key" aria-label="Previous key" style="width:14px;height:18px;border:0;padding:0;background:transparent;color:var(--muted);font-size:9px;cursor:pointer" style-hover="color:var(--fg)">◀</button>
+                <button data-kf="add" sc-camel-on-click="{{ q.onAdd }}" title="{{ q.addTitle }}" aria-label="{{ q.addTitle }}" aria-pressed="{{ q.has }}" style="width:16px;height:18px;border:0;padding:0;background:transparent;color:{{ q.dia }};font-size:12px;cursor:pointer">{{ q.glyph }}</button>
+                <button data-kf="next" sc-camel-on-click="{{ q.onNext }}" title="Next key" aria-label="Next key" style="width:14px;height:18px;border:0;padding:0;background:transparent;color:var(--muted);font-size:9px;cursor:pointer" style-hover="color:var(--fg)">▶</button>
+              </div></sc-for>
+              <div style="height:{{ tr.kf.graphH }};display:flex;flex-direction:column;justify-content:center;gap:8px;padding:0 4px 0 7px;overflow:hidden">
+                <div style="display:flex;flex-wrap:wrap;gap:3px"><sc-for list="{{ tr.kf.eases }}" as="b" hint-placeholder-count="5"><button sc-camel-on-click="{{ b.onClick }}" title="{{ b.title }}" style="height:20px;border:0;border-radius:3px;padding:0 6px;font:inherit;font-size:10px;font-weight:600;cursor:pointer;background:{{ b.bg }};color:{{ b.color }}">{{ b.label }}</button></sc-for></div>
+                <div style="display:flex;flex-wrap:wrap;gap:3px"><sc-for list="{{ tr.kf.actions }}" as="b" hint-placeholder-count="4"><button sc-camel-on-click="{{ b.onClick }}" title="{{ b.title }}" style="height:20px;border:0;border-radius:3px;padding:0 4px;background:transparent;color:var(--fg-dim);font:inherit;font-size:10px;cursor:pointer" style-hover="background:var(--bg-hover);color:var(--fg)">{{ b.label }}</button></sc-for></div>
+              </div>
+            </div></sc-if>
           </sc-for>
         </div>
       </div>
@@ -65,6 +78,20 @@ window.IMK_TEMPLATE=window.IMK_TEMPLATE.replace('@@IMK_PART_TIMELINE@@',()=>Stri
                 <sc-for list="{{ tr.joins }}" as="j" hint-placeholder-count="0"><div sc-camel-on-mouse-down="{{ j.onDown }}" title="{{ j.title }}" style="position:absolute;top:50%;left:{{ j.left }};width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:2px;background:{{ j.bg }};color:{{ j.fg }};border:1.5px solid var(--fg);z-index:2;display:grid;place-items:center;font-size:10px;font-weight:800;cursor:pointer">{{ j.glyph }}</div></sc-for>
               </div>
             </div>
+            <sc-if value="{{ tr.hasKf }}"><div data-kf-lane="1" style="display:flex;padding:0 12px 6px 0"><div style="flex:0 0 20px"></div>
+              <div sc-camel-on-mouse-down="{{ tr.kf.onBox }}" style="position:relative;flex:1">
+                <div style="position:absolute;top:0;bottom:0;left:{{ tr.kf.clipL }};width:{{ tr.kf.clipW }};background:color-mix(in srgb, var(--fg) 4%, transparent);border-radius:3px;pointer-events:none"></div>
+                <sc-for list="{{ tr.kf.rows }}" as="q" hint-placeholder-count="5"><div data-kf-keys="{{ q.p }}" sc-camel-on-double-click="{{ q.onTwice }}" style="position:relative;height:22px;background:{{ q.bg }}"><sc-for list="{{ q.keys }}" as="k" hint-placeholder-count="0"><div data-key="{{ k.id }}" sc-camel-on-mouse-down="{{ k.onDown }}" title="{{ k.title }}" style="position:absolute;left:{{ k.left }};top:6px;width:10px;height:10px;margin-left:-5px;transform:rotate(45deg);border-radius:1px;background:{{ k.bg }};cursor:ew-resize"></div></sc-for></div></sc-for>
+                <div data-kf-graph="1" style="position:relative;height:{{ tr.kf.graphH }}">
+                  <svg width="100%" height="100%" style="position:absolute;top:0;left:{{ tr.kf.clipL }};width:{{ tr.kf.clipW }};overflow:visible;pointer-events:none;fill:none"><path data-curve="1" d="{{ tr.kf.path }}" style="stroke:var(--accent);stroke-width:1.5"></path><sc-for list="{{ tr.kf.lines }}" as="n" hint-placeholder-count="0"><path d="{{ n.d }}" style="stroke:var(--muted);stroke-width:1"></path></sc-for></svg>
+                  <div style="position:absolute;top:2px;left:{{ tr.kf.clipL }};padding-left:4px;font-family:var(--font-mono);font-size:9px;color:var(--muted);pointer-events:none">{{ tr.kf.top }}</div>
+                  <div style="position:absolute;bottom:2px;left:{{ tr.kf.clipL }};padding-left:4px;font-family:var(--font-mono);font-size:9px;color:var(--muted);pointer-events:none">{{ tr.kf.bottom }}</div>
+                  <sc-for list="{{ tr.kf.dots }}" as="k" hint-placeholder-count="0"><div data-dot="{{ k.id }}" sc-camel-on-mouse-down="{{ k.onDown }}" title="{{ k.title }}" style="position:absolute;left:{{ k.left }};top:{{ k.top }};width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:{{ k.bg }};cursor:move"></div></sc-for>
+                  <sc-for list="{{ tr.kf.handles }}" as="k" hint-placeholder-count="0"><div data-handle="{{ k.which }}" sc-camel-on-mouse-down="{{ k.onDown }}" title="Drag to shape the curve" style="position:absolute;left:{{ k.left }};top:{{ k.top }};width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;border:1.5px solid var(--accent);background:var(--bg-panel);cursor:move"></div></sc-for>
+                </div>
+                <sc-if value="{{ tr.kf.hasBox }}"><div style="position:absolute;left:{{ tr.kf.box.l }};top:{{ tr.kf.box.t }};width:{{ tr.kf.box.w }};height:{{ tr.kf.box.h }};border:1px solid var(--accent);background:color-mix(in srgb, var(--accent) 10%, transparent);pointer-events:none"></div></sc-if>
+              </div>
+            </div></sc-if>
           </sc-for>
           <div ref="{{ phLineRef }}" style="position:absolute;top:22px;bottom:0;left:{{ playheadLineX }};width:2px;margin-left:-1px;background:var(--fg);z-index:3;pointer-events:none"></div>
           <sc-if value="{{ hasHover }}"><div style="position:absolute;top:30px;bottom:0;left:{{ hoverLineX }};width:1px;background:color-mix(in srgb, var(--fg) 35%, transparent);z-index:3;pointer-events:none"></div></sc-if>
