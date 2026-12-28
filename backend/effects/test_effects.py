@@ -280,6 +280,22 @@ class Pictures(unittest.TestCase):
         want = self.preview.frames(self.solid, fx, [.2, .2 + 4 / FPS])
         self.assertLess(max(apart(a, b) for a, b in zip(want, got)), 3)
 
+    def test_the_last_frame_held_under_a_transition(self):
+        fx = [dict(id="bw"), dict(id="glitch", params=dict(chance=100)), dict(id="glow"), dict(id="grain"), dict(id="shake"), dict(id="vhs", start=.2)]
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "p.png"
+            source.write_bytes(self.solid)
+            clips = [dict(id="a", mediaId="p", track="v", start=0, speed=1, fx=fx, **{"in": 0, "out": .5}), dict(id="b", mediaId="p", track="v", start=.5, speed=1, trans="wipe", transDur=.4, **{"in": 0, "out": .5})]
+            request = dict(output=dict(width=W, height=H, fps=str(FPS), container="mp4"), range=dict(start=0., duration=1.), render_context=dict(colors=COLORS),
+                           media=[dict(id="p", kind="image", w=W, h=H, has_audio=False)], sequence=dict(lanes=[dict(id="v")], clips=clips))
+            plan = graphmod.compile_graph(request, dict(p=str(source)))
+            graph = plan["filter_complex"].rsplit(";", 1)[0] + ";[aout]anullsink;[mix1]select='eq(n,16)',format=rgb24[vout]"
+            done = subprocess.run([EXE, "-v", "error", *plan["input_arguments"], "-filter_complex", graph, "-map", "[vout]", "-fps_mode", "passthrough", "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], capture_output=True, timeout=120)
+        self.assertEqual((done.returncode, done.stderr, len(done.stdout)), (0, b"", W * H * 3))
+        at = (300 * W + 600) * 3
+        r, g, b = done.stdout[at:at + 3]
+        self.assertLess(max(r, g, b) - min(r, g, b), 40, "the clip going out still has its effects")
+
     def test_an_effect_that_is_off_or_unknown(self):
         plain = exported(self.solid, [], [3])
         self.assertEqual(exported(self.solid, [dict(id="bw", on=False), dict(id="fromTheFuture", on=False)], [3]), plain)
