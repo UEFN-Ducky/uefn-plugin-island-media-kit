@@ -43,14 +43,17 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
     origin = float(request["range"]["start"])
     if origin < 0:
         raise ValueError("Nonnegative audio range start is required.")
+    from ..audio import route  # here, not above: the editor's modules import this one
+    routed, soft = route.in_use(request["sequence"]), (request["sequence"].get("audio") or {}).get("softCuts")
+    loudness = route.loudness(request, loudness)
+    every = [{**CLIP_DEFAULTS, **raw} for raw in request["sequence"]["clips"]]
     media = {m["id"]: m for m in request["media"]}
     lanes = {l["id"]: l for l in request["sequence"]["lanes"]}
     input_offsets = input_offsets or {}
     graph = ["anullsrc=r=48000:cl=stereo,atrim=end_sample=" + str(sample_count) + "[ex_silence]"]
     selected, uses, observations = [], {}, []
     ids = set()
-    for raw in request["sequence"]["clips"]:
-        c = {**CLIP_DEFAULTS, **raw}
+    for c in every:
         if c["id"] in ids:
             raise ValueError("Clip identities must be unique.")
         ids.add(c["id"])
@@ -99,15 +102,18 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
         outs = ["ex_src" + str(i) for i in indices]
         graph.append("[" + str(source_inputs[input_key]) + ":a:0]asplit=" + str(len(outs)) + "".join("[" + s + "]" for s in outs))
         labels.update(zip(indices, outs))
-    mix = ["ex_silence"]
+    mix, placed = ["ex_silence"], []
     for i, row in enumerate(selected):
         c = row["clip"]
         gain = _n(c["volume"])
         if c["fadeIn"]:
-            gain += "*min(1,max(0,(n/48000+" + _n(row["local"]) + ")/" + _n(c["fadeIn"]) + "))"
+            gain += "*" + route.curved(c.get("fadeInCurve"), "min(1,max(0,(n/48000+" + _n(row["local"]) + ")/" + _n(c["fadeIn"]) + "))")
         if c["fadeOut"]:
-            gain += "*min(1,max(0,(" + _n(row["length"]-row["local"]) + "-n/48000)/" + _n(c["fadeOut"]) + "))"
+            gain += "*" + route.curved(c.get("fadeOutCurve"), "min(1,max(0,(" + _n(row["length"]-row["local"]) + "-n/48000)/" + _n(c["fadeOut"]) + "))")
         gain = "min(" + _n(max(1, c["volume"])) + ",max(0," + gain + "))"
+        gain += route.clip_volume(c, row["length"], row["local"], _n)
+        if soft:
+            gain += route.soft_edges(c, every, row["length"], row["local"], _n)
         filters = ["atrim=start=" + _n(row["source_start"]) + ":end=" + _n(row["source_end"]),
             "asetpts=PTS-STARTPTS", "aresample=48000"]
         # WebAudio speakers upmix copies a mono channel at unity to L and R.
@@ -122,11 +128,16 @@ def compile_audio(request, source_inputs, sample_count, extent, input_offsets=No
         filters += clock["audio"](c, ctx) if clock and clock["audio"] else _tempo(float(c["speed"]))
         filters += ["atrim=end_sample=" + str(row["active_samples"]),
             "aeval=exprs='val(0)*(" + gain + ")|val(1)*(" + gain + ")'",
-            *hooks.audio_items("clip", c, ctx),
+            *hooks.audio_items("clip", c, ctx), *route.clip_filters(c, ctx),
             "adelay=" + str(row["delay_samples"]) + "S:all=1"]
         label = "ex_audio" + str(i)
         hooks.chain(graph, labels[i], filters, label, ctx.label)
         mix.append(label)
+        placed.append((c, label))
+    if routed and placed:
+        ctx = hooks.Context(prefix="mix", num=_n, sample_rate=SR, samples=sample_count, origin=origin, extent=float(extent), request=request)
+        mixed = route.mix(graph, placed, request, ctx)
+        mix = ["ex_silence"] + ([mixed] if mixed else [])
     final = ("".join("[" + s + "]" for s in mix) + "amix=inputs=" + str(len(mix)) +
         ":duration=first:normalize=0,atrim=end_sample=" + str(sample_count) +
         ",apad=whole_len=" + str(sample_count))

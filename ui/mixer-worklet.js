@@ -7,13 +7,14 @@ const coef=ms=>Math.min(1,1/(Math.max(.01,ms)*sampleRate/4000));
 // Modes: comp, limit, gate, deess. The level is found over both channels, so the stereo picture stays put.
 class Dynamics extends AudioWorkletProcessor{
  constructor(o){super();this.follow=0;this.hp=[[0,0,0,0],[0,0,0,0]];this.high=new Float32Array(2);this.set(o.processorOptions);this.port.onmessage=e=>{if(e.data==='stop')this.stopped=true;else this.set(e.data)}}
- set({mode,p}){this.mode=mode;const gate=mode==='gate',peak=mode==='limit'||mode==='deess',t=lin(mode==='limit'?p.ceiling:p.threshold),knee=peak?1:gate?2.828427125:p.knee;
+ set({mode,p}){this.mode=mode;const gate=mode==='gate',peak=mode==='limit'||mode==='deess',t0=lin(mode==='limit'?p.ceiling:p.threshold),t=gate?t0*t0:t0,knee=peak?1:gate?2.828427125:p.knee;
   this.peak=peak;this.thres=Math.log(t);this.ratio=mode==='limit'?Infinity:p.ratio;this.knee=knee;this.k0=Math.log(t/Math.sqrt(knee));this.k1=Math.log(t*Math.sqrt(knee));
-  this.from=t/Math.sqrt(knee);this.to=t*Math.sqrt(knee);if(!peak){this.from*=this.from;this.to*=this.to}
+  this.from=t/Math.sqrt(knee);this.to=t*Math.sqrt(knee);if(!peak&&!gate){this.from*=this.from;this.to*=this.to}  // agate counts in power all the way, acompressor only for the level
+  
   this.attack=mode==='limit'?1:coef(p.attack??1);this.release=coef(p.release);this.makeup=lin(p.makeup||0);this.range=gate?lin(p.range):0;
   if(mode==='deess'){const w=2*Math.PI*Math.min(p.freq,sampleRate*.45)/sampleRate,c=Math.cos(w),a=Math.sin(w)/Math.SQRT2,a0=1+a;this.b=[(1+c)/2/a0,-(1+c)/a0,(1+c)/2/a0,-2*c/a0,(1-a)/a0]}}
  gain(){const f=this.follow;if(f<=0)return 1;
-  if(this.mode==='gate'){if(f>=this.to)return 1;const s=Math.log(f)*.5,th=this.thres;let g=(s-th)*this.ratio+th;if(s>this.k0)g=hermite(s,this.k0,this.k1,(this.k0-th)*this.ratio+th,this.k1,this.ratio,1);return Math.max(this.range,Math.exp(g-s))}
+  if(this.mode==='gate'){if(f>=this.to)return 1;const s=Math.log(f),th=this.thres;let g=(s-th)*this.ratio+th;if(s>this.k0)g=hermite(s,this.k0,this.k1,(this.k0-th)*this.ratio+th,this.k1,this.ratio,1);return Math.max(this.range,Math.exp(g-s))}
   if(f<=this.from)return 1;const s=Math.log(f)*(this.peak?1:.5),d=1/this.ratio,th=this.thres;let g=(s-th)*d+th;
   if(this.knee>1&&s<this.k1)g=hermite(s,this.k0,this.k1,this.k0,(this.k1-th)*d+th,1,d);return Math.exp(g-s)}
  process(inputs,outputs){if(this.stopped)return false;const x=inputs[0],y=outputs[0],L=x[0],R=x[1]||x[0],n=y[0].length;if(!L){for(const ch of y)ch.fill(0);this.follow=0;return true}

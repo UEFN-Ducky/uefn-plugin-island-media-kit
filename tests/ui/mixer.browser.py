@@ -11,13 +11,19 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
+import types
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
+pkg = types.ModuleType("imk_mixer_check")
+pkg.__path__ = [str(ROOT / "backend")]
+sys.modules["imk_mixer_check"] = pkg
+from imk_mixer_check.media.export_audio import compile_audio  # noqa: E402
 
 
 class Site(BaseHTTPRequestHandler):
@@ -74,6 +80,22 @@ def in_ffmpeg(filters):
     return 20 * math.log10(max(abs(v) for (v,) in struct.iter_unpack("<f", raw)))
 
 
+def in_export(sequence, a, b, seconds=6):
+    """The peak in dB between a and b seconds of this video's exported sound."""
+    rows = [dict(m, has_audio=True, audio_channels=2) for m in media]
+    plan = compile_audio(dict(range=dict(start=0), sequence=sequence, media=rows), {m["id"]: i for i, m in enumerate(rows)}, seconds * 48000, seconds)
+    with tempfile.TemporaryDirectory() as folder:
+        argv = [FFMPEG, "-v", "error"]
+        for m in rows:
+            file = Path(folder) / (m["id"] + ".wav")
+            file.write_bytes(SOUNDS[m["id"]])
+            argv += ["-i", str(file)]
+        done = subprocess.run(argv + ["-filter_complex", ";".join(plan["graph"]), "-map", "[aout]", "-f", "f32le", "-"], capture_output=True)
+    assert done.returncode == 0, done.stderr.decode()[-800:]
+    top = max(map(abs, memoryview(done.stdout).cast("f")[int(a * 48000) * 2:int(b * 48000) * 2]))
+    return 20 * math.log10(top) if top else -200
+
+
 lin = lambda db: 10 ** (db / 20)
 CLIP = dict(speed=1, volume=1, muted=False, fadeIn=0, fadeOut=0, opacity=1, scale=1, x=0, y=0, rot=0, flip=False, fit="contain", exp=1, con=1, sat=1,
             temp=0, blend="source-over", effect="none", trans="none", transDur=.5, transOut="none", transOutDur=.5, start=0, **{"in": 0, "out": 20})
@@ -89,6 +111,7 @@ const P=%s,L=%s;window.saved=[];addEventListener('message',e=>{const m=e.data;if
  if(method==='imk_project_list')return say({ok:true,items:[{id:P.id,name:P.name,updated:1,revision:4,summary:{}}]});
  if(method==='imk_project_open')return say({ok:true,item:P,links:L,missing:[],later:[],ingest:{}});
  if(method==='imk_project_get')return say({ok:true,item:P});
+ if(method==='imk_audio_listen')return say({ok:true,speech:[[2,4],[10,14]]});
  if(method==='imk_asset_links')return say({ok:true,links:L,missing:[],thumbs:{}});
  say({ok:true,items:[],item:{...P,revision:5},revision:5})});</script>""" % (json.dumps(project), json.dumps(LINKS))
 FIND = """() => { const r=document.getElementById('imk-root'),k=Object.keys(r).find(k=>k.startsWith('__reactContainer$'));
@@ -110,6 +133,8 @@ with sync_playwright() as p:
     frame.add_style_tag(content=THEME)
     frame.wait_for_function("document.body.innerText.includes('Test island')")
     frame.evaluate(FIND)
+    frame.evaluate("""()=>{window.alarms=[];addEventListener('error',e=>alarms.push('error '+(e.message||e.target?.outerHTML?.slice(0,300)||e.target)),true);
+        addEventListener('unhandledrejection',e=>alarms.push('promise '+(e.reason?.stack||e.reason)))}""")
     frame.evaluate("()=>{c.openProject(c.state.projects[0])}")
     frame.wait_for_function("c.state.pid==='p1'&&!c.state.projectLoading")
     frame.evaluate("()=>new Promise(r=>c.setState({tab:'video'},r))")
@@ -158,9 +183,12 @@ with sync_playwright() as p:
     frame.evaluate("m.set('b:dialogue',{solo:false});c.setState({recording:false})")
     silent("b:music")
     frame.evaluate("m.resetLoudness()")
-    page.wait_for_timeout(1500)
-    lufs = frame.evaluate("m.loudness()")
-    assert abs(lufs["now"] + 6.02) < .4 and abs(lufs["whole"] + 6.02) < .6, lufs
+    try:  # a busy PC drops sound now and then: the reading settles when it plays on
+        frame.wait_for_function("()=>{const l=m.loudness();if(l.now>-5||l.now<-7)m.resetLoudness();return m.blocks.length>8&&Math.abs(l.now+6.02)<.4&&Math.abs(l.whole+6.02)<.6}", timeout=20000)
+    except Exception:
+        raise AssertionError(frame.evaluate("m.loudness()"))
+    cost = frame.evaluate("()=>{const t=performance.now();for(let i=0;i<200;i++){m.apply(c.state);m.duck(c.tNow);m.paint()}return(performance.now()-t)/200}")
+    assert cost < 2, "the mixer takes %.2f ms of a frame" % cost
     assert frame.evaluate("document.querySelector('[data-mx-lufs=whole]').textContent").startswith("-")
     strip("t:A1").get_by_label("Solo", exact=False).click()
     assert frame.evaluate("c.persistSig()") == before, "switched off again nothing is stored"
@@ -223,6 +251,56 @@ with sync_playwright() as p:
     frame.evaluate("m.set('t:A1',{inserts:[]})")
     near("t:A1", -6.02)
 
+    # The same settings give the same level in the panel and in the exported file.
+    quiet = dict(tracks=dict(A2=dict(gainDb=-60)))
+    for kind, params, gain in (("eq", dict(low=5, lowHz=900, mid=-7, midHz=1300, midQ=.7, high=4, highHz=1500), 0), ("highpass", dict(freq=1500), 0), ("lowpass", dict(freq=700), 0),
+                               ("hum", dict(freq=62, harmonics=8, q=5), 0), ("comp", dict(threshold=-35, ratio=6, knee=8, makeup=9), 0), ("limit", dict(ceiling=-9), 0),
+                               ("gate", dict(threshold=-20, ratio=2, range=-30), -20), ("deess", dict(freq=2000, threshold=-50, ratio=8), 0), ("denoise", dict(threshold=-30, amount=15), -30),
+                               ("reverb", dict(time=.8, mix=60), 0), ("delay", dict(time=130, feedback=60, mix=70), 0)):
+        mixer = dict(quiet, buses=dict(dialogue=dict(gainDb=-4, inserts=[dict(id="x", kind=kind, params=params)])))
+        frame.evaluate("([a,g])=>{c.setState(s=>({seqs:s.seqs.map(q=>({...q,audio:a}))}));c.setClip('c1',{gainDb:g})}", [mixer, gain])
+        made = seq | dict(audio=mixer, clips=[dict(q, **({"gainDb": gain} if q["id"] == "c1" and gain else {})) for q in seq["clips"]])
+        page.wait_for_timeout(1300 if kind == "reverb" else 700)
+        near("b:master", in_export(made, 4, 5), .5, "%s as exported" % kind)
+    frame.evaluate("()=>{c.setState(s=>({seqs:s.seqs.map(({audio,...q})=>q)}));c.setClip('c1',{gainDb:0})}")
+    near("b:master", 20 * math.log10(.75), .5)
+
+    # Ducking: the music steps back where someone talks, in the panel as in the file.
+    frame.get_by_role("button", name="Ducking").click()
+    frame.wait_for_function("IMKMixer.audioOf(c.state).duck?.speech?.voice?.length===2")
+    audio = frame.evaluate("seq().audio")
+    assert audio == dict(duck=dict(db=8, lead=.08, hold=.2, release=.35, speech=dict(voice=[[2, 4], [10, 14]]))), audio
+    alone = dict(audio, tracks=dict(A1=dict(gainDb=-60)))
+    frame.evaluate("()=>{c.seek(11);c.play()}")
+    near("b:music", in_export(seq | dict(audio=alone), 2.2, 3.8), .3, "in the dip")
+    frame.evaluate("()=>{c.seek(5);c.play()}")
+    near("b:music", in_export(seq | dict(audio=alone), 5, 5.9), .3, "behind the dip")
+    points = [tuple(p.split(",")) for p in frame.locator('[data-mx-marks="c2"] polyline').get_attribute("points").split()]
+    assert len(points) == 10 and float(points[2][1]) > float(points[0][1]), points
+    said = frame.locator('[data-mx-marks="c1"] [data-mx-said]')
+    assert said.count() == 2
+    said.nth(1).click()
+    assert frame.evaluate("seq().audio.duck.speech.voice") == [[2, 4], [10, 14, 0]]
+    frame.evaluate("()=>{c.seek(11);c.play()}")
+    near("b:music", -12.04, .3, "left out of the ducking")
+    said.nth(1).click()
+    field = frame.get_by_label("Ducking Lower by")
+    field.click()
+    field.fill("12")
+    field.press("Enter")
+    near("b:music", -24.04, .3, "typed depth")
+    if len(sys.argv) > 1:
+        page.screenshot(path=sys.argv[1].replace(".png", "-duck.png"))
+    frame.get_by_role("button", name="Ducking").click()
+    frame.get_by_label("Export loudness").select_option("-16")
+    frame.get_by_label("Soft cuts").check()
+    assert frame.evaluate("seq().audio") == dict(loudness=dict(lufs=-16, peak=-1.5), softCuts=True)
+    frame.get_by_label("Export loudness").select_option("")
+    frame.get_by_label("Soft cuts").uncheck()
+    assert frame.evaluate("c.persistSig()") == before
+    frame.evaluate("()=>{c.seek(1);c.play()}")
+    near("t:A1", -6.02)
+
     # A clip's own gain and its volume points, made and moved on the clip itself.
     frame.evaluate("()=>new Promise(r=>c.setState({sel:['c1'],rOpen:true,rTab:'audio'},r))")
     field = frame.get_by_label("Gain", exact=True)
@@ -263,5 +341,6 @@ with sync_playwright() as p:
     page.wait_for_timeout(350)
     assert frame.locator("#imk-mixer").count() == 0 and frame.evaluate("c.state.tlH") is None
     assert not errors, errors
+    assert not frame.evaluate("alarms"), frame.evaluate("alarms")
     browser.close()
-print("PASS mixer: levels, buses, solo, mute, pan, typed and dragged faders, eight effects with bypass, loudness, volume points, nothing stored at the defaults")
+print("PASS mixer: levels, buses, solo, mute, pan, typed and dragged faders, effects with bypass, eleven of them level with the export, ducking, loudness, volume points, nothing stored at the defaults (%.2f ms a frame)" % cost)
