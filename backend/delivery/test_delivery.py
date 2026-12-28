@@ -241,13 +241,19 @@ class Checks(unittest.TestCase):
 
     def test_captions(self):
         qc, pack = delivery.batch.qc, delivery.batch.pack
-        cues = [dict(start=1, end=3, text="Go -> left"), dict(start=2.5, end=2.6, text="This is far too long for a tenth of a second"), dict(start=11, end=20, text="end"), dict(start=40, end=41, text="outside")]
-        tracks, unread = qc.caption_tracks(dict(captions=dict(tracks=[dict(lang="es", cues=cues), dict(lang="en"), dict(cues=cues, hide=True)])), 2, 12)
-        self.assertEqual((unread, tracks[0]["lang"], [(c["start"], round(c["end"], 3)) for c in tracks[0]["cues"]]), (1, "es", [(0, 1), (.5, .6), (9, 10)]))
-        self.assertEqual([(f["rule"], f.get("t")) for f in qc.check_captions(tracks, unread, 2)], [("captions_unread", None), ("caption_speed", 2.5), ("caption_overlap", 2.5)])
-        self.assertEqual(qc.caption_tracks({}, 0, 5), ([], 0))
-        self.assertEqual(pack.srt([dict(start=0, end=3661.5, text="a\n\nb --> c")]), "1\n00:00:00,000 --> 01:01:01,500\na\nb → c\n")
-        self.assertIn("00:00.000 --> 00:00:01.000\n&lt;b> &amp;", pack.vtt([dict(start=0, end=1, text="<b> &")]))
+        # The clip starts at 3 s with second 10 of the recording, so what is said at 11 s shows at 4 s.
+        clips = [{"id": "c", "mediaId": "m", "track": "V1", "start": 3, "in": 10, "out": 20, "speed": 1}]
+        tracks = [dict(id="a", name="Captions", lang="en", kind="verbatim", show=True, style={}, cues=[
+            dict(id="1", m="m", s=11000, e=13000, text="Go left", w=[0, 500]), dict(id="2", at=7000, to=7600, text="This is far too long to be read in half a second", w=[0] * 11), dict(id="3", at=40000, to=41000, text="outside", w=[0])]),
+            dict(id="b", name="Captions es", lang="es", kind="translation", of="a", show=False, style={}, cues=[dict(id="1", m="m", s=11000, e=13000, text="Izquierda", orig="Go left", w=[0])])]
+        made, found = qc.captions(dict(clips=clips, lanes=[dict(id="V1", main=True)], captions=dict(tracks=tracks)), 2, 12)
+        self.assertEqual([t["lang"] for t in made], ["en", "es"])
+        self.assertIn("00:00:02,000 --> 00:00:04,000\nGo left", made[0]["srt"])
+        self.assertTrue(made[1]["vtt"].startswith("WEBVTT"))
+        self.assertNotIn("outside", made[0]["srt"])
+        self.assertIn(("caption_fast", 7), [(f["rule"], f.get("t")) for f in found])
+        self.assertIn(("caption_untranslated", None), [(f["rule"], f.get("t")) for f in found])
+        self.assertEqual(qc.captions(dict(clips=[]), 0, 5), ([], []))
         self.assertEqual(pack.file_stem("Driving!", 42, "short A", 1080, 1920, "es"), "Driving_r042_short-A_es_1080x1920")
 
     def test_facts_from_the_edit(self):
@@ -290,10 +296,11 @@ class Batch(unittest.TestCase):
     def setUp(self):
         self.docs, self.jobs, self.logs, self.hold = {"asset.a": dict(local_output_path=str(self.clip))}, {}, [], set()
         self.out = Path(tempfile.mkdtemp(dir=self.temp.name))
-        cues = [dict(start=2, end=4, text="Take the shortcut")]
+        # Said one second into the recording; its clip starts at 1 s, which is where the export starts.
+        cues = [dict(id="1", m="m", s=1000, e=3000, text="Take the shortcut", w=[0, 400, 700])]
         lanes = [dict(id="V1", main=True)]
         self.project = dict(id="p", name="Driving", revision=42, video=dict(media=[dict(id="m", kind="video", fps="30", has_audio=True)], seqs=[
-            dict(id=i, name=n, aspect="9:16", lanes=lanes, captions=dict(tracks=[dict(lang="es", cues=cues)]),
+            dict(id=i, name=n, aspect="9:16", lanes=lanes, captions=dict(tracks=[dict(id="t", name="Captions", lang="es", kind="verbatim", show=False, style={}, cues=cues)]),
                  clips=[{"id": "c", "mediaId": "m", "track": "V1", "start": 1, "in": 0, "out": 5, "speed": 1}]) for i, n in (("a", "shortA"), ("b", "shortB"))]))
         self.docs["delivery.p"] = dict(texts=dict(title="Near miss", description="One second left."), rows=[
             dict(place="tiktok", sequence_id="a", kind="mp4", resolution=1080), dict(place="bluesky", sequence_id="a", kind="mp4", resolution=1080, fps=24),
@@ -406,6 +413,17 @@ class Batch(unittest.TestCase):
         self.hold = set()
         after.export("p", ["tiktok"])
         self.assertEqual(self.finish(after)["items"]["tiktok"]["status"], "succeeded")
+
+    def test_the_projects_own_artwork_is_the_cover(self):
+        art = b"\x89PNG tall art with the logo"
+        self.docs["asset.cover"] = dict(size=len(art), chunks=[dict(path="c0", size=len(art))])
+        self.core.data.get_file = {"c0": art}.get
+        self.actions["imk_artwork_exports"] = lambda project_id: dict(ok=True, items=[dict(key="landLogo", asset_ref="wrong"), dict(key="portLogo", asset_ref="cover")])
+        self.batches.export("p", ["tiktok"])
+        item = self.finish()["items"]["tiktok"]
+        self.assertEqual((item["status"], item["error"]), ("succeeded", ""), self.logs)
+        self.assertEqual(next(Path(item["path"]).parent.glob("*_cover.png")).read_bytes(), art)
+        self.assertNotIn("cover", [f["rule"] for f in item["findings"]])
 
     def test_refuses_what_it_does_not_know(self):
         for places in (["steam"], ["nowhere"]):

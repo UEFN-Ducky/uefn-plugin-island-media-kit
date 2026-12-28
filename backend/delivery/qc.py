@@ -12,7 +12,6 @@ from ..render.runtime import _NO_WINDOW
 BLACK_S, FREEZE_S, SILENCE_S = .5, 2, 2
 LOUD = (-20, -11)  # LUFS; the MP4 export aims at -14
 PEAK = -.5
-READING = 20  # characters a second a caption can be read at
 EPIC_LINE = "not sponsored, endorsed, or administered by epic games"
 
 
@@ -74,47 +73,24 @@ def read_log(log, duration, has_audio=True, offset=0.0):
     return out, measured
 
 
-def caption_tracks(sequence, start, end):
-    """([{lang, cues: [{start, end, text}]}], unreadable) with cues cut to the exported range and counted from its start."""
-    tracks, unreadable = [], 0
-    stored = sequence.get("captions")
-    for track in (stored.get("tracks") if isinstance(stored, dict) else None) or []:
-        if not isinstance(track, dict) or track.get("hide"):
+def captions(sequence, start, end):
+    """([{lang, srt, vtt}], findings) of every caption track in the exported part; files count from its start."""
+    from ..speech import captions as cc
+    stored = (sequence.get("captions") or {}).get("tracks") or []
+    tracks, out = [], []
+    for track in stored:
+        rows = [dict(r, start=max(start, r["start"]) - start, end=min(end, r["end"]) - start)
+                for r in cc.pieces(sequence, track) if r["end"] > start and r["start"] < end]
+        if not rows:
             continue
-        try:
-            cues = []
-            for cue in track["cues"]:
-                a, b, text = float(cue["start"]), float(cue["end"]), str(cue["text"]).strip()
-                if text and b > start and a < end:
-                    cues.append(dict(start=max(a, start) - start, end=min(b, end) - start, text=text))
-        except (KeyError, TypeError, ValueError):
-            unreadable += 1
-            continue
-        if cues:
-            lang = re.sub(r"[^A-Za-z0-9-]", "", str(track.get("lang") or track.get("language") or ""))[:12]
-            tracks.append(dict(lang=lang, cues=sorted(cues, key=lambda c: c["start"])))
-    return tracks, unreadable
-
-
-def check_captions(tracks, unreadable=0, offset=0.0):
-    out = []
-    if unreadable:
-        out.append(finding("captions_unread", "%d caption track%s could not be read and %s not in the folder." % (unreadable, "" if unreadable == 1 else "s", "is" if unreadable == 1 else "are"), severity="block"))
-    for track in tracks:
-        name = " (%s)" % track["lang"] if track["lang"] else ""
-        before = None
-        for cue in track["cues"]:
-            length = cue["end"] - cue["start"]
-            if length <= 0:
-                out.append(finding("caption_time", "A caption ends before it starts%s." % name, offset + cue["start"], "block"))
-            elif len(cue["text"].replace("\n", " ")) / length > READING:
-                out.append(finding("caption_speed", "This caption is gone before it can be read%s." % name, offset + cue["start"]))
-            if before and cue["start"] < before["end"] - .001:
-                out.append(finding("caption_overlap", "Two captions show at once%s." % name, offset + cue["start"]))
-            if cue["text"].count("\n") > 1:
-                out.append(finding("caption_lines", "A caption has more than two lines%s." % name, offset + cue["start"]))
-            before = cue
-    return out
+        tracks.append(dict(lang=track["lang"], srt=cc.write(rows, track["style"], "srt"), vtt=cc.write(rows, track["style"], "vtt")))
+        base = next((t for t in stored if t["id"] == track.get("of")), None)
+        name = " (%s)" % (track["lang"] or track["name"]) if len(stored) > 1 else ""
+        for p in cc.problems(sequence, track, base):
+            timed = bool(p["cue"]) or p["code"] == "backwards"
+            if not timed or start <= p["at"] < end:
+                out.append(finding("caption_" + p["code"], "Captions%s: %s." % (name, p["text"].rstrip(".")), p["at"] if timed else None))
+    return tracks, out
 
 
 def timeline_facts(request):

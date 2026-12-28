@@ -26,26 +26,6 @@ def file_stem(project, revision, video, width, height, lang="", fps=0, bitrate=0
     return "_".join(p for p in parts if p)
 
 
-def _stamp(seconds, comma):
-    ms = max(0, int(round(seconds * 1000)))
-    return "%02d:%02d:%02d%s%03d" % (ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, "," if comma else ".", ms % 1000)
-
-
-def _cue_text(text):
-    # A blank line would end the cue early, and an arrow would read as a time.
-    return "\n".join(line for line in text.replace("-->", "→").splitlines() if line.strip())
-
-
-def srt(cues):
-    return "\n".join("%d\n%s --> %s\n%s\n" % (i, _stamp(c["start"], True), _stamp(c["end"], True), _cue_text(c["text"])) for i, c in enumerate(cues, 1))
-
-
-def vtt(cues):
-    def safe(text):
-        return _cue_text(text).replace("&", "&amp;").replace("<", "&lt;")
-    return "WEBVTT\n\n" + "\n".join("%s --> %s\n%s\n" % (_stamp(c["start"], False), _stamp(c["end"], False), safe(c["text"])) for c in cues)
-
-
 def put(path, raw):
     """Write whole or not at all."""
     path = Path(path)

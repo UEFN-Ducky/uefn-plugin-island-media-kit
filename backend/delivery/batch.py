@@ -265,11 +265,12 @@ class Batches:
         self.put(pid, place, status="checking")
         real = fit.measure(ffprobe, video)
         findings, sound = qc.inspect(ffmpeg, video, real["duration"], bool(real["audio_codec"]), start)
-        tracks, unread = qc.caption_tracks(seq, start, request["range"]["end"])
+        tracks, spoken = qc.captions(seq, start, request["range"]["end"])
         captions = []
         for i, track in enumerate(tracks):
-            name = stem + ("_" + track["lang"] if track["lang"] else "") + ("_%d" % (i + 1) if any(t["lang"] == track["lang"] for t in tracks[:i]) else "")
-            captions += [pack.put(folder / (name + ".srt"), pack.srt(track["cues"])), pack.put(folder / (name + ".vtt"), pack.vtt(track["cues"]))]
+            lang = pack.word(track["lang"])
+            name = stem + ("_" + lang if lang else "") + ("_%d" % (i + 1) if any(t["lang"] == track["lang"] for t in tracks[:i]) else "")
+            captions += [pack.put(folder / (name + "." + form), track[form]) for form in ("srt", "vtt")]
         cover, own = self.cover(pid, place, real["height"] > real["width"], folder, stem, video, real["duration"], ffmpeg)
         if not own:
             findings.append(qc.finding("cover", "The cover is a frame of the video. Make one in Thumbnails." if cover else "There is no cover. Make one in Thumbnails.", severity="review"))
@@ -285,7 +286,7 @@ class Batches:
             facts.update(caption_format="vtt", caption_bytes=max(c.stat().st_size for c in sheets))
         # A text or caption rule says nothing about a delivery that has none.
         absent = ({"post_text"} if not post else set()) | ({"caption_format", "caption_bytes"} if not sheets else set())
-        findings = qc.check_captions(tracks, unread, start) + findings + [f for f in platforms.check(place, facts)["findings"] if f["field"] not in absent]
+        findings = spoken + findings + [f for f in platforms.check(place, facts)["findings"] if f["field"] not in absent]
         files = [video] + ([cover] if cover else []) + captions
         if post:
             files.append(pack.put(folder / "text.txt", post + "\n"))
