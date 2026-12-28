@@ -26,12 +26,13 @@ def detect(executable, path, check, threshold=.3, progress=None, start=0, end=0)
         match=SCORE.search(line)
         if not match or stamp[0] is None: return
         seconds=stamp[0]; score=float(match.group(1)); stamp[0]=None
-        if not math.isfinite(seconds) or not math.isfinite(score) or seconds <= 0: return
+        if not math.isfinite(seconds) or not math.isfinite(score) or seconds <= 0 or score <= threshold: return
         if cuts and seconds <= cuts[-1]["seconds"]: return
         if len(cuts) >= MAX_CUTS: truncated[0]=True; return
         cuts.append(dict(seconds=seconds,score=score))
     filters=("scale=320:180:force_original_aspect_ratio=decrease,"
-             "select='gt(scene,"+str(threshold)+")',metadata=print:file=-")
+             # The first frame always passes: FFmpeg fails on footage without a single cut otherwise.
+             "select='gt(scene,"+str(threshold)+")+eq(n,0)',metadata=print:file=-")
     window=[]
     if start>0: window+=["-ss",str(start)]
     if end>0: window+=["-to",str(end)]
@@ -54,6 +55,44 @@ def detect(executable, path, check, threshold=.3, progress=None, start=0, end=0)
                 threshold=threshold,analysis_width_max=320,analysis_height_max=180,
                 timestamp_origin="decoded_pts",max_cuts=MAX_CUTS,
                 claim="Visual frame changes; no semantic content interpretation.")
+
+SAMPLE_W, SAMPLE_H, SAMPLE_FPS = 64, 36, 4
+
+def survey(executable, path, check, folder, start, length, threshold=.3, text_every=0, progress=None):
+    """One decode of start..start+length: cuts at the native rate, small grey samples for
+    movement (4 a second) and, with text_every, a still every so many seconds to read text on.
+
+    Returns dict(cuts=[{seconds,score}], samples=Path, stills=[(seconds, Path)]) in source
+    seconds; the files live in folder, which belongs to the caller."""
+    cuts=[]; stamp=[None]
+    def consume(line):
+        match=STAMP.search(line)
+        if match: stamp[0]=float(match.group(1))
+        match=SCORE.search(line)
+        if not match or stamp[0] is None: return
+        seconds, score = stamp[0], float(match.group(1)); stamp[0]=None
+        if math.isfinite(seconds) and math.isfinite(score) and seconds>0 and score>threshold and len(cuts)<MAX_CUTS:
+            cuts.append(dict(seconds=start+seconds,score=min(1.,score)))
+    # fps with round=up: output n is the last frame shown at or before n/fps, gaps are filled.
+    graph=("[0:v:0]split="+("3" if text_every else "2")+"[a][b]"+("[c]" if text_every else "")
+           +";[a]scale=320:180:force_original_aspect_ratio=decrease,select='gt(scene,"+str(threshold)
+           +")+eq(n,0)',metadata=print:file=-[cuts]"
+           +";[b]scale="+str(SAMPLE_W)+":"+str(SAMPLE_H)+":flags=area,format=gray,fps="
+           +str(SAMPLE_FPS)+":start_time=0:round=up[small]")
+    samples=folder/"samples.gray"
+    argv=[str(executable),"-nostdin","-hide_banner","-v","error","-y","-progress","pipe:2",
+          "-protocol_whitelist","file,pipe","-ss",str(start),"-t",str(length),"-i",str(path)]
+    if text_every:
+        graph+=";[c]fps=1/"+str(text_every)+":start_time=0:round=up,scale='min(1600,iw)':-2[still]"
+    argv+=["-filter_complex",graph,"-map","[cuts]","-fps_mode","vfr","-f","null","-",
+           "-map","[small]","-f","rawvideo",str(samples)]
+    if text_every:
+        argv+=["-map","[still]","-c:v","mjpeg","-q:v","3","-f","image2","-start_number","0",
+               str(folder/"still-%05d.jpg")]
+    _process(argv,check,on_line=consume,
+             progress=(lambda seconds: progress(start+seconds)) if progress else None)
+    stills=[(start+int(p.stem[6:])*text_every,p) for p in sorted(folder.glob("still-*.jpg"))]
+    return dict(cuts=cuts,samples=samples,stills=stills)
 
 def build(api, core):
     data=api.data; lock=threading.RLock(); active=set()
