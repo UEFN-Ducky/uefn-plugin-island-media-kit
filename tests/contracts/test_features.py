@@ -67,6 +67,9 @@ class Features(unittest.TestCase):
         self.assertEqual((set(tools), set(rpcs), set(nodes), set(actions)), ({"imk_demo_ping"}, set(added), {"island-media-kit.imk_demo_ping"}, {"imk_demo_ping"}))
         self.assertIn("broken is off", logs[0])
 
+    def test_every_lane_is_there(self):
+        self.assertEqual([name for name, _ in features.modules()], list(features.LANES))
+
     def test_a_lane_that_does_not_import_leaves_the_rest_on(self):
         real, logs = features.importlib.import_module, []
 
