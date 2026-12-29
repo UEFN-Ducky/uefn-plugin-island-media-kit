@@ -391,18 +391,16 @@ def build(api, core):
             job.update(stage=stage,progress=max(0,min(1,value)),status=status,updated=int(time.time()*1000))
             data.put("ingest."+jid,dict(job))
         def attach(fields):
-            for _ in range(3):
-                check()
-                doc=core.get_project(pid)
-                def change(d):
-                    row=next((m for m in d.get("video",{}).get("media",[]) if m.get("id")==mid and m.get("asset_ref")==aid),None)
-                    if row is None: return dict(ok=False,code="source_removed")
-                    row.update(fields)
-                    return d
-                result=core.mutate(pid,doc["revision"],"imk_media_ingest",change)
-                if result.get("ok"): return
-                if result.get("code")!="revision_conflict": break
-            raise ValueError("Project changed while attaching background results.")
+            check()
+            def change(d):
+                row=next((m for m in d.get("video",{}).get("media",[]) if m.get("id")==mid and m.get("asset_ref")==aid),None)
+                if row is None: return dict(ok=False,code="source_removed")
+                row.update(fields)
+                return d
+            result=core.amend(pid,"imk_media_ingest",change)
+            if not result.get("ok"):
+                raise ValueError("The file is no longer in the project." if result.get("code")=="source_removed" else
+                    "The results could not be saved in the project.")
         def derivative(argv,name,mime,duration,stage,local_path=None):
             ident=uuid.uuid4().hex; rows=[]; pending=bytearray(); total=0; whole=hashlib.sha256()
             team=on_team()
@@ -624,14 +622,13 @@ def build(api, core):
             return False
         return True
     def set_ingest_status(pid,mid,aid,status):
-        current=core.get_project(pid)
-        if not current: return None
+        if not core.get_project(pid): return None
         def change(d):
             target=next((m for m in d.get("video",{}).get("media",[]) if m.get("id")==mid and m.get("asset_ref")==aid),None)
             if target is None: return dict(ok=False,code="source_removed")
             target["ingest_status"]=status
             return d
-        return core.mutate(pid,current["revision"],"imk_media_ingest",change)
+        return core.amend(pid,"imk_media_ingest",change)
     def orphaned(job):
         """A queued/running job with no live worker here and a stale heartbeat (app restart)."""
         if job.get("status") not in ("queued","running"): return False
@@ -681,7 +678,7 @@ def build(api, core):
                 def change(d):
                     d.setdefault("video",{}).setdefault("media",[]).append(media)
                     return d
-                result=core.mutate(pid,doc["revision"],"imk_media_link",change)
+                result=core.amend(pid,"imk_media_link",change)
                 if not result.get("ok"): return result
                 job=dict(id=jid,project_id=pid,media_id=mid,asset_id=aid,status="queued",stage="queued",progress=0,
                     created=int(time.time()*1000),original_copied=False)

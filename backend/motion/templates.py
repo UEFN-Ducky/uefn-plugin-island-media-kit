@@ -1,13 +1,17 @@
-"""Motion templates: six here, fifteen in ``library``. Each builds a complete ``.motion.html`` scene from a few parameters.
+"""Motion templates: six here, fifteen in ``library``, a whole film in ``story``. Each builds a complete ``.motion.html``
+scene from a few parameters.
 
 Every template draws from ``render(t, ctx, w, h)`` only (a pure function of time) and uses the
 beat clock ``b = t * bpm / 60`` for anything rhythmic.
 """
 from __future__ import annotations
+import base64
+import io
 import json
+import os
 import re
 
-from . import library
+from . import library, story
 from .scene import DEFAULT_SIZE, SceneError, parse_size, validate_scene
 
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -133,9 +137,9 @@ NUMBERS = dict(duration=(0.5, 300.0), bpm=(30.0, 300.0), **{"from": (1, 60)})
 TEXTS = ("title", "subtitle")
 _LABELS = dict(title="Title", subtitle="Line below", bg="Background", bg2="Second background", fg="Text color", accent="Accent color",
                duration="Length in seconds", bpm="Beats per minute", **{"from": "Count from"})
-for _name, _spec in library.SPECS.items():
+for _name, _spec in {**library.SPECS, **story.SPECS}.items():
     SPECS[_name] = dict(label=_spec["label"], about=_spec["about"], overlay=_spec.get("overlay", False), fields=_spec["fields"],
-                        defaults=dict({f[0]: f[3] for f in _spec["fields"]}, duration=_spec["duration"], bpm=120))
+                        defaults=dict({f[0]: f[3] for f in _spec["fields"]}, duration=_spec["duration"], bpm=120, **_spec.get("colors", {})))
 
 
 def template_names():
@@ -148,6 +152,7 @@ def fields(name):
     own = {f[0]: f for f in SPECS[name].get("fields") or ()}
     for key in [*own, *(k for k in (*TEXTS, "from", *COLORS, "duration", "bpm") if k in defaults and k not in own)]:
         kind = own[key][1] if key in own else "text" if key in TEXTS else "color" if key in COLORS else "number"
+        kind = "list" if kind == "scenes" else kind  # one line per scene, filled in like every other list
         row = dict(name=key, kind=kind, label=own[key][2] if key in own else _LABELS[key], default=defaults[key])
         if kind == "number":
             row["lo"], row["hi"] = own[key][4:6] if key in own else NUMBERS[key]
@@ -169,8 +174,32 @@ def _all_defaults(name):
     return merged
 
 
+def _picture(path):
+    """A picture file of this PC as the data: URI a scene can hold, made smaller until it fits."""
+    from PIL import Image
+    try:
+        with Image.open(path) as opened:
+            image = opened.convert("RGBA" if opened.mode in ("RGBA", "LA", "P") else "RGB")
+    except Exception:
+        raise SceneError("That picture could not be opened: %s." % os.path.basename(path))
+    clear = image.mode == "RGBA" and image.getchannel("A").getextrema()[0] < 255
+    if not clear:
+        image = image.convert("RGB")
+    for side in (1280, 960, 720, 512, 384, 256):
+        small = image.copy()
+        small.thumbnail((side, side))
+        out = io.BytesIO()
+        small.save(out, "WEBP", quality=86)
+        text = "data:image/webp;base64," + base64.b64encode(out.getvalue()).decode("ascii")
+        if len(text) <= MAX_IMAGE // 2:
+            return text
+    raise SceneError("That picture is too detailed to fit: %s." % os.path.basename(path))
+
+
 def _own(key, kind, value, limits):
     """One checked value of a ``library`` field."""
+    if kind == "scenes":
+        return story.check(value)
     if kind == "list":
         rows = value.split("\n") if isinstance(value, str) else value
         if not isinstance(rows, (list, tuple)):
@@ -181,8 +210,10 @@ def _own(key, kind, value, limits):
         return rows
     if kind == "image":
         value = str(value or "")
+        if value and not value.startswith("data:") and os.path.isabs(value):
+            value = _picture(value)
         if value and (len(value) > MAX_IMAGE or not IMAGE.fullmatch(value)):
-            raise SceneError("%s must be a png, jpeg or webp picture as a data: URI of up to %d KB." % (key, MAX_IMAGE // 1000))
+            raise SceneError("%s must be the full path of a picture, or a png, jpeg or webp as a data: URI of up to %d KB." % (key, MAX_IMAGE // 1000))
         return value
     if kind == "choice":
         if value not in limits[0]:
@@ -235,6 +266,11 @@ def resolve_params(name, params=None):
     return out
 
 
+def cues(name, params):
+    """The seconds a template's own sounds belong to (only the story film has them)."""
+    return story.cues(params["scenes"], params["duration"]) if name in story.SPECS and params else []
+
+
 def _js(value):
     return json.dumps(value).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
@@ -245,7 +281,9 @@ def build_scene(name, params=None):
     w, h = parse_size(p["size"])
     pictures = [f[0] for f in SPECS[name].get("fields") or () if f[1] == "image"]
     shown = {k: (int(v) if k == "from" else v) for k, v in p.items() if k not in ("duration", "bpm", "size", *pictures)}
-    more = name in library.BODIES
+    more, film = name in library.BODIES, name in story.SPECS
+    if film:
+        shown["scenes"] = story.timeline(p["scenes"], p["duration"])
     # Pictures are elements of the page: they are decoded before the first frame is drawn.
     images = "".join('<img id="%s" alt="" style="display:none" src="%s">\n' % (k, p[k]) for k in pictures if p[k])
     fmt = lambda v: ("%g" % v)
@@ -257,7 +295,7 @@ def build_scene(name, params=None):
         '<body><canvas id="stage" width="%d" height="%d"></canvas>\n%s<script>\n'
         'const P=%s;\nconst DUR=%s, BPM=%s;\n%s%s\n</script></body></html>\n'
         % (fmt(p["duration"]), fmt(p["bpm"]), w, h, name, w, h, images, _js(shown), fmt(p["duration"]), fmt(p["bpm"]),
-           PRELUDE + (library.PRELUDE if more else ""), library.BODIES[name] if more else BODIES[name])
+           "" if film else PRELUDE + (library.PRELUDE if more else ""), story.BODY if film else library.BODIES[name] if more else BODIES[name])
     )
     checked = validate_scene(html)
     if not checked["ok"]:

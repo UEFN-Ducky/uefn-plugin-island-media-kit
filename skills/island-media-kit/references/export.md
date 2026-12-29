@@ -9,9 +9,9 @@ metadata:
 
 # Export
 
-`imk_export_sequence(project_id, sequence_id, kind, expected_revision, wait_seconds=240,
+`imk_export_sequence(project_id, sequence_id, kind, expected_revision, wait_seconds=100,
 resolution=1080, save_to="default")` freezes the timeline, renders the original files in the
-background and waits at most `wait_seconds`. While `status` is `running`, call it again with
+background and waits at most `wait_seconds` (100 is the most one call may take). While `status` is `running`, call it again with
 `job_id` and the same `wait_seconds`. `succeeded` → `files[0].manifest.local_output_path` (cache)
 and `saved.path` (the copy in the export folder).
 

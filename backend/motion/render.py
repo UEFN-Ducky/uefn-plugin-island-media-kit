@@ -42,7 +42,11 @@ def encoder_command(ffmpeg, out_path, size, fps, frames, encoder=None, png=False
     if str(out_path).lower().endswith(".webm"):
         codec = ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "30"]
     else:
-        codec = ["-c:v", encoder or h264_encoder(), "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+        # A rate every encoder understands: left alone, some give a full HD film 2 Mbit/s. The export encodes this again.
+        rate = max(4_000_000, int(w * h * fps * .2))
+        codec = ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", encoder or h264_encoder(), "-pix_fmt", "yuv420p",
+                 "-b:v", str(rate), "-maxrate", str(rate * 2), "-bufsize", str(rate * 4),
+                 "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv", "-movflags", "+faststart"]
     return [str(ffmpeg), "-y", "-hide_banner", "-loglevel", "error", *source,
             "-frames:v", str(frames), "-an", *codec, str(out_path)]
 
@@ -64,7 +68,15 @@ def png_size(frame):
     return int.from_bytes(frame[16:20], "big"), int.from_bytes(frame[20:24], "big")
 
 
-def render_scene(scene, rasterizer, out_path, fps=30, ffmpeg="ffmpeg", command=None, on_progress=None, encoder=None):
+def render_scene(scene, rasterizer, out_path, **how):
+    """``_render_scene``, after which a rasterizer that keeps programs open (``close``) ends them."""
+    try:
+        return _render_scene(scene, rasterizer, out_path, **how)
+    finally:
+        getattr(rasterizer, "close", lambda: None)()
+
+
+def _render_scene(scene, rasterizer, out_path, fps=30, ffmpeg="ffmpeg", command=None, on_progress=None, encoder=None):
     """Render ``scene`` (dict with duration and size) to ``out_path``. Returns dict(frames, fps, path).
 
     Frames are raw RGBA (width*height*4 bytes) or PNG of that size; the first frame decides which,

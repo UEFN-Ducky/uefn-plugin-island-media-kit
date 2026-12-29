@@ -297,6 +297,17 @@ class Core:
         except Exception as exc:
             return self._error(exc)
 
+    def amend(self, project_id, command, fn, origin_id=""):
+        """mutate for work that fits whatever the project is by now: a media row added, or filled in by
+        background work. It is never refused because someone edited the project meanwhile."""
+        try:
+            pid = self.safe_id(project_id)
+            with self._lock(pid):
+                saved = self.data.get("project." + pid) or {}
+                return self.mutate(pid, int(saved.get("revision", 0)), command, fn, origin_id)
+        except Exception as exc:
+            return self._error(exc)
+
 
 def _revision_missing(actual):
     """An edit that named no revision: it must, so two people (or a person and an AI) never

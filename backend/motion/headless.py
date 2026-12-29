@@ -77,18 +77,44 @@ def draw_frames(html, times, size, timeout=TIMEOUT, max_bytes=MAX_BATCH_BYTES):
 
 class HeadlessRasterizer:
     """``rasterizer(html, t, index, size)`` that draws a batch per Edge run once ``prepare`` told it
-    every frame time (a run may return fewer; the rest come next call); without prepare one frame."""
+    every frame time (a run may return fewer; the rest come next call); without prepare one frame.
+    With a ``crew`` (``film_crew.FilmCrew``) a longer plan is drawn by several Edges at once; where that
+    does not get going, the batches do it."""
 
-    def __init__(self, draw=draw_frames, batch=BATCH):
-        self.draw, self.batch = draw, batch
-        self.plan, self.got = None, {}
+    def __init__(self, draw=draw_frames, batch=BATCH, crew=None):
+        self.draw, self.batch, self.crew = draw, batch, crew
+        self.plan, self.got, self.at_work = None, {}, None
 
     def prepare(self, html, times, size):
+        self.close()
         self.plan = (str(html), list(times), (int(size[0]), int(size[1])))
         self.got.clear()
 
+    def close(self):
+        if self.at_work:
+            self.at_work.close()
+        self.at_work = None
+
+    def _from_crew(self, html, index, size):
+        """The frame from the crew, or None where the batches have to draw it."""
+        if index == 0 and self.crew and self.plan and self.plan[0] == str(html) and self.plan[2] == size and len(self.plan[1]) > self.batch:
+            self.at_work = self.crew(*self.plan)
+        if not self.at_work:
+            return None
+        try:
+            frame = self.at_work.frame(index)
+        except OSError:  # it never got going; an error in the scene itself is a RuntimeError and stops the render
+            self.close()
+            return None
+        if index == len(self.plan[1]) - 1:
+            self.close()
+        return frame
+
     def __call__(self, html, t, index, size):
         index = int(index)
+        frame = self._from_crew(html, index, (int(size[0]), int(size[1])))
+        if frame is not None:
+            return frame
         if index not in self.got:
             frames = [(index, float(t))]
             if self.plan and self.plan[0] == str(html) and self.plan[2] == (int(size[0]), int(size[1])):

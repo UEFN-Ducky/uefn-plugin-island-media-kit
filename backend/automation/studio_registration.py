@@ -1,4 +1,5 @@
 """Literal MCP, RPC and node adapters for the studio actions: limits, motion, music, record, stream."""
+import functools
 
 NAMES = ["imk_limits_get", "imk_motion_generate", "imk_motion_edit", "imk_motion_list", "imk_motion_render",
          "imk_motion_place", "imk_motion_frame_claim", "imk_motion_frame_put", "imk_music_generate",
@@ -19,7 +20,7 @@ def install(api, actions, handler):
 
     @api.tool(name="imk_motion_generate", listener=False)
     def imk_motion_generate(project_id="", prompt="", template="", params=None, html="", name="", fps=30):
-        """Make a code-drawn motion graphics scene (title card, lower third, kinetic text, countdown, beat pulse, logo reveal) from a template or your own validated render(t) html."""
+        """Make a code-drawn motion graphics scene from one of 22 templates (title card, lower third, countdown, logo reveal, a whole narrated story film...) or your own validated render(t) html. imk_motion_list gives the templates' fields; a picture field takes the full path of a file."""
         return actions["imk_motion_generate"](project_id=project_id, prompt=prompt, template=template, params=params, html=html, name=name, fps=fps)
     api.register_panel_rpc("imk_motion_generate", imk_motion_generate)
     @api.register_pipeline_node("island-media-kit.imk_motion_generate")
@@ -54,13 +55,19 @@ def install(api, actions, handler):
         return handler(actions["imk_motion_render"])(ctx)
 
     @api.tool(name="imk_motion_place", listener=False)
-    def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id="", track="", transparent=False):
-        """Put a motion scene on the timeline at `at` seconds (works with the panel hidden). transparent=true renders it with alpha as an overlay; track="__top" puts it on a new lane above the others, or name a lane id."""
-        return actions["imk_motion_place"](project_id=project_id, scene_id=scene_id, sequence_id=sequence_id, at=at, fps=fps, origin_id=origin_id, track=track, transparent=transparent)
+    def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id="", track="", transparent=False, job_id="", wait_seconds=100):
+        """Put a motion scene on the timeline at `at` seconds (works with the panel hidden). transparent=true renders it with alpha as an overlay; track="__top" puts it on a new lane above the others, or name a lane id. A long scene answers status "running" with a job_id: call again with only that job_id until it is placed."""
+        return actions["imk_motion_place"](project_id=project_id, scene_id=scene_id, sequence_id=sequence_id, at=at, fps=fps, origin_id=origin_id, track=track, transparent=transparent, job_id=job_id, wait_seconds=wait_seconds)
     api.register_panel_rpc("imk_motion_place", imk_motion_place)
     @api.register_pipeline_node("island-media-kit.imk_motion_place")
     def node_imk_motion_place(ctx):
-        return handler(actions["imk_motion_place"])(ctx)
+        @functools.wraps(actions["imk_motion_place"])
+        def placed(**kw):  # a workflow goes on when the clip is there
+            out = actions["imk_motion_place"](**kw)
+            while out.get("status") == "running":
+                out = actions["imk_motion_place"](job_id=out["job_id"])
+            return out
+        return handler(placed)(ctx)
 
     @api.tool(name="imk_motion_frame_claim", listener=False)
     def imk_motion_frame_claim():

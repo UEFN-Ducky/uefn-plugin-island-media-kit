@@ -39,7 +39,7 @@ steps the person can undo with Ctrl+Z. Several changes to a video they already h
 4. Make it move: transitions (`trans`), effects (`effect`, or `fx` with settings), keyframes (`anim`: presets
    like `popIn`, `slideInLeft`, `float`, or your own keys) and transparent motion overlays.
 5. Sound: `imk_music_generate`, `imk_sfx_generate`, `imk_voiceover_generate` (see `audio`).
-6. `imk_export_sequence(project_id, sequence_id, kind="mp4", expected_revision, wait_seconds=240,
+6. `imk_export_sequence(project_id, sequence_id, kind="mp4", expected_revision, wait_seconds=100,
    resolution=1080, save_to="default")`; while `status` is `running` call it again with `job_id`.
    Report the saved path, length and what is still manual.
 
@@ -57,6 +57,7 @@ steps the person can undo with Ctrl+Z. Several changes to a video they already h
 | `media` | linking, ingest, frames, scene analysis, pictures, housekeeping, team copies |
 | `artwork` | Discover thumbnails, logo, lobby art, A/B variants, image generation rules |
 | `kinetic_film` | kinetic-type launch film or teaser from a brief: beat sheet, words per beat, craft rules |
+| `story_film` | narrated update or launch video from the `story_film` template: script, voice, scenes on its words, sound cues, mix, checks |
 | `lyric_video` | a song the person brings cut to words on the sung syllables and gameplay on the beat |
 | `motion_loops` | seamless looping backgrounds, bumpers and shape animations, seam checks |
 | `captions` | caption tracks from speech, SRT / VTT, translations; words as text clips, style per destination, checks |
@@ -74,7 +75,7 @@ steps the person can undo with Ctrl+Z. Several changes to a video they already h
 | `retime` | slow motion, speed ramps, reverse, freeze, repeats, the frame rate of a video |
 | `transitions` | all transitions, real frames of both clips, direction, sound across the cut |
 | `effects` | all effects with settings, strength, start and end, keyframes, ready-made looks |
-| `titles` | own fonts, gradients, shadows, animated words, brand palettes, the 21 motion templates |
+| `titles` | own fonts, gradients, shadows, animated words, brand palettes, the 22 motion templates |
 | `mixer` | levels, pan, noise removal, music under speech, crossfades, loudness |
 | `masks` | cut out or blur an area, green screen, steady a shot, follow a target |
 | `versions` | vertical, square or translated versions that follow the main video, automatic framing |

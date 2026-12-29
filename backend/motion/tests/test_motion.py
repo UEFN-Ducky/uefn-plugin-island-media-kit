@@ -13,6 +13,7 @@ sys.modules["motion_checks"] = pkg
 motion = importlib.import_module("motion_checks.motion")
 scene = importlib.import_module("motion_checks.motion.scene")
 templates = importlib.import_module("motion_checks.motion.templates")
+story = importlib.import_module("motion_checks.motion.story")
 renderer = importlib.import_module("motion_checks.motion.render")
 
 GOOD = ('<meta name="motion:duration" content="5"><meta name="motion:bpm" content="100">'
@@ -178,7 +179,7 @@ class Templates(unittest.TestCase):
 
     def test_templates_all_valid(self):
         names = templates.template_names()
-        self.assertEqual(len(names), 21)
+        self.assertEqual(len(names), 22)
         for name in names:
             html = templates.build_scene(name)
             result = scene.validate_scene(html)
@@ -203,6 +204,78 @@ class Templates(unittest.TestCase):
     def test_text_cannot_break_out_of_script(self):
         html = templates.build_scene("title_card", dict(title="</script><b>x"))
         self.assertEqual(html.count("</script>"), 1)
+
+
+class StoryFilm(unittest.TestCase):
+    EVERY = ["0 | hook | It breaks. | > start ; ! nobody can join", "4 | name | Quick Join | new", "8 | terminal | Ask | > make it ; + Done",
+             "11 | list@night | New | + One ; - Two ; Three", "14 | cards | Places | web: Browser ; phone: Phone ; Other", "17 | numbers | Seconds | Before = 14.2 s ; Now = 0.9 s",
+             "20 | switches | You decide | Post by itself = off ; Ask me = on", "23 | picture | The window | 1", "26 | layers | | Walls ; Rules ; Your yes",
+             "31 | say | One click. | Together.", "34 | end | Your island | Play now ; Free"]
+
+    def test_every_kind_draws_wide_and_upright(self):
+        import io
+        from PIL import Image
+        headless = importlib.import_module("motion_checks.motion.headless")
+        if not headless.available():
+            self.skipTest("no Edge")
+        self.assertEqual({line.split("|")[1].split("@")[0].strip() for line in self.EVERY}, set(story.KINDS))
+        for size in ((480, 270), (270, 480)):
+            html = templates.build_scene("story_film", dict(scenes=self.EVERY, duration=38, size="%dx%d" % size, image=Templates.PICTURE, image2=Templates.PICTURE))
+            seen = [Image.open(io.BytesIO(raw)).convert("RGBA") for raw in headless.draw_frames(html, [0, 2.8, 6.5, 10, 13.5, 16.5, 19, 22.5, 25, 30, 33.4, 37], size)]
+            self.assertEqual(len(seen), 12)
+            for i, image in enumerate(seen):
+                with self.subTest(size=size, frame=i):
+                    self.assertEqual(image.getchannel("A").getextrema(), (255, 255))
+                    self.assertGreater(len(image.getcolors(200000) or [0] * 999), 200)
+
+    def test_rows_come_on_their_word_and_the_sounds_with_them(self):
+        lines = story.check(["0 | hook | It breaks. | > start ; ! nobody can join @2.6", dict(at=5, show="list", title="New | now", rows=["+ One; two", "- Three @7.25"]),
+                             dict(at=9, show="end", world="night", title="Done", rows="Play")])
+        self.assertEqual(lines[1], "5 | list | New / now | + One, two ; - Three @7.25")
+        scenes = story.timeline(lines, 12)
+        self.assertEqual([(s["show"], s["world"], s["end"]) for s in scenes], [("hook", "danger", 5), ("list", "day", 9), ("end", "night", 12.0)])
+        self.assertEqual([(r["mark"], r["text"]) for r in scenes[1]["rows"]], [("+", "One, two"), ("-", "Three")])
+        self.assertEqual((scenes[0]["rows"][1]["at"], scenes[1]["rows"][1]["at"]), (2.6, 7.25))
+        heard = {(c["sound"], c["at"]) for c in story.cues(lines, 12)}
+        self.assertLessEqual({("crack", 2.6), ("error", 7.25), ("whoosh", 4.9), ("impact", 9.15)}, heard)
+        # A short scene still shows all of its rows.
+        quick = story.timeline(story.check(["0 | list | Fast | a ; b ; c ; d ; e ; f"]), 3)[0]["rows"]
+        self.assertLess(quick[-1]["at"], 3 - .5)
+        self.assertEqual(quick, sorted(quick, key=lambda r: r["at"]))
+
+    def test_what_is_wrong_is_named(self):
+        for value, word in (("", "1 to"), ("1 | say | Late", "start at 0"), ("0 | dance | Hi", "unknown kind"), ("0 | say@pink | Hi", "unknown ground"), ("0 | say", "needs a title"),
+                            ("0 | say | One\n1 | say | Two", "Scene 2 starts less"), ("x | say | One", "its second"), ("0 | list | Empty", "needs rows"),
+                            ("0 | numbers | N | twelve", "label = value"), ("0 | switches | S | Post = maybe", "on or off"), ("0 | list | L | 1;2;3;4;5;6;7", "more than 6"),
+                            ("0 | say | " + "x" * 61, "longer than 60"), ("0 | say | a | b | c", "more than 4 parts"), ("0 | list | L | a @9\n5 | say | B", "outside its scene"),
+                            ("0 | say | One\n29.5 | say | Two", "last scene")):
+            with self.subTest(value), self.assertRaisesRegex(scene.SceneError, word):
+                templates.build_scene("story_film", dict(scenes=value))
+        self.assertEqual(templates.build_scene("story_film", dict(scenes="0 | say | </script><b>")).count("</script>"), 1)
+
+    def test_a_picture_from_a_file(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "big.png"
+            Image.effect_noise((2400, 1600), 90).convert("RGB").save(path)
+            kept = templates.resolve_params("story_film", dict(image2=str(path)))["image2"]
+            self.assertTrue(kept.startswith("data:image/webp;base64,"))
+            self.assertLessEqual(len(kept), templates.MAX_IMAGE // 2)
+            made = tools()["imk_motion_generate"](project_id="p1", template="story_film", params=dict(image2=str(path)))
+            self.assertTrue(made["ok"], made)
+            self.assertTrue(made["scene"]["params"]["image2"].startswith("(picture"))
+            self.assertTrue(made["scene"]["cues"])
+            with self.assertRaisesRegex(scene.SceneError, "could not be opened: gone.png"):
+                templates.resolve_params("story_film", dict(image=str(Path(folder) / "gone.png")))
+
+    def test_scenes_are_changed_later(self):
+        t = tools()
+        sid = t["imk_motion_generate"](project_id="p1", prompt="an update video")["scene"]["id"]
+        done = t["imk_motion_edit"](project_id="p1", scene_id=sid, params=dict(scenes="0 | say | Hello\n3 | end | Bye", duration=6))
+        self.assertTrue(done["ok"], done)
+        self.assertEqual(done["scene"]["params"]["scenes"], ["0 | say | Hello", "3 | end | Bye"])
+        row = next(r for r in templates.describe() if r["id"] == "story_film")
+        self.assertEqual(row["fields"][0]["kind"], "list")
 
 
 class Tools(unittest.TestCase):

@@ -362,6 +362,100 @@ class Headless(unittest.TestCase):
         self.assertEqual(got, [b"f%d" % i for i in range(40)])
         self.assertEqual(len(runs), 6)
 
+    MOVING = ('<meta name="motion:duration" content="4"><canvas id="stage"></canvas><script>function render(t,ctx,w,h){ctx.fillStyle="rgb("+Math.round(t*60)+",40,90)";'
+              'ctx.fillRect(0,0,w,h);ctx.fillStyle="#fff";ctx.beginPath();ctx.arc(20+t*20,18,9,0,7);ctx.fill();if(t>BREAKS)throw new Error("too late")}</script>')
+
+    def crew(self, html, count, size=(120, 40)):
+        from backend.motion import headless
+        from backend.motion.film_crew import FilmCrew
+        if not headless.available():
+            self.skipTest("Microsoft Edge is not installed")
+        made = []
+        r = headless.HeadlessRasterizer(crew=lambda *plan: made.append(FilmCrew(*plan)) or made[-1])
+        times = [i / 30 for i in range(count)]
+        r.prepare(html, times, size)
+        return r, times, made
+
+    def test_several_edges_draw_the_same_pictures_in_order(self):
+        from backend.motion import headless
+        html = self.MOVING.replace("BREAKS", "99")
+        r, times, made = self.crew(html, 110)
+        got = [r(html, t, i, (120, 40)) for i, t in enumerate(times)]
+        some = [0, 1, 37, 90, 109]
+        self.assertEqual([got[i] for i in some], headless.draw_frames(html, [times[i] for i in some], (120, 40)))
+        self.assertEqual(len(made), 1)
+        self.assertGreater(made[0].workers, 1)
+        self.assertTrue(made[0].over, "the Edges are closed after the last frame")
+        self.assertTrue(all(e.poll() is not None for e in made[0].edges))
+        self.assertFalse([f.name for f in made[0].folders if Path(f.name).exists()])
+
+    def test_a_scene_that_breaks_half_way_says_so_and_leaves_nothing_open(self):
+        from backend.motion import render
+        html = self.MOVING.replace("BREAKS", "1.5")
+        r, times, made = self.crew(html, 110)
+
+        class Draw:
+            prepare = staticmethod(lambda times: None)
+            close = r.close
+            def __call__(self, t, index): return r(html, t, index, (120, 40))
+        with self.assertRaisesRegex(render.RenderError, "too late"):
+            render.render_scene(dict(duration=110 / 30, size=(120, 40)), Draw(), "x.mp4", fps=30, command=[sys.executable, "-c", "import sys;sys.stdin.buffer.read()"])
+        self.assertTrue(made[0].over and all(e.poll() is not None for e in made[0].edges))
+
+    def test_a_crew_that_never_starts_leaves_it_to_the_batches(self):
+        from backend.motion.headless import HeadlessRasterizer
+
+        class Idle:
+            def __init__(self, *plan): pass
+            def frame(self, index): raise OSError("no door")
+            def close(self): closed.append(1)
+        closed = []
+        r = HeadlessRasterizer(draw=lambda html, times, size: [b"f%d" % round(t * 30) for t in times], batch=10, crew=Idle)
+        times = [i / 30 for i in range(25)]
+        r.prepare("<x>", times, (4, 2))
+        self.assertEqual([r("<x>", t, i, (4, 2)) for i, t in enumerate(times)], [b"f%d" % i for i in range(25)])
+        self.assertEqual(closed, [1])
+
+    def test_a_long_render_goes_to_edge_though_the_panel_is_open(self):
+        panel, edge = IdlePanel.FakeHeadless(), IdlePanel.FakeHeadless()
+        for count, installed, drawn in ((studio.LONG, True, edge), (studio.LONG - 1, True, panel), (studio.LONG, False, panel)):
+            r = studio.Rasterizer(panel, edge, lambda: True, lambda: installed)
+            r.prepare("<x>", [0.] * count, (4, 2))
+            self.assertIs(r.use, drawn)
+
+    def test_a_long_scene_is_placed_once_over_several_calls(self):
+        from backend.motion import headless
+        go, drawn = threading.Event(), []
+
+        class Slow:
+            def __init__(self, **kw): pass
+            def prepare(self, html, times, size): pass
+            def __call__(self, html, t, index, size):
+                drawn.append(index)
+                if index == 5:
+                    go.wait(20)
+                return bytes([index, 0, 0, 255]) * (64 * 36)
+        use_ffmpeg(self)
+        for name, stand_in in (("HeadlessRasterizer", Slow), ("available", lambda: True)):
+            patch = mock.patch.object(headless, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+        tools, _, _ = registered(visible=False)
+        pid = tools["imk_project_create"](name="Film")["item"]["id"]
+        sid = tools["imk_motion_generate"](project_id=pid, template="title_card", params={"duration": 1, "size": "64x36"})["scene"]["id"]
+        first = tools["imk_motion_place"](project_id=pid, scene_id=sid, fps=10, transparent=True, wait_seconds=.5)
+        self.assertEqual((first["ok"], first["status"], first["placed"]), (True, "running", None), first)
+        self.assertIn(first["job_id"], first["message"])
+        self.assertEqual(tools["imk_motion_place"](job_id=first["job_id"], wait_seconds=0)["status"], "running")
+        go.set()
+        done = tools["imk_motion_place"](job_id=first["job_id"], wait_seconds=60)
+        self.assertTrue(done["ok"] and done["placed"], done)
+        self.assertEqual(drawn, list(range(10)))
+        self.assertEqual(tools["imk_motion_place"](job_id=first["job_id"])["media_id"], done["media_id"])
+        self.assertEqual(len([c for c in tools["imk_project_get"](project_id=pid)["item"]["video"]["media"]]), 1)
+        self.assertEqual(tools["imk_motion_place"](job_id="gone")["code"], "not_found")
+        self.assertEqual(tools["imk_motion_place"](project_id=pid, scene_id=sid, wait_seconds="soon")["code"], "invalid_arguments")
+
     def test_big_frames_split_across_edge_runs(self):
         from backend.motion import headless
         if not headless.available():

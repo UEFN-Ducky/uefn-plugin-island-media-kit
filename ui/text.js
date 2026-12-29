@@ -143,7 +143,8 @@ EXT.mixin(Base=>class extends Base{
   txParam(name,value){this.setState(s=>s.txTpl?{txTpl:{...s.txTpl,params:{...s.txTpl.params,[name]:value}}}:null);this.txPreview()}
   async txPlace(t){const s=this.state,q=s.txTpl;if(!s.pid||!q||s.txPlacing)return;const pid=s.pid,at=this.tNow||0;this.setState({txPlacing:true,txTplError:''});
     try{const made=await IMK.rpc('imk_motion_generate',{project_id:pid,template:q.id,params:{...q.params,size:this.txSize()},name:t.label});await IMK.projects.idle();
-      const r=await IMK.rpc('imk_motion_place',{project_id:pid,scene_id:made.scene.id,sequence_id:s.seqCur||'',at,fps:30,transparent:!!t.overlay,track:t.overlay?'__top':''});
+      let r=await IMK.rpc('imk_motion_place',{project_id:pid,scene_id:made.scene.id,sequence_id:s.seqCur||'',at,fps:30,transparent:!!t.overlay,track:t.overlay?'__top':''});
+      while(r.status==='running')r=await IMK.rpc('imk_motion_place',{job_id:r.job_id});
       await IMK.projects.refresh();this.toast(r.placed?t.label+' placed at the playhead':r.place_error||'Added to Media')}
     catch(e){this.setState({txTplError:e.message})}finally{this.setState({txPlacing:false})}}
   renderClip(x,c,p,...rest){this.txAt=p;return super.renderClip(x,c,p,...rest)}

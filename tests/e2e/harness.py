@@ -178,10 +178,10 @@ class Host:
     def export(self, pid, sequence_id, kind="mp4", resolution=480):
         """Export the sequence in the backend and write the verified file; returns its path."""
         job, out = "", None
-        for _ in range(10):
+        for _ in range(24):
             out = self.tools["imk_export_sequence"](project_id=pid, sequence_id=sequence_id, kind=kind, job_id=job,
                                                     expected_revision=None if job else self.revision(pid),
-                                                    wait_seconds=240, resolution=resolution)
+                                                    wait_seconds=100, resolution=resolution)
             if out.get("status") not in ("queued", "running"):
                 break
             job = out["job_id"]

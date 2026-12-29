@@ -19,7 +19,7 @@ class FrameSamples(unittest.TestCase):
 
 class ExportWait(unittest.TestCase):
     def test_wait_is_capped(self):
-        self.assertEqual(export.MAX_WAIT_SECONDS, 240)
+        self.assertLess(export.MAX_WAIT_SECONDS, 120, "the app gives a tool up after two minutes")
         seen = {}
         class Lifecycle(dict):
             pass

@@ -28,13 +28,16 @@ Nothing from outside: no URLs, imports, fetch, `new Image`, `eval`; pictures onl
 `<img id="…" src="data:image/png;base64,…">` drawn with `ctx.drawImage(document.getElementById(id), …)`.
 The scene must stay under 512 KB.
 
-- `imk_motion_generate(project_id, html=..., name=...)`, or `template` with `params` for one of the 21
-  ready-made ones (chapter card, end screen, scorebug...; fields in `titles`) → `scene.id`.
+- `imk_motion_generate(project_id, html=..., name=...)`, or `template` with `params` for one of the 22
+  ready-made ones (chapter card, end screen, scorebug...; fields in `titles`; `story_film` is a whole
+  narrated film) → `scene.id`.
 - `imk_motion_place(project_id, scene_id, sequence_id, at, transparent=true, track="__top")`
   renders it and places it. **`transparent=true`** keeps whatever the scene leaves clear
   see-through (VP9 WebM with alpha), so it sits over footage, pictures or other overlays;
   `track` is a lane id or `"__top"` for a new lane. Without it the scene is an opaque MP4 on the
   main track.
+  A long scene answers `status: "running"` with a `job_id` after 100 s and goes on by itself: call
+  `imk_motion_place(job_id=...)` until it is placed, never the scene a second time.
 - `imk_motion_edit(project_id, scene_id, html | replace=[{find, replace}] | params)`, then place
   it again. `imk_motion_list(project_id, scene_id, include_html=true)` reads one back.
 - `imk_motion_render(project_id, scene_id, out_path)` writes a file without placing (`.webm`

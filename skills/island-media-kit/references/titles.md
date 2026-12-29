@@ -1,5 +1,5 @@
 ---
-description: "Island Media Kit titles: own fonts, any colour, gradients, shadows, spacing, animated words, colour palettes, and the 21 motion templates with their fields"
+description: "Island Media Kit titles: own fonts, any colour, gradients, shadows, spacing, animated words, colour palettes, and the 22 motion templates with their fields"
 metadata:
   order: 27
   label: "Titles, fonts, motion templates"
@@ -48,6 +48,7 @@ then `imk_motion_place` (see `motion`). Every template also takes `bg`, `bg2`, `
 | `countdown` | `title`, `subtitle`, `from` |
 | `chapter_card` | `label`, `number`, `title`, `subtitle` |
 | `feature_list`, `diagram`, `map_route` | `title`, `items` |
+| `story_film` | `scenes`, `image` (logo), `image2`, `image3`, `image4`: a whole film, see `story_film` |
 | `podcast` | `title`, `subtitle`, `image` (the bars follow the beat, not the sound) |
 | `before_after` | `image`, `image2`, `left`, `right` |
 | `end_screen` | `title`, `subtitle`, `code`, `left`, `right`, `image`, `image2` |
@@ -58,6 +59,6 @@ then `imk_motion_place` (see `motion`). Every template also takes `bg`, `bg2`, `
 | `tutorial_steps` (overlay) | `items` |
 | `scorebug` (overlay) | `left`, `score`, `right`, `score2`, `clock` (seconds, 0 for none), `goal`: `none`, `left`, `right` |
 
-`items` is a list of 1 to 8 short lines. Pictures are `data:image/png;base64,...` links (also jpeg or
-webp) of at most 230,000 characters. Place an overlay with `transparent=true, track="__top"`. Numbers
+`items` is a list of 1 to 8 short lines. Pictures are the full path of a file (made smaller
+until it fits) or a `data:image/png;base64,...` link of at most 230,000 characters. Place an overlay with `transparent=true, track="__top"`. Numbers
 and names in a template must be true: ask, don't invent a score or a player count.

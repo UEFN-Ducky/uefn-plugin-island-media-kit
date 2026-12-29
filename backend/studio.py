@@ -24,12 +24,16 @@ from pathlib import Path
 from .capture import library
 from .limits import DEFAULTS
 from .motion import headless
+from .motion.film_crew import FilmCrew
 
 FRAME_WAIT = 20.0
 # A panel that counts as on screen but never picks a batch up (its tab hidden behind another,
 # a minimized window) is given this long before headless Edge draws the render instead.
 CLAIM_WAIT = 4.0
 BATCH = 30
+LONG = 300        # frames from which several hidden Edges beat the one panel
+PLACE_WAIT = 100  # seconds one call may take: the app gives a tool up after two minutes
+PLACES_KEPT = 20
 CHUNK = 8 * 1024 * 1024
 NO_PANEL = dict(ok=False, code="no_rasterizer",
                 error="Motion frames need Microsoft Edge, or the Island Media Kit panel open on screen.")
@@ -140,10 +144,11 @@ class FrameBridge:
 class Rasterizer:
     """The panel draws while it is on screen; otherwise headless Edge does. Chosen once per render,
     except that a panel which counts as visible but never picks up the first batch (drew nothing
-    this render) hands the whole render to headless Edge instead of failing after FRAME_WAIT."""
+    this render) hands the whole render to headless Edge instead of failing after FRAME_WAIT.
+    A long render goes to Edge at once when it is ``installed``."""
 
-    def __init__(self, panel, headless, visible):
-        self.panel, self.headless, self.visible = panel, headless, visible
+    def __init__(self, panel, headless, visible, installed=lambda: False):
+        self.panel, self.headless, self.visible, self.installed = panel, headless, visible, installed
         self.use = None
         self.plan = None
 
@@ -152,8 +157,12 @@ class Rasterizer:
 
     def prepare(self, html, times, size):
         self.plan = (html, list(times), size)
-        self.use = self.pick()
+        self.use = self.headless if len(self.plan[1]) >= LONG and self.installed() else self.pick()
         self.use.prepare(html, times, size)
+
+    def close(self):
+        """The render is over, done or not."""
+        getattr(self.headless, "close", lambda: None)()
 
     def __call__(self, html, t, index, size):
         use = self.use or self.pick()
@@ -208,7 +217,9 @@ def build(api, core, actions) -> dict:
         except Exception:
             return False
 
-    core.motion_rasterizer = Rasterizer(frames, headless.HeadlessRasterizer(), panel_visible)
+    core.motion_rasterizer = Rasterizer(frames, headless.HeadlessRasterizer(crew=FilmCrew), panel_visible, headless.available)
+    drawing = {}  # the render that has its turn: scene_id, done, frames
+    core.motion_progress = lambda done, total: drawing.update(done=done, frames=total)
 
     def limited(name, judge):
         fn = actions[name]
@@ -256,7 +267,11 @@ def build(api, core, actions) -> dict:
     @functools.wraps(render_one)
     def render_in_turn(**kw):
         with render_lock:
-            return render_one(**kw)
+            drawing.update(scene_id=kw.get("scene_id"), done=0, frames=0)
+            try:
+                return render_one(**kw)
+            finally:
+                drawing.clear()
     actions["imk_motion_render"] = render_in_turn
 
     def store_recording(project_id="", path="", name=""):
@@ -291,12 +306,45 @@ def build(api, core, actions) -> dict:
             raise ValueError(result.get("error") or "The video could not be added to the project.")
         return mid
 
-    def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id="", track="", transparent=False):
+    places, places_lock = {}, threading.Lock()
+
+    def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id="", track="", transparent=False,
+                         job_id="", wait_seconds=PLACE_WAIT):
         """Render a motion scene and put it on the timeline as a video clip at `at` seconds (the start
         when empty), on the main track or on lane `track` ("__top" makes a new lane above the others).
         transparent=True renders a VP9 WebM with alpha: whatever the scene leaves clear shows the lanes
         beneath, so the scene is an overlay (titles, stickers, particles, a lower third, a custom
-        animation over gameplay). The panel may be hidden: headless Edge draws the frames then."""
+        animation over gameplay). The panel may be hidden: headless Edge draws the frames then.
+        A long scene answers status "running" with a job_id after wait_seconds (at most 100): it goes on
+        by itself, so call again with only that job_id and never place it a second time."""
+        try:
+            patience = min(PLACE_WAIT, max(0., float(wait_seconds)))
+        except (TypeError, ValueError):
+            return dict(ok=False, code="invalid_arguments", error="wait_seconds must be a number from 0 to %d." % PLACE_WAIT)
+        with places_lock:
+            job = places.get(str(job_id)) if job_id else None
+            if job_id and not job:
+                return dict(ok=False, code="not_found", error="That job is not known any more. Look at the timeline before you place the scene again.")
+            if not job:
+                for old in [k for k, v in places.items() if v["over"].is_set()][:max(0, len(places) + 1 - PLACES_KEPT)]:
+                    places.pop(old)
+                job = places[uuid.uuid4().hex[:12]] = dict(over=threading.Event(), scene_id=scene_id, result=None)
+                job["id"] = next(k for k, v in places.items() if v is job)
+
+                def work():
+                    try:
+                        job["result"] = place_scene(project_id, scene_id, sequence_id, at, fps, origin_id, track, transparent)
+                    finally:
+                        job["over"].set()
+                threading.Thread(target=work, name="imk-motion-place", daemon=True).start()
+        if job["over"].wait(patience):
+            return job["result"] or dict(ok=False, code="motion_place_failed", error="The motion clip could not be placed.")
+        seen = dict(drawing)
+        done, total = (seen.get("done", 0), seen.get("frames", 0)) if seen.get("scene_id") == job["scene_id"] else (0, 0)
+        return dict(ok=True, status="running", job_id=job["id"], placed=None, frames_done=done, frames=total,
+                    message="%s Call imk_motion_place again with only job_id=%s." % ("%d of %d frames are drawn." % (done, total) if total else "Waiting for its turn.", job["id"]))
+
+    def place_scene(project_id, scene_id, sequence_id, at, fps, origin_id, track, transparent):
         transparent = transparent is True or str(transparent).strip().lower() in ("true", "1", "yes")
         try:
             pid = core.safe_id(project_id)

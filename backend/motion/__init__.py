@@ -18,7 +18,8 @@ from .scene import SceneError
 
 DEFAULT_FPS = 30
 MAX_SCENES = 200
-KEYWORDS = (("chapter", "chapter_card"), ("feature list", "feature_list"), ("split screen", "split_screen"), ("split-screen", "split_screen"),
+KEYWORDS = (("story film", "story_film"), ("update video", "story_film"), ("update film", "story_film"), ("launch film", "story_film"),
+            ("chapter", "chapter_card"), ("feature list", "feature_list"), ("split screen", "split_screen"), ("split-screen", "split_screen"),
             ("before and after", "before_after"), ("before/after", "before_after"), ("product card", "product_card"), ("tutorial", "tutorial_steps"),
             ("diagram", "diagram"), ("map route", "map_route"), ("podcast", "podcast"), ("end screen", "end_screen"), ("scorebug", "scorebug"),
             ("scoreboard", "scorebug"), ("stream alert", "stream_alert"), ("name tag", "name_tag"), ("big number", "big_number"), ("quote", "quote_card"),
@@ -36,9 +37,15 @@ def pick_template(prompt):
 
 def _scene_info(row, fps=DEFAULT_FPS):
     clock = scene.parse_scene(row["html"])
-    return dict(id=row["id"], name=row["name"], template=row.get("template"), params=row.get("params"),
-                duration=clock["duration"], bpm=clock["bpm"], size=list(clock["size"]),
-                frames=scene.frame_count(clock["duration"], fps), fps=fps, revision=row.get("revision", 1))
+    params = row.get("params")
+    if params:
+        # A picture is up to 230,000 characters: say that it is there, not what is in it.
+        params = {k: "(picture, %d KB)" % (len(v) // 1000) if isinstance(v, str) and v.startswith("data:image/") else v for k, v in params.items()}
+    out = dict(id=row["id"], name=row["name"], template=row.get("template"), params=params,
+               duration=clock["duration"], bpm=clock["bpm"], size=list(clock["size"]),
+               frames=scene.frame_count(clock["duration"], fps), fps=fps, revision=row.get("revision", 1))
+    sounds = templates.cues(row.get("template"), row.get("params"))
+    return dict(out, cues=sounds) if sounds else out
 
 
 class _Draw:
@@ -55,6 +62,9 @@ class _Draw:
         prepare = getattr(self.rasterizer, "prepare", None)
         if prepare:
             prepare(self.html, times, self.size)
+
+    def close(self):
+        getattr(self.rasterizer, "close", lambda: None)()
 
 
 def build(api, core, actions=None):
@@ -76,9 +86,11 @@ def build(api, core, actions=None):
         """Make a motion scene (.motion.html: duration, bpm, size and a render(t) that draws one frame).
         template is one of title_card, lower_third, kinetic_text, countdown, beat_pulse, logo_reveal,
         chapter_card, feature_list, split_screen, before_after, product_card, tutorial_steps, diagram,
-        map_route, podcast, end_screen, scorebug, stream_alert, name_tag, big_number, quote_card (chosen
-        from prompt when empty); params overrides its own fields (imk_motion_list gives each template's
-        fields), colors bg/bg2/fg/accent, duration, bpm and size. Templates marked overlay are placed with
+        map_route, podcast, end_screen, scorebug, stream_alert, name_tag, big_number, quote_card, or
+        story_film: a whole narrated film from one line per scene (see the skill page story_film); its
+        answer's cues say which sound belongs at which second. Chosen from prompt when empty. params
+        overrides its own fields (imk_motion_list gives each template's fields; a picture may be the full
+        path of a file), colors bg/bg2/fg/accent, duration, bpm and size. Templates marked overlay are placed with
         transparent=True. Or pass html you wrote: it is checked and refused
         when it needs anything from outside (remote URLs, imports, network calls)."""
         try:
@@ -180,7 +192,7 @@ def build(api, core, actions=None):
             target = Path(out_path) if out_path else Path(tempfile.gettempdir()) / ("motion-" + row["id"] + ".mp4")
             draw = _Draw(rasterizer, row["html"], clock["size"])
             done = renderer.render_scene(dict(duration=clock["duration"], size=clock["size"]), draw, target,
-                                         fps=int(fps or DEFAULT_FPS), ffmpeg=ffmpeg)
+                                         fps=int(fps or DEFAULT_FPS), ffmpeg=ffmpeg, on_progress=getattr(core, "motion_progress", None))
             return dict(ok=True, **done)
         except (SceneError, renderer.RenderError) as exc:
             return fail("motion_render_failed", exc)

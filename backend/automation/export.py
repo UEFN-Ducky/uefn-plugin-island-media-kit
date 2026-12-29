@@ -2,7 +2,7 @@
 import time
 from ..gateway.exports import wrap_export_actions
 
-MAX_WAIT_SECONDS = 240
+MAX_WAIT_SECONDS = 100  # the app gives a tool up after two minutes, though the export goes on
 # Text clips need the theme colours their tokens stand for. The panel sends the live theme; an
 # agent calling this tool usually sends nothing, so the dark theme's colours are used and the
 # server measures the text itself (render.context.complete).

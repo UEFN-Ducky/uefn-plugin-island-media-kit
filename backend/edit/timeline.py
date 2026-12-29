@@ -239,6 +239,13 @@ def clip_patch(state, ident, patch):
     clips[0].update(deepcopy(patch))
     state['clips'] = resolve(state['clips'])
 
+def timed(m):
+    """Refuse footage whose length is not known yet: a linked file is read in the background first."""
+    if m.get('kind') in ('video','audio') and not m.get('duration'):
+        name = m.get('name') or 'This file'
+        raise ValueError(name+' could not be read. Read it again first (imk_media_ingest_retry).' if m.get('ingest_status') == 'failed'
+                         else name+' is still being read. Try again in a moment (imk_media_ingest_get tells when it is done).')
+
 def place(state, clip, track, is_text, make_id):
     tracks = state['lanes']
     if track in ('__top','__bottom'):
@@ -510,6 +517,7 @@ def reduce(state, action, payload=None, context=None, make_id=uid):
         m=media(s,p['media_id'])
         if m is None:
             raise ValueError('Unknown media')
+        timed(m)
         c=deepcopy(CLIP0)
         c.update({'id':make_id(),'mediaId':m['id'],'start':max(0,t),'in':0,
                   'out':5 if m['kind']=='image' else m['duration']})

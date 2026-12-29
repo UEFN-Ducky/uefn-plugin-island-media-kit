@@ -29,6 +29,7 @@ def _source(s, p):
     m = tl.media(s, p.get('media_id'))
     if m is None:
         raise ValueError('Unknown media')
+    tl.timed(m)
     return m
 
 

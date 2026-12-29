@@ -87,7 +87,8 @@ window.IMKStudioMixin=Base=>class extends Base{
   stMotionGenerate=()=>{const s=this.state;if(!s.pid)return;const template=s.stTemplate||'title_card',title=(s.stMotionTitle||'').trim();
     return this.stCall('stMotionBusy','imk_motion_generate',{project_id:s.pid,template,params:title?{title}:{}},r=>this.setState(st=>({stScenes:[...(st.stScenes||[]),r.scene],stMotionTitle:''})))};
   stMotionPlace=async sc=>{const s=this.state;if(!s.pid||s.stPlacing)return;const t=this.tNow||0;this.setState({stPlacing:sc.id,stError:''});
-    try{await IMK.projects.idle();const r=await IMK.rpc('imk_motion_place',{project_id:s.pid,scene_id:sc.id,sequence_id:s.seqCur||'',at:t,fps:30});
+    try{await IMK.projects.idle();let r=await IMK.rpc('imk_motion_place',{project_id:s.pid,scene_id:sc.id,sequence_id:s.seqCur||'',at:t,fps:30});
+      while(r.status==='running')r=await IMK.rpc('imk_motion_place',{job_id:r.job_id});
       await IMK.projects.refresh();this.toast(r.placed?'Motion clip placed at '+at(t):(r.place_error||'Added to Media'))}
     catch(e){this.setState({stError:said(e)})}finally{this.setState({stPlacing:null})}};
   // A connected provider's video or music. A paid maker answers its cost first; Generate again confirms.

@@ -3,6 +3,8 @@ import copy
 import importlib
 from pathlib import Path
 import sys
+import tempfile
+import threading
 import time
 import types
 import unittest
@@ -147,6 +149,72 @@ class OrphanResume(unittest.TestCase):
         row = next(m for m in core.get_project(pid)["video"]["media"] if m["id"] == media["id"])
         self.assertEqual(row["ingest_status"], "queued")
         self.assertEqual(row["ingest_job_id"], retried["item"]["id"])
+
+
+class EditedMeanwhile(unittest.TestCase):
+    """The person goes on editing while files are linked and read: nothing of either is lost."""
+
+    def setUp(self):
+        class Files(Data):
+            def put_file(self, path, raw): pass
+        self.data = Files()
+        self.api = types.SimpleNamespace(data=self.data, plugin_id="fixture", is_enabled=lambda: True, changeset=types.SimpleNamespace(record=lambda **kw: None))
+        self.core = contracts.Core(self.api)
+        self.pid = contracts.build(self.api, self.core)["imk_project_create"]("Busy")["item"]["id"]
+        self.edits = 0
+        self.read = self.core.get_project
+
+    def edit(self):
+        """Someone else's save. It waits for the project's lock like every save does."""
+        def save():
+            with self.core._lock(self.pid):
+                revision = self.read(self.pid)["revision"]
+                self.edits += bool(self.core.save_project(self.pid, dict(note=self.edits + 1), revision, "edit")["ok"])
+        worker = threading.Thread(target=save)
+        worker.start()
+        worker.join(.02)
+        return worker
+
+    def busy_reads(self):
+        def read(project_id):
+            found = self.read(project_id)
+            if threading.current_thread() not in self.savers:
+                self.savers.append(self.edit())
+            return found
+        self.savers = []
+        return patch.object(self.core, "get_project", side_effect=read)
+
+    def test_files_linked_at_once_and_read_during_edits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / ("voice %d.wav" % i) for i in range(3)]
+            for i, path in enumerate(paths):
+                path.write_bytes(b"RIFF" + bytes([i]) * 64)
+            seen = dict(ok=True, duration=2.5, has_audio=True, audio_codec="pcm_s16le")
+            with patch.object(linked, "runtime_status", return_value=dict(available=True)), \
+                    patch.object(linked, "_helper", return_value=(lambda: ("ffmpeg", "ffprobe"), None)), \
+                    patch.object(linked, "inspect_source", side_effect=lambda *a, **kw: dict(seen)), \
+                    patch.object(linked, "_process", side_effect=lambda argv, check, on_bytes=None, **kw: on_bytes(b"wave")):
+                actions = linked.build(self.api, self.core)
+                with self.busy_reads():
+                    made = [actions["imk_media_link"](self.pid, str(path)) for path in paths]
+                    self.assertTrue(all(m["ok"] for m in made), made)
+                    until = time.time() + 20
+                    while time.time() < until and any(self.data.get("ingest." + m["job"]["id"])["status"] in ("queued", "running") for m in made):
+                        time.sleep(.05)
+                    for worker in list(self.savers):
+                        worker.join(5)
+        jobs = [self.data.get("ingest." + m["job"]["id"]) for m in made]
+        self.assertEqual([j["status"] for j in jobs], ["completed"] * 3, jobs)
+        rows = self.read(self.pid)["video"]["media"]
+        self.assertEqual([(r["name"], r["ingest_status"], r["duration"]) for r in rows], [(p.name, "ready", 2.5) for p in paths])
+        self.assertGreater(self.edits, 6)
+        self.assertEqual(self.read(self.pid)["note"], self.edits)
+
+    def test_amend_answers_like_mutate(self):
+        self.assertEqual(self.core.amend("gone", "x", lambda d: d)["code"], "not_found")
+        self.assertEqual(self.core.amend("../x", "x", lambda d: d)["code"], "invalid_input")
+        refused = self.core.amend(self.pid, "x", lambda d: dict(ok=False, code="source_removed"))
+        self.assertEqual(refused, dict(ok=False, code="source_removed"))
 
 
 class ProxyEncoders(unittest.TestCase):

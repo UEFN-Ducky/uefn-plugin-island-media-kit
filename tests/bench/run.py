@@ -156,7 +156,7 @@ def exports(host, pid, sequences, case):
     done = []
     for sequence, job in jobs:
         while True:
-            out = host.tools["imk_export_sequence"](project_id=pid, sequence_id=sequence, job_id=job, wait_seconds=240)
+            out = host.tools["imk_export_sequence"](project_id=pid, sequence_id=sequence, job_id=job, wait_seconds=100)
             if out.get("status") not in ("queued", "running"):
                 break
         if out.get("status") != "succeeded":
@@ -172,7 +172,9 @@ def cancel_one(host, pid, sequences, case):
     host.tools["imk_render_cancel"](job_id=jobs[1])
     states = []
     for sequence, job in zip(sequences, jobs):
-        out = host.tools["imk_export_sequence"](project_id=pid, sequence_id=sequence, job_id=job, wait_seconds=240)
+        out = dict(status="queued")
+        while out.get("status") in ("queued", "running"):
+            out = host.tools["imk_export_sequence"](project_id=pid, sequence_id=sequence, job_id=job, wait_seconds=100)
         states.append(out.get("status"))
     return states == ["succeeded", "cancelled", "succeeded"]
 

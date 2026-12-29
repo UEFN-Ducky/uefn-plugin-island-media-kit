@@ -166,6 +166,15 @@ class AssembleTests(Ops):
         self.assertEqual(spans(self.do("append", media_id="w"))[-1], ("n0", 12, 18))
         self.assertEqual(spans(self.do("append", media_id="m", out=3), "A1")[-1][1:], (11, 14))
 
+    def test_a_file_whose_length_is_not_known_yet(self):
+        for status, said in (("queued", "Take 1.mp4 is still being read"), ("processing", "still being read"), ("failed", "could not be read. Read it again")):
+            self.s["media"].append(dict(id="late", kind="video", name="Take 1.mp4", duration=None, ingest_status=status))
+            for action, payload in (("place_media", dict(t=0, track="V1")), ("place_media", dict(append=True)), ("insert", dict(at=5)), ("overwrite", dict(at=5)), ("append", {})):
+                with self.subTest(status=status, action=action), self.assertRaisesRegex(ValueError, said):
+                    self.do(action, media_id="late", **payload)
+            self.s["media"].pop()
+        self.assertEqual(tl.length(next(c for c in self.do("place_media", media_id="p", append=True)["clips"] if c["id"] == "n0")), 5, "a picture has no length of its own")
+
     def test_replace_keeps_look_and_length(self):
         self.s["clips"][1].update(anim=[dict(t=0, x=5), dict(t=2, x=0)], exp=1.2, volume=.4)
         s = self.do("replace", clip_id="b", media_id="w", **{"in": 1})

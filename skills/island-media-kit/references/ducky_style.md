@@ -20,6 +20,11 @@ team's Island Media Kit project **UEFN Ducky Motion Kit**, video **Motion Kit Re
 layer on its own lane and as an editable motion scene of the same name: reuse, retype, recolour with
 `imk_motion_edit`, never rebuild.
 
+**A narrated update film** (a problem, a reveal, what is new, an end card) is quicker and better with
+the `story_film` template (page `story_film`): its colours are Ducky's already. The logo for its
+`image` field: `ducky_storage_get(name="logo-duck.png", folder="uefn-ducky-motion-kit/logo",
+save_to="<a folder>")`, then give the full path of that file.
+
 ## Look
 
 - **Only the logo duck:** the official UEFN Ducky logo duck (rubber duck, green sunglasses), the
