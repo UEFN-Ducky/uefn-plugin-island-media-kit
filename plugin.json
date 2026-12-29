@@ -1,7 +1,7 @@
 {
   "id": "island-media-kit",
   "kind": "plugin",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "label": "Island Media Kit",
   "description": "Island artwork and video studio with source-compatible projects, chat tools and workflows.",
   "min_app_version": "1.2.382",
@@ -7928,7 +7928,7 @@
           "id": "island-media-kit.imk_motion_edit",
           "label": "Motion edit",
           "group": "Island Media Kit",
-          "description": "Change a motion scene's params, code (replace=[{find, replace}]) or whole html; it is validated before it is kept.",
+          "description": "Change a motion scene's params, code (replace=[{find, replace}]) or whole html (text, or the full path of a .html file); it is validated before it is kept.",
           "inputs": [
             {
               "id": "arguments",
@@ -8087,7 +8087,7 @@
           "id": "island-media-kit.imk_motion_generate",
           "label": "Motion generate",
           "group": "Island Media Kit",
-          "description": "Make a code-drawn motion graphics scene from one of 22 templates (title card, lower third, countdown, logo reveal, a whole narrated story film...) or your own validated render(t) html.",
+          "description": "Make a code-drawn motion graphics scene from one of 22 templates (title card, lower third, countdown, logo reveal, a whole narrated story film...) or your own validated render(t) html (its code, or the full path of a .html file).",
           "inputs": [
             {
               "id": "arguments",
@@ -8168,7 +8168,7 @@
           "id": "island-media-kit.imk_motion_list",
           "label": "Motion list",
           "group": "Island Media Kit",
-          "description": "List a project's motion scenes (or one, with its html) and the motion templates.",
+          "description": "List a project's motion scenes (or one, with its html) and the motion templates. save_to writes one scene's code to a .html file (full path).",
           "inputs": [
             {
               "id": "arguments",
@@ -8281,7 +8281,7 @@
           "id": "island-media-kit.imk_motion_place",
           "label": "Motion place",
           "group": "Island Media Kit",
-          "description": "Put a motion scene on the timeline at `at` seconds (works with the panel hidden). transparent=true renders it with alpha as an overlay; track=\"__top\" puts it on a new lane above the others, or name a lane id. A long scene answers status \"running\" with a job_id: call again with only that job_id until it is placed.",
+          "description": "Put a motion scene on the timeline at `at` seconds (works with the panel hidden). transparent=true renders it with alpha as an overlay; track=\"__top\" puts it on a new lane above the others, or name a lane id. clip_id gives a clip that shows this scene its new picture instead. A long scene answers status \"running\" with a job_id: call again with only that job_id until it is placed.",
           "inputs": [
             {
               "id": "arguments",

@@ -41,6 +41,8 @@ Make the whole voice in **one take** (one mood, no joins). `imk_voiceover_genera
 `codex_sound` when the person has the ChatGPT plugin (skill pack `chatgpt-sound`). Place it at 0.4 s.
 Then `imk_transcribe` and `imk_transcript_get` give the second of every word: write down the ones a
 picture belongs to. Add 0.4 s to each. The pictures follow the voice, never the other way round.
+A scene starts 0.2 s before its first word, a row 0.12 s before its word: on the word itself the
+row's pop hides the first letter.
 
 ## 3. The scenes
 
@@ -79,6 +81,11 @@ ones are made smaller. Then `imk_motion_place(project_id, scene_id, sequence_id,
 for a film with a lot of travel, twice the time). It answers `running` with a `job_id` after 100 s:
 call it again with only that `job_id`. Change it with `imk_motion_edit(params={"scenes": [...]})` and place it again.
 
+**Keep it editable.** Everything stays in the project as its own piece: a voice clip per paragraph, each
+sound on its cue, captions as a track, and the picture in parts. For a film over 40 s make one
+`story_film` per part (its scenes start at 0 again) and place each at its second, so a change later
+draws one part: `imk_motion_edit`, then `imk_motion_place(clip_id=...)`.
+
 A real recording of the feature beats every drawing: put it over the film on its own lane
 (`timeline`), where a `picture` scene would be.
 
@@ -93,18 +100,25 @@ Make each sound once (`imk_sfx_generate` or `codex_sound`) and place it at its c
 - Music has a job per part: almost nothing in the hook, silence before the reveal, a beat for the
   proof, open and warm at the end. Cuts on the beat: frame `round(i * fps * 60 / bpm)`.
 - A sound that starts at 0.00 s clicks after encoding: `fadeIn` 0.05.
+- Voice and music get a lane each, the effects three, so that no two sounds of a lane overlap. Every
+  new sound lane starts on the music bus: `imk_audio_set(target=<lane>, bus="dialogue")` and so on.
 
 Mix that reached −14 LUFS with a clear voice (`mixer`): voice highpass 75 Hz, comp −34 dB 3:1 makeup
 12, de-esser; music 8 dB down under speech (lead 0.12, release 0.4 s); effects bus −3 dB with a limit
 at −7; master comp 1.8:1 makeup 9, limit −2, automatic loudness off. The automatic loudness alone
 stays about 2 dB too quiet when the film has loud single hits.
 
+Made voices and music differ by 3 to 5 dB from take to take, so measure both files (ffmpeg
+`ebur128`): voice lane `gain_db` = −28 minus the voice's LUFS, music lane = −19 minus the music's.
+Export at 480, measure, move the master comp's makeup by what is missing to −14.
+
 ## 5. Captions and upright
 
 Captions come from the transcript (`captions`): dark box `bg "rgba(10,10,12,0.74)"`, `outline` 0, the
 spoken word in the accent colour. Without the box an amber word disappears on a bright ground.
 Wide: size 44, 56 characters, 1 line, `y` 0.93. Upright: size 50, 24 characters, 2 lines, `y` 0.745.
-The template keeps both places free.
+The template keeps both places free. Correct names with `imk_captions_edit`: speech recognition
+spells product names its own way.
 
 Upright: `imk_version_create(format="9:16")`, set `cuts` and `captions` to own, then make the same
 scene with `"size": "1080x1920"` and put it in place of the wide picture. Never crop the wide one.

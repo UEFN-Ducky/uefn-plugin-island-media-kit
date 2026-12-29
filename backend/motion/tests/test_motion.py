@@ -310,6 +310,26 @@ class Tools(unittest.TestCase):
         kept = t["imk_motion_list"](project_id="p1", scene_id=sid, include_html=True)["scenes"][0]
         self.assertNotIn("fetch", kept["html"])
 
+    def test_code_comes_from_a_file_and_goes_back_to_one(self):
+        t = tools()
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "one.html"
+            path.write_text(GOOD, encoding="utf-8")
+            made = t["imk_motion_generate"](project_id="p1", html=str(path), name="One")
+            self.assertEqual((made["ok"], made["scene"]["duration"]), (True, 5.0), made)
+            sid, back = made["scene"]["id"], Path(folder) / "back.html"
+            listed = t["imk_motion_list"](project_id="p1", scene_id=sid, save_to=str(back))
+            self.assertEqual((listed["scenes"][0]["saved_to"], back.read_text(encoding="utf-8")), (str(back), GOOD))
+            self.assertNotIn("html", listed["scenes"][0])
+            back.write_text(GOOD.replace('content="5"', 'content="7"'), encoding="utf-8")
+            self.assertEqual(t["imk_motion_edit"](project_id="p1", scene_id=sid, html=str(back))["scene"]["duration"], 7.0)
+            for wrong in (str(Path(folder) / "gone.html"), "one.html", str(Path(folder))):
+                self.assertIn("full path", t["imk_motion_edit"](project_id="p1", scene_id=sid, html=wrong)["error"])
+            for wrong in (dict(save_to=str(back)), dict(scene_id=sid, save_to=str(Path(folder) / "x.txt")), dict(scene_id=sid, save_to="x.html")):
+                self.assertFalse(t["imk_motion_list"](project_id="p1", **wrong)["ok"], wrong)
+            path.write_text(GOOD + "x" * scene.MAX_BYTES, encoding="utf-8")
+            self.assertIn("larger than", t["imk_motion_generate"](project_id="p1", html=str(path))["error"])
+
     def test_edit_unknown_scene(self):
         self.assertFalse(tools()["imk_motion_edit"](project_id="p1", scene_id="zzz", params={"title": "x"})["ok"])
 

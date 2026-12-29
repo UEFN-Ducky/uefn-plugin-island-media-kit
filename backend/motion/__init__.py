@@ -35,6 +35,22 @@ def pick_template(prompt):
     return next((name for word, name in KEYWORDS if word in low), "title_card")
 
 
+def _code(html):
+    """The scene's code: the text itself, or what the .html file at that full path holds."""
+    text = str(html or "")
+    if "<" in text or not text.strip():
+        return text
+    path = Path(text.strip().strip('"'))
+    if path.suffix.lower() not in (".html", ".htm") or not path.is_absolute() or not path.is_file():
+        raise SceneError("html is the scene's code, or the full path of a .html file: there is none at %s." % str(path)[:200])
+    if path.stat().st_size > scene.MAX_BYTES:
+        raise SceneError("The scene is larger than %d KB." % (scene.MAX_BYTES // 1024))
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise SceneError("%s is not a UTF-8 text file." % path.name)
+
+
 def _scene_info(row, fps=DEFAULT_FPS):
     clock = scene.parse_scene(row["html"])
     params = row.get("params")
@@ -91,8 +107,8 @@ def build(api, core, actions=None):
         answer's cues say which sound belongs at which second. Chosen from prompt when empty. params
         overrides its own fields (imk_motion_list gives each template's fields; a picture may be the full
         path of a file), colors bg/bg2/fg/accent, duration, bpm and size. Templates marked overlay are placed with
-        transparent=True. Or pass html you wrote: it is checked and refused
-        when it needs anything from outside (remote URLs, imports, network calls)."""
+        transparent=True. Or pass html you wrote, as text or as the full path of a .html file: it is
+        checked and refused when it needs anything from outside (remote URLs, imports, network calls)."""
         try:
             if not isinstance(project_id, str) or not project_id:
                 raise SceneError("Open a project first.")
@@ -100,10 +116,10 @@ def build(api, core, actions=None):
                 raise SceneError("This project already has %d motion scenes." % MAX_SCENES)
             given = dict(params or {})
             if html:
-                checked = scene.validate_scene(html)
+                chosen, source = None, _code(html)
+                checked = scene.validate_scene(source)
                 if not checked["ok"]:
                     return dict(ok=False, code="invalid_scene", error="; ".join(checked["errors"]), errors=checked["errors"])
-                chosen, source = None, str(html)
             else:
                 chosen = template or pick_template(prompt)
                 if "title" not in given and prompt and "title" in templates.SPECS.get(chosen, {}).get("defaults", {}):
@@ -123,12 +139,13 @@ def build(api, core, actions=None):
     def imk_motion_edit(project_id="", scene_id="", params=None, replace=None, html="", name="", fps=DEFAULT_FPS):
         """Change a motion scene. params re-builds a template scene with new values (only the keys you
         give change); replace=[{find, replace}] edits the scene's code in place (the scene then stops
-        being a template); html swaps in a whole new scene. The result is validated before it is kept."""
+        being a template); html swaps in a whole new scene (its code, or the full path of a .html file).
+        The result is validated before it is kept."""
         try:
             row = load(project_id, scene_id)
             new = dict(row)
             if html:
-                source, template, merged = str(html), None, None
+                source, template, merged = _code(html), None, None
             else:
                 source, template, merged = row["html"], row.get("template"), row.get("params")
             if params:
@@ -157,14 +174,24 @@ def build(api, core, actions=None):
         except Exception:
             return dict(ok=False, code="motion_failed", error="The motion scene could not be changed.")
 
-    def imk_motion_list(project_id="", scene_id="", include_html=False):
-        """List a project's motion scenes (or one, with its html when include_html), plus the templates."""
+    def imk_motion_list(project_id="", scene_id="", include_html=False, save_to=""):
+        """List a project's motion scenes (or one, with its html when include_html), plus the templates.
+        save_to: the full path of a .html file to write one scene's code to, for editing it there and
+        giving the path back to imk_motion_edit(html=...)."""
         try:
+            if save_to and not scene_id:
+                raise SceneError("save_to writes one scene: name it with scene_id.")
             if scene_id:
                 row = load(project_id, scene_id)
                 out = dict(_scene_info(row))
                 if include_html:
                     out["html"] = row["html"]
+                if save_to:
+                    path = Path(str(save_to))
+                    if path.suffix.lower() not in (".html", ".htm") or not path.is_absolute() or not path.parent.is_dir():
+                        raise SceneError("save_to must be the full path of a .html file in a folder that is there.")
+                    path.write_text(row["html"], encoding="utf-8", newline="")
+                    out["saved_to"] = str(path)
                 return dict(ok=True, scenes=[out], templates=templates.describe())
             rows = sorted(data.items(key(project_id)).values(), key=lambda r: r.get("created", 0))
             return dict(ok=True, scenes=[_scene_info(r) for r in rows if isinstance(r, dict) and "html" in r],

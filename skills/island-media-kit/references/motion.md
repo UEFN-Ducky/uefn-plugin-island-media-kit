@@ -38,8 +38,11 @@ The scene must stay under 512 KB.
   main track.
   A long scene answers `status: "running"` with a `job_id` after 100 s and goes on by itself: call
   `imk_motion_place(job_id=...)` until it is placed, never the scene a second time.
-- `imk_motion_edit(project_id, scene_id, html | replace=[{find, replace}] | params)`, then place
-  it again. `imk_motion_list(project_id, scene_id, include_html=true)` reads one back.
+- `imk_motion_edit(project_id, scene_id, html | replace=[{find, replace}] | params)`, then
+  `imk_motion_place(..., clip_id=<the clip that shows it>)`: the clip gets the new picture and keeps its
+  place, length and effects. Without `clip_id` a second clip is made.
+- Long code goes through files: `imk_motion_list(project_id, scene_id, save_to="<full path>.html")` writes
+  a scene's code there, and `html` takes the full path of a `.html` file, here and in `imk_motion_generate`.
 - `imk_motion_render(project_id, scene_id, out_path)` writes a file without placing (`.webm`
   keeps alpha).
 
@@ -53,5 +56,8 @@ The scene must stay under 512 KB.
 - One hero per moment, centred, with the bottom 12 % free for a caption text clip.
 - Words in text clips, not in the scene (retypable, translatable).
 - Deterministic randomness: a seeded generator, never `Math.random()`.
+- A film is one scene per part, never one long one: then a word, a colour or a time is changed in that
+  part alone and drawn again in seconds. Put what people change (words, colours, times) in constants at the
+  top of the code.
 - Big work: render each element as its own transparent scene on its own lane, so it can be
   moved, resized (`x`, `y`, `scale`), animated (`anim`) and reused.

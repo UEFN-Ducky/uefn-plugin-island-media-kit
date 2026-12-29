@@ -455,6 +455,18 @@ class Headless(unittest.TestCase):
         self.assertEqual(len([c for c in tools["imk_project_get"](project_id=pid)["item"]["video"]["media"]]), 1)
         self.assertEqual(tools["imk_motion_place"](job_id="gone")["code"], "not_found")
         self.assertEqual(tools["imk_motion_place"](project_id=pid, scene_id=sid, wait_seconds="soon")["code"], "invalid_arguments")
+        # A changed scene takes the place of its old picture: same clip, same spot, nothing else moves.
+        def clips():
+            return tools["imk_timeline_get"](project_id=pid)["item"]["clips"]
+        old = clips()[0]
+        self.assertTrue(tools["imk_motion_edit"](project_id=pid, scene_id=sid, params={"title": "New words"})["ok"])
+        swapped = tools["imk_motion_place"](project_id=pid, scene_id=sid, fps=10, transparent=True, clip_id=old["id"], wait_seconds=60)
+        self.assertEqual((swapped["ok"], swapped["placed"], swapped.get("replaced")), (True, True, old["id"]), swapped)
+        new = clips()
+        self.assertEqual([c["id"] for c in new], [old["id"]])
+        self.assertEqual((new[0]["mediaId"], new[0]["start"], new[0]["track"]), (swapped["media_id"], old["start"], old["track"]))
+        self.assertNotEqual(swapped["media_id"], done["media_id"])
+        self.assertEqual(tools["imk_motion_place"](project_id=pid, scene_id=sid, clip_id="gone", wait_seconds=60)["code"], "not_found")
 
     def test_big_frames_split_across_edge_runs(self):
         from backend.motion import headless

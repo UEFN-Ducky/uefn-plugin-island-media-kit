@@ -309,12 +309,14 @@ def build(api, core, actions) -> dict:
     places, places_lock = {}, threading.Lock()
 
     def imk_motion_place(project_id="", scene_id="", sequence_id="", at=None, fps=30, origin_id="", track="", transparent=False,
-                         job_id="", wait_seconds=PLACE_WAIT):
+                         job_id="", wait_seconds=PLACE_WAIT, clip_id=""):
         """Render a motion scene and put it on the timeline as a video clip at `at` seconds (the start
         when empty), on the main track or on lane `track` ("__top" makes a new lane above the others).
         transparent=True renders a VP9 WebM with alpha: whatever the scene leaves clear shows the lanes
         beneath, so the scene is an overlay (titles, stickers, particles, a lower third, a custom
         animation over gameplay). The panel may be hidden: headless Edge draws the frames then.
+        clip_id: a clip that already shows this scene. It gets the new picture and keeps its place, length,
+        effects and animation, so one changed scene is swapped without touching the rest of the video.
         A long scene answers status "running" with a job_id after wait_seconds (at most 100): it goes on
         by itself, so call again with only that job_id and never place it a second time."""
         try:
@@ -333,7 +335,7 @@ def build(api, core, actions) -> dict:
 
                 def work():
                     try:
-                        job["result"] = place_scene(project_id, scene_id, sequence_id, at, fps, origin_id, track, transparent)
+                        job["result"] = place_scene(project_id, scene_id, sequence_id, at, fps, origin_id, track, transparent, clip_id)
                     finally:
                         job["over"].set()
                 threading.Thread(target=work, name="imk-motion-place", daemon=True).start()
@@ -344,12 +346,14 @@ def build(api, core, actions) -> dict:
         return dict(ok=True, status="running", job_id=job["id"], placed=None, frames_done=done, frames=total,
                     message="%s Call imk_motion_place again with only job_id=%s." % ("%d of %d frames are drawn." % (done, total) if total else "Waiting for its turn.", job["id"]))
 
-    def place_scene(project_id, scene_id, sequence_id, at, fps, origin_id, track, transparent):
+    def place_scene(project_id, scene_id, sequence_id, at, fps, origin_id, track, transparent, clip_id=""):
         transparent = transparent is True or str(transparent).strip().lower() in ("true", "1", "yes")
         try:
             pid = core.safe_id(project_id)
             if not core.get_project(pid):
                 return dict(ok=False, code="not_found", error="Open a project first.")
+            if clip_id and not find_track(core.get_project(pid), clip_id):
+                return dict(ok=False, code="not_found", error="That clip is not in this project.")
             listed = actions["imk_motion_list"](project_id=pid, scene_id=scene_id)
             if not listed.get("ok"):
                 return listed
@@ -372,6 +376,18 @@ def build(api, core, actions) -> dict:
                 if probed.get("code") != "revision_conflict":
                     break
             probe_error = None if probed.get("ok") else (probed.get("error") or probed.get("code") or "not probed")
+            if clip_id:
+                for _attempt in range(3):
+                    swapped = actions["imk_edit_ops"](project_id=pid, sequence_id=sequence_id, action="replace", origin_id=origin_id,
+                                                      payload={"clip_id": clip_id, "media_id": mid, "in": 0},
+                                                      expected_revision=(core.get_project(pid) or {}).get("revision"))
+                    if swapped.get("code") != "revision_conflict":
+                        break
+                if not swapped.get("ok"):
+                    return dict(ok=True, media_id=mid, frames=made.get("frames"), placed=None, probe_error=probe_error,
+                                place_error=swapped.get("error") or "The clip could not be swapped.")
+                return dict(ok=True, media_id=mid, frames=made.get("frames"), placed=True, replaced=clip_id, probe_error=probe_error,
+                            revision=swapped.get("revision"), transparent=transparent, message="The clip shows the new picture.")
             placed = place_at(actions, core)(project_id=pid, sequence_id=sequence_id, media_id=mid,
                                               at=0. if at is None else float(at), origin_id=origin_id, track=track)
             if not placed.get("ok"):
