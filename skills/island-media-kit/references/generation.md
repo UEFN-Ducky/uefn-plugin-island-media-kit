@@ -26,7 +26,8 @@ metadata:
 
 Use own footage first. Anything paid needs the person's yes to the shown price.
 
-1. `imk_generate_options(kind="video")`: what is connected, and what is paid.
+1. `imk_generate_options(kind="video")`: what is connected, and what is paid. Empty, although a plugin like
+   Google can make videos? Use that plugin's own tool: `ai_clips`, which also has the prompts.
 2. `imk_generate_quote(project_id, clip_id, prompt, provider, ceiling=2.0, keep="blue car, night")`:
    the price. Nothing is made.
 3. After their yes: `imk_generate_make(project_id, job_id, confirm=true)`. Calling again never pays

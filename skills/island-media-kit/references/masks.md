@@ -26,7 +26,7 @@ SOURCE file, not on the timeline.
 
 - `imk_key_set(project_id, clip_id, key={"color": "#00ff00"})`. The clip under it shows through. Holes in
   the person: lower `tol` (usually 35). Green left over: raise it, or `choke` (10). `soft` (15) is the
-  edge, `spill` (100) the green shine. `"type": "luma"` takes dark pixels away. An empty `key` takes it off.
+  edge, `spill` (100) the green shine. An app on a pink monitor in the shot: `screen_in_shot`. `"type": "luma"` takes dark pixels away. An empty `key` takes it off.
 - `imk_clean_set(project_id, clip_id, settings={"denoise": 30, "deflicker": 20, "sharpen": 10})`.
 - Shaky shot: `imk_track_start(project_id, clip_id, what="camera")`, wait until it is `completed`, then
   `imk_clean_set(..., settings={"strength": 60})`.

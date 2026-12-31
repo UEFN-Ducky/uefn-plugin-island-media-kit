@@ -22,7 +22,7 @@ For speech in recordings use a caption track, not text clips: it follows cuts, m
    kind="verbatim", style="clean")`. Kinds: verbatim, condensed (no um), speakers, sounds. Styles:
    clean, box, highlight, karaoke, punch.
 2. `imk_captions_get(project_id, sequence_id)`: every caption with its time in the video and its `cue`.
-3. `imk_captions_edit(project_id, sequence_id, cue_id, text="Knightrider")`: only the caption changes,
+3. `imk_captions_edit(project_id, sequence_id, cue_id, text="Skyhook")`: only the caption changes,
    never a clip, and it is locked, so making the track again (`track_id`) keeps it.
 4. `imk_captions_style(project_id, sequence_id, track_id, preset, style={"size": 64, "y": 0.8},
    show=true)`. `show` draws it in the picture and the export.

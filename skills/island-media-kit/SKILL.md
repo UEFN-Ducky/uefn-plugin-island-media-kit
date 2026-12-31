@@ -1,6 +1,6 @@
 ---
 name: island-media-kit
-description: "Make any video in Island Media Kit with the imk_* tools: Fortnite trailers and gameplay videos from recordings, promos, explainers and motion-graphics reels with code-drawn animated overlays, keyframed motion, transitions, effects, masks and tracking, titles, music, sound effects, voice-over and a mixer, exported to MP4 / WebM / ProRes MOV; versions per format, screen recording and live streaming; plus Discover thumbnails, logo and lobby art."
+description: "Make any video in Island Media Kit with the imk_* tools: AI films from an idea (cartoon or realistic clips made from pictures, camera moves, effects, one voice, music), product and social ads, Fortnite trailers and gameplay videos from recordings, promos, explainers and motion-graphics reels with code-drawn animated overlays, keyframed motion, transitions, effects, masks and tracking, titles, music, sound effects, voice-over and a mixer, exported to MP4 / WebM / ProRes MOV; versions per format, screen recording and live streaming; plus Discover thumbnails, logo and lobby art."
 ---
 
 # Island Media Kit
@@ -45,10 +45,19 @@ steps the person can undo with Ctrl+Z. Several changes to a video they already h
 
 ## Load the detail you need
 
-`skill_read_subskill("island-media-kit", "<id>")`:
+`skill_read_subskill("island-media-kit", "<id>")`. A film from an idea: start with `ai_film`. A person who
+asks what is possible, what it costs or how to start: `film_answers`.
 
 | id | when |
 | --- | --- |
+| `ai_film` | a whole AI film from an idea: tools, order, price, three measured films |
+| `ai_clips` | a picture becomes a moving shot: same character, prompts, first and last picture, loops |
+| `shot_library` | camera moves, effects, transformations and ads as prompt lines (crash zoom, orbit, bullet time...) |
+| `screen_in_shot` | the real app or game on a monitor or phone in a clip |
+| `one_voice` | the same voice in every line and every film, free on this PC |
+| `film_finish` | AI clips, voice and music on the timeline, levels, captions, checks, errors |
+| `film_launch` | thumbnails, YouTube and X texts, honest breakdown of time and cost |
+| `film_answers` | answers for people: what, how, cost, time, rights, requests to copy |
 | `timeline` | placing, trimming, lanes, text, all transitions/effects/filters, keyframes (`anim`), transforms, batch recipes |
 | `motion` | code-drawn animations: scene format, templates, transparent overlays on any lane, design rules |
 | `audio` | generated music and sound effects, voice-over lines, ducking, timing to the beat |
@@ -89,5 +98,6 @@ steps the person can undo with Ctrl+Z. Several changes to a video they already h
 - Epic's Discover trailer and gameplay video forbid text, outside music and voice; MP4 shares for
   social and Discord may have them. Never say a trailer passed General Audience review.
 - Recording, going live and publishing only when the person asked for exactly that.
-- Paid generation (`imk_gateway_generate`) only with the person's spend approval.
+- Paid generation (`imk_gateway_generate`, `imk_generate_make`, a plugin's own video tool) only with the
+  person's yes to the price of this film.
 - Tests and experiments delete the projects they create.

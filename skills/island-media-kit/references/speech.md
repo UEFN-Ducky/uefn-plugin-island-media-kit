@@ -10,7 +10,7 @@ metadata:
 # Transcripts
 
 1. `imk_speech_engines()`: the recognizers that can run now. Local ones keep the sound on this PC.
-2. `imk_speech_words(project_id, words=["Knightrider"], replace={"night rider": "Knightrider"})`:
+2. `imk_speech_words(project_id, words=["Skyhook"], replace={"sky hook": "Skyhook"})`:
    island names first. Each list replaces the old one and also fixes transcripts already made.
 3. `imk_transcribe(project_id, media_id, language="en", speakers=2)`: answers within `wait` seconds.
    While `state` is `running`, poll `imk_transcribe_status(project_id, media_id)`;
@@ -22,7 +22,7 @@ metadata:
 
 - `imk_transcript_correct(project_id, media_id, index, text, count=1)` changes the spelling only; no
   time moves and no footage is cut. `restore=true` brings back what was heard.
-- `imk_transcript_speaker(project_id, media_id, speaker=1, name="Tasho")` names one; with `index`
+- `imk_transcript_speaker(project_id, media_id, speaker=1, name="Alex")` names one; with `index`
   and `count` it moves words to a speaker. Speakers are guessed from the voice: check them.
 - Low confidence and names are what to check against the recording. Never invent a missing word.
 - From source to video time: `clip.start + (word.start - clip.in) / clip.speed`.

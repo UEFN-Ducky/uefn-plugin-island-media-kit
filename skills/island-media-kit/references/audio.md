@@ -27,5 +27,6 @@ metadata:
   `imk_voice_script(project_id, script, voice, bpm, beats_per_bar, start_bar, sequence_id)`
   speaks a whole script with each line on a bar line and returns duck regions for
   `imk_music_generate(duck=...)`.
+- The same natural voice in every line and in the next film too: `one_voice`.
 - Levels, music that goes down under any voice, noise and loudness: `mixer`.
 - Lines say only what the island really has (General Audience).

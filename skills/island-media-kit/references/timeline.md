@@ -18,7 +18,8 @@ clip step N made and `"$N.track"` its lane.
 ## Place and trim
 
 - `place_media {"media_id", "time", "track"}`: `track` is a lane id, `"__top"` (new lane above
-  all) or `"__bottom"`; `{"media_id", "append": true}` adds at the end of the main track.
+  all) or `"__bottom"`; `{"media_id", "append": true}` adds at the end of the main track. It places the
+  whole file; for a part of it use `overwrite {"media_id", "in", "out", "at", "track"}` on a lane that exists.
 - `place_text {"preset_id", "time", "track"}`: presets `title`, `bold`, `poster`, `sub`, `lower`,
   `created`, `code`, `neon`. Then `clip_patch` its `text`, `size` (16–220, 720p units), `color`
   (`var(--fg-inverse)`, `var(--amber)`, `var(--green)`, `var(--blue)`, `var(--red)`,

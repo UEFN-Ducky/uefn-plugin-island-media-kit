@@ -37,8 +37,9 @@ Write it, show it to the person, and make nothing before they agree. 45–110 s,
 
 ## 2. Voice, then times
 
-Make the whole voice in **one take** (one mood, no joins). `imk_voiceover_generate`, or
-`codex_sound` when the person has the ChatGPT plugin (skill pack `chatgpt-sound`). Place it at 0.4 s.
+One voice from start to end: `one_voice` (free, on this PC), or one voice of `imk_voices()` with
+`imk_voiceover_generate`. `codex_sound` alone changes the speaker from take to take, and a take over about
+50 words often comes back garbled. Place the first line at 0.4 s.
 Then `imk_transcribe` and `imk_transcript_get` give the second of every word: write down the ones a
 picture belongs to. Add 0.4 s to each. The pictures follow the voice, never the other way round.
 A scene starts 0.2 s before its first word, a row 0.12 s before its word: on the word itself the
